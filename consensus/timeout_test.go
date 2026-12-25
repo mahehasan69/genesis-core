@@ -22,11 +22,15 @@ func timeoutFixture(t *testing.T, n int) ([]ed25519.PrivateKey, *ValidatorSet) {
 	return keys, set
 }
 
-func signedTimeout(t *testing.T, key ed25519.PrivateKey, round uint64) TimeoutMessage {
+func signedTimeoutWithLock(t *testing.T, key ed25519.PrivateKey, round uint64, hash string, lockedRound int64) TimeoutMessage {
 	t.Helper()
-	m := TimeoutMessage{ChainID:"timeout-test", Height:7, Round:round, LockedRound:-1}
+	m := TimeoutMessage{ChainID:"timeout-test", Height:7, Round:round, LockedHash:hash, LockedRound:lockedRound}
 	if err := SignTimeout(&m, key); err != nil { t.Fatal(err) }
 	return m
+}
+
+func signedTimeout(t *testing.T, key ed25519.PrivateKey, round uint64) TimeoutMessage {
+	return signedTimeoutWithLock(t,key,round,"",-1)
 }
 
 func TestTimeoutCertificateRequiresStrictlyMoreThanTwoThirds(t *testing.T) {
@@ -99,4 +103,24 @@ func TestSignerGuardPersistsTimeoutDecision(t *testing.T) {
 	second, err := g.SignTimeout(7, 3, "", -1)
 	if err != nil { t.Fatal(err) }
 	if string(first.Signature) != string(second.Signature) { t.Fatal("retry did not reproduce deterministic signature") }
+}
+
+
+func TestTimeoutCertificateReportsHighestLockAndRejectsConflicts(t *testing.T) {
+	keys, set := timeoutFixture(t, 4)
+	messages := []TimeoutMessage{
+		signedTimeoutWithLock(t,keys[0],2,"block-A",0),
+		signedTimeoutWithLock(t,keys[1],2,"block-B",1),
+		signedTimeoutWithLock(t,keys[2],2,"block-B",1),
+	}
+	cert, err := BuildTimeoutCertificate(messages,set,"timeout-test",7,2)
+	if err != nil { t.Fatal(err) }
+	hash, round, err := cert.HighestLock()
+	if err != nil { t.Fatal(err) }
+	if hash != "block-B" || round != 1 { t.Fatalf("highest lock=%s/%d, want block-B/1",hash,round) }
+
+	messages = append(messages,signedTimeoutWithLock(t,keys[3],2,"block-C",1))
+	if _, err := BuildTimeoutCertificate(messages,set,"timeout-test",7,2); err == nil {
+		t.Fatal("conflicting highest locks accepted")
+	}
 }
