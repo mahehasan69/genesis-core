@@ -110,6 +110,7 @@ func votesForHash(votes []Vote, hash string) []Vote {
 }
 
 // AddVote returns a precommit or commit action only after a matching quorum.
+// Invalid first prevotes are rejected before indexing; conflicting signed retries are retained as evidence.
 // This is an experimental simplified state machine, not a complete BFT protocol.
 func (e *RoundEngine) AddVote(v Vote) (Action, error) {
 	if e.committedHash != "" { return Action{}, ErrAlreadyCommitted }
