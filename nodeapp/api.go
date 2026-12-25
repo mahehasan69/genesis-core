@@ -73,6 +73,9 @@ func (a *APIServer) handler() http.Handler {
 }
 
 func (a *APIServer) Start(address string) error {
+	host,_,splitErr:=net.SplitHostPort(address)
+	if splitErr!=nil{return splitErr}
+	if host!="localhost" {ip:=net.ParseIP(host);if ip==nil || !ip.IsLoopback(){return errors.New("HTTP API must bind to localhost or a loopback IP; remote API authentication is not implemented")}}
 	listener,err:=net.Listen("tcp",address);if err!=nil{return err}
 	a.listener=listener
 	a.server=&http.Server{Handler:a.handler(),ReadHeaderTimeout:5*time.Second,ReadTimeout:10*time.Second,WriteTimeout:10*time.Second,IdleTimeout:30*time.Second}
