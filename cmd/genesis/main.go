@@ -40,6 +40,7 @@ func run(args []string) error {
 	case "supply": return apiCommand(args[1:],"GET","/supply")
 	case "account": return queryValueCommand(args[1:],"account","/account","address","address",validatePublicKeyHex)
 	case "proof": return accountProofCommand(args[1:])
+	case "tx-proof": return transactionProofCommand(args[1:])
 	case "block": return queryValueCommand(args[1:],"block","/block","height","height",validateHeight)
 	case "transaction": return queryValueCommand(args[1:],"transaction","/transaction","id","transaction ID",validateHashHex)
 	case "receipt": return queryValueCommand(args[1:],"receipt","/receipt","id","transaction ID",validateHashHex)
@@ -54,7 +55,7 @@ func run(args []string) error {
 
 func usage() {
 	fmt.Println("Genesis Core — experimental local node")
-	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, account, proof, block, blocks, transaction, receipt, block-summary, wallet, transfer")
+	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, account, proof, tx-proof, block, blocks, transaction, receipt, block-summary, wallet, transfer")
 	fmt.Println("Use 'genesis <command> -h' for command flags.")
 }
 
@@ -109,6 +110,27 @@ func startNode(args []string) error {
 	fmt.Println("Press Ctrl+C to stop.")
 	<-ctx.Done()
 	return runtime.Close()
+}
+
+func transactionProofCommand(args []string) error {
+	fs:=flag.NewFlagSet("tx-proof",flag.ContinueOnError)
+	api:=fs.String("api","http://127.0.0.1:8545","node HTTP API base URL")
+	id:=fs.String("id","","transaction ID in lowercase hex")
+	expectedBlockHash:=fs.String("block-hash","","optional trusted block hash in lowercase hex")
+	if err:=fs.Parse(args);err!=nil{return err}
+	if err:=validateHashHex(*id);err!=nil{return fmt.Errorf("--id %w",err)}
+	if *expectedBlockHash!="" {if err:=validateHashHex(*expectedBlockHash);err!=nil{return fmt.Errorf("--block-hash %w",err)}}
+	var response struct {
+		Header core.BlockHeader `json:"header"`
+		Proof core.TransactionMerkleProof `json:"proof"`
+	}
+	url:=strings.TrimRight(*api,"/")+"/transaction-proof?id="+*id
+	if err:=apiJSON(url,http.MethodGet,nil,&response);err!=nil{return err}
+	if *expectedBlockHash!="" && response.Header.Hash!=*expectedBlockHash {return errors.New("transaction proof block hash does not match trusted hash")}
+	if !core.VerifyTransactionProof(response.Header,response.Proof) || response.Proof.TransactionID!=*id {return errors.New("node returned an invalid transaction inclusion proof")}
+	data,err:=json.MarshalIndent(response,"","  ");if err!=nil{return err}
+	_,err=os.Stdout.Write(append(data,'\n'))
+	return err
 }
 
 func accountProofCommand(args []string) error {
