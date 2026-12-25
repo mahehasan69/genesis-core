@@ -58,6 +58,13 @@ func (m TimeoutMessage) Verify(set *ValidatorSet, chainID string, height uint64)
 	return nil
 }
 
+// TimeoutEquivocationEvidence preserves two valid but conflicting timeout
+// decisions from the same validator at the same height and round.
+type TimeoutEquivocationEvidence struct {
+	First TimeoutMessage
+	Second TimeoutMessage
+}
+
 type TimeoutCertificate struct {
 	ChainID string
 	Height uint64
