@@ -23,6 +23,7 @@ type Runtime struct {
 	Ledger *core.BoltLedger
 	ValidatorSet *consensus.ValidatorSet
 	Pool *mempool.Pool
+	ProducerPublicKey []byte
 	API *APIServer
 	closeOnce sync.Once
 	closeErr error
@@ -54,7 +55,7 @@ func Open(cfg Config) (*Runtime,error) {
 		return pool.RemoveIncluded(block)
 	}})
 	if err!=nil{_ = node.Close();_ = ledger.Close();return nil,err}
-	return &Runtime{Config:cfg,Node:node,Service:service,Ledger:ledger,Pool:pool,ValidatorSet:validatorSet},nil
+	return &Runtime{Config:cfg,Node:node,Service:service,Ledger:ledger,Pool:pool,ValidatorSet:validatorSet,ProducerPublicKey:append([]byte(nil),key.Public().(ed25519.PublicKey)...)},nil
 }
 
 func (r *Runtime) Start(ctx context.Context) error {
