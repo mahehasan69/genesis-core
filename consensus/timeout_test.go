@@ -24,7 +24,7 @@ func timeoutFixture(t *testing.T, n int) ([]ed25519.PrivateKey, *ValidatorSet) {
 
 func signedTimeout(t *testing.T, key ed25519.PrivateKey, round uint64) TimeoutMessage {
 	t.Helper()
-	m := TimeoutMessage{ChainID:"timeout-test", Height:7, Round:round}
+	m := TimeoutMessage{ChainID:"timeout-test", Height:7, Round:round, LockedRound:-1}
 	if err := SignTimeout(&m, key); err != nil { t.Fatal(err) }
 	return m
 }
@@ -90,13 +90,13 @@ func TestSignerGuardPersistsTimeoutDecision(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "signer.jsonl")
 	g, err := OpenSignerGuard(path, "timeout-test", key)
 	if err != nil { t.Fatal(err) }
-	first, err := g.SignTimeout(7, 3)
+	first, err := g.SignTimeout(7, 3, "", -1)
 	if err != nil { t.Fatal(err) }
 	if err := g.Close(); err != nil { t.Fatal(err) }
 	g, err = OpenSignerGuard(path, "timeout-test", key)
 	if err != nil { t.Fatal(err) }
 	defer g.Close()
-	second, err := g.SignTimeout(7, 3)
+	second, err := g.SignTimeout(7, 3, "", -1)
 	if err != nil { t.Fatal(err) }
 	if string(first.Signature) != string(second.Signature) { t.Fatal("retry did not reproduce deterministic signature") }
 }
