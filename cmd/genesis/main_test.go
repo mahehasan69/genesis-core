@@ -189,17 +189,19 @@ func TestTransactionProofCommandVerifiesInclusionAndTrustedBlockHash(t *testing.
 
  
 func TestReceiptProofCommandVerifiesCommittedReceiptStatus(t *testing.T) {
-	_,privateKey,err:=ed25519.GenerateKey(rand.Reader)
+	sender,privateKey,err:=ed25519.GenerateKey(rand.Reader)
 	if err!=nil { t.Fatal(err) }
 	recipient,_,err:=ed25519.GenerateKey(rand.Reader)
 	if err!=nil { t.Fatal(err) }
 	tx:=core.Transaction{Recipient:recipient,Amount:7,Nonce:1}
 	if err:=tx.Sign(privateKey);err!=nil { t.Fatal(err) }
-	block:=core.NewBlock(1,"parent",[]core.Transaction{tx})
-	block.Hash=block.CalculateHash()
+	ledger:=core.NewLedger(map[string]uint64{core.AccountID(sender):100})
+	block,err:=(core.BlockProducer{Ledger:ledger}).Produce([]core.Transaction{tx},1)
+	if err!=nil { t.Fatal(err) }
+	if err:=ledger.ApplyBlock(block);err!=nil { t.Fatal(err) }
 	proof,err:=block.ReceiptProof(tx.ID())
 	if err!=nil { t.Fatal(err) }
-	receipt:=core.TransactionReceipt{TransactionID:tx.ID(),Code:core.ReceiptCodeApplied}
+	receipt:=block.Receipts[0]
 	response:=map[string]any{"header":block.Header(),"receipt":receipt,"proof":proof}
 	server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
 		if r.URL.Path!="/receipt-proof" || r.URL.Query().Get("id")!=tx.ID(){t.Errorf("unexpected receipt proof request: %s",r.URL.String())}
