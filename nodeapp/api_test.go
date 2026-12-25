@@ -73,7 +73,7 @@ func TestReadOnlyChainQueryEndpoints(t *testing.T) {
 	block, err := (core.BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:proposer,FeePolicy:core.DefaultFeePolicy()}).Produce([]core.Transaction{tx},1)
 	if err != nil { t.Fatal(err) }
 	if err := ledger.ApplyBlock(block); err != nil { t.Fatal(err) }
-	api := NewAPIServer(&Runtime{Ledger:ledger})
+	api := NewAPIServer(&Runtime{Ledger:ledger,Config:Config{ChainID:chainID}})
 	queries := []struct{path string; status int}{
 		{"/account?address="+core.AccountID(bob),http.StatusOK},
 		{"/block?height=1",http.StatusOK},
