@@ -62,7 +62,7 @@ func (a *APIServer) handler() http.Handler {
 		selected,err:=a.runtime.Pool.SelectCandidates(a.runtime.Ledger.Account,core.FeePolicy{},mempool.SelectionLimits{MaxTransactions:100,MaxResourceUnits:100000,MaxBytes:1<<20})
 		if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
 		if len(selected.Transactions)==0{http.Error(w,"no eligible transactions in mempool",http.StatusConflict);return}
-		producer:=core.BlockProducer{Ledger:a.runtime.Ledger,Limits:core.BlockProductionLimits{MaxTransactions:100,MaxResourceUnits:100000,MaxEncodedBytes:1<<20}}
+		producer:=core.BlockProducer{Ledger:a.runtime.Ledger,ChainID:a.runtime.Config.ChainID,Limits:core.BlockProductionLimits{MaxTransactions:100,MaxResourceUnits:100000,MaxEncodedBytes:1<<20}}
 		block,err:=producer.Produce(selected.Transactions,time.Now().Unix());if err!=nil{http.Error(w,err.Error(),http.StatusConflict);return}
 		if err=a.runtime.Ledger.ApplyBlock(block);err!=nil{http.Error(w,err.Error(),http.StatusConflict);return}
 		if err=a.runtime.Pool.RemoveIncluded(block);err!=nil{http.Error(w,fmt.Sprintf("block committed but mempool cleanup failed: %v",err),http.StatusInternalServerError);return}
