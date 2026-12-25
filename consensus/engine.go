@@ -65,9 +65,17 @@ func (e *RoundEngine) Height() uint64 { return e.height }
 func (e *RoundEngine) Round() uint64 { return e.round }
 func (e *RoundEngine) LockedBlock() (string, uint64) { return e.lockedHash, e.lockedRound }
 func (e *RoundEngine) CommittedBlock() string { return e.committedHash }
+func cloneVote(v Vote) Vote {
+	v.ValidatorPublicKey = append([]byte(nil), v.ValidatorPublicKey...)
+	v.Signature = append([]byte(nil), v.Signature...)
+	return v
+}
+
 func (e *RoundEngine) Evidence() []EquivocationEvidence {
 	out := make([]EquivocationEvidence, len(e.evidence))
-	copy(out, e.evidence)
+	for i, item := range e.evidence {
+		out[i] = EquivocationEvidence{First:cloneVote(item.First), Second:cloneVote(item.Second)}
+	}
 	return out
 }
 
@@ -83,6 +91,8 @@ func (e *RoundEngine) AcceptProposal(p Proposal, validateBlock func(string) erro
 	copyProposal := p
 	copyProposal.ProposerPublicKey = append([]byte(nil), p.ProposerPublicKey...)
 	copyProposal.Signature = append([]byte(nil), p.Signature...)
+	copyProposal.ValidRoundVotes = make([]Vote, len(p.ValidRoundVotes))
+	for i, vote := range p.ValidRoundVotes { copyProposal.ValidRoundVotes[i] = cloneVote(vote) }
 	e.proposal = &copyProposal
 	return nil
 }
@@ -110,7 +120,7 @@ func (e *RoundEngine) AddVote(v Vote) (Action, error) {
 	key := voteKey(v)
 	if old, ok := e.seen[key]; ok {
 		if old.BlockHash == v.BlockHash { return Action{}, ErrDuplicateVote }
-		e.evidence = append(e.evidence, EquivocationEvidence{First: old, Second: v})
+		e.evidence = append(e.evidence, EquivocationEvidence{First: cloneVote(old), Second: cloneVote(v)})
 		return Action{}, ErrEquivocation
 	}
 	e.seen[key] = v
@@ -129,8 +139,8 @@ func (e *RoundEngine) AddVote(v Vote) (Action, error) {
 		return Action{Kind:ActionPrecommit, Height:e.height, Round:v.Round, BlockHash:v.BlockHash}, nil
 	case Precommit:
 		if e.lockedHash != v.BlockHash { return Action{}, nil }
-		e.seen[key] = v
-		e.precommits[v.Round] = append(e.precommits[v.Round], v)
+		e.seen[key] = cloneVote(v)
+		e.precommits[v.Round] = append(e.precommits[v.Round], cloneVote(v))
 		votes := votesForHash(e.precommits[v.Round], v.BlockHash)
 		has, err := e.set.HasQuorum(votes, e.chainID, e.height, v.Round, Precommit, v.BlockHash)
 		if err != nil || !has { return Action{}, err }
