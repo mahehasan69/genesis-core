@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"encoding/binary"
+	"math"
 )
 
 var (
@@ -12,7 +13,7 @@ var (
  ErrReceiptProofUnavailable = errors.New("full receipt data is unavailable for this block")
 )
 
-// ReceiptMerkleProof proves a transaction's deterministic execution status
+// ReceiptMerkleProof proves the complete deterministic execution receipt
 // against the receipt root committed by its block header.
 type ReceiptMerkleProof struct {
 	TransactionID string `json:"transaction_id"`
@@ -97,6 +98,43 @@ func VerifyReceiptProof(header BlockHeader, proof ReceiptMerkleProof) bool {
 	for width>1 { depth++;width=(width+1)/2 }
 	if len(proof.Siblings)!=depth { return false }
 	if proof.Receipt.TransactionID!=proof.TransactionID || proof.Receipt.Code!=proof.Code || proof.Receipt.BlockHeight!=header.Height || proof.Receipt.TransactionIndex!=uint32(proof.Index) || proof.Receipt.Status!=ReceiptStatusSuccess { return false }
+	if !canonicalReceiptAddress(proof.Receipt.Sender) || !canonicalReceiptAddress(proof.Receipt.Recipient) { return false }
+	self:=proof.Receipt.Sender==proof.Receipt.Recipient
+	expectedUnits:=ExecutionBaseUnits+ExecutionSignatureUnits+ExecutionTransferUnits
+	if proof.Code==ReceiptCodeSelfTransfer { if !self { return false };expectedUnits=ExecutionBaseUnits+ExecutionSignatureUnits+ExecutionSelfTransferUnits } else if self { return false }
+	if proof.Receipt.ResourceUnits!=expectedUnits || header.BaseFeePerUnit>math.MaxUint64/expectedUnits { return false }
+	expectedBurn:=header.BaseFeePerUnit*expectedUnits
+	if proof.Receipt.BaseFeeBurned!=expectedBurn || math.MaxUint64-expectedBurn<proof.Receipt.PriorityFeePaid || proof.Receipt.FeeCharged!=expectedBurn+proof.Receipt.PriorityFeePaid { return false }
+	producerID:=AccountID(header.ProducerPublicKey)
+	tipToSender:=producerID==proof.Receipt.Sender
+	tipToRecipient:=!self && producerID==proof.Receipt.Recipient
+	if proof.Receipt.PriorityFeePaid>0 && len(header.ProducerPublicKey)!=32 { return false }
+	if self {
+		if proof.Receipt.SenderBalanceBefore<proof.Receipt.FeeCharged { return false }
+		expectedAfter:=proof.Receipt.SenderBalanceBefore-proof.Receipt.FeeCharged
+		if tipToSender {
+			if math.MaxUint64-expectedAfter<proof.Receipt.PriorityFeePaid { return false }
+			expectedAfter+=proof.Receipt.PriorityFeePaid
+		}
+		if proof.Receipt.SenderBalanceAfter!=expectedAfter || proof.Receipt.RecipientBalanceAfter!=expectedAfter { return false }
+	} else {
+		debit:=proof.Receipt.Amount
+		if math.MaxUint64-debit<proof.Receipt.FeeCharged { return false }
+		debit+=proof.Receipt.FeeCharged
+		if proof.Receipt.SenderBalanceBefore<debit { return false }
+		expectedSender:=proof.Receipt.SenderBalanceBefore-debit
+		if tipToSender {
+			if math.MaxUint64-expectedSender<proof.Receipt.PriorityFeePaid { return false }
+			expectedSender+=proof.Receipt.PriorityFeePaid
+		}
+		if proof.Receipt.SenderBalanceAfter!=expectedSender || math.MaxUint64-proof.Receipt.RecipientBalanceBefore<proof.Receipt.Amount { return false }
+		expectedRecipient:=proof.Receipt.RecipientBalanceBefore+proof.Receipt.Amount
+		if tipToRecipient {
+			if math.MaxUint64-expectedRecipient<proof.Receipt.PriorityFeePaid { return false }
+			expectedRecipient+=proof.Receipt.PriorityFeePaid
+		}
+		if proof.Receipt.RecipientBalanceAfter!=expectedRecipient { return false }
+	}
 	current:=receiptLeafHash(proof.Receipt)
 	position:=proof.Index;width=proof.TotalLeaves
 	for _,s:=range proof.Siblings {
@@ -108,4 +146,9 @@ func VerifyReceiptProof(header BlockHeader, proof ReceiptMerkleProof) bool {
 		position/=2;width=(width+1)/2
 	}
 	return position==0 && width==1 && hex.EncodeToString(current[:])==header.ReceiptRoot
+}
+
+func canonicalReceiptAddress(value string) bool {
+	raw,err:=hex.DecodeString(value)
+	return err==nil && len(raw)==32 && hex.EncodeToString(raw)==value
 }
