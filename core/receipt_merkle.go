@@ -1,0 +1,101 @@
+package core
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+)
+
+var ErrReceiptProofNotFound = errors.New("receipt not found in block")
+
+// ReceiptMerkleProof proves a transaction's deterministic execution status
+// against the receipt root committed by its block header.
+type ReceiptMerkleProof struct {
+	TransactionID string `json:"transaction_id"`
+	Code string `json:"code"`
+	Index uint64 `json:"index"`
+	TotalLeaves uint64 `json:"total_leaves"`
+	Siblings []MerkleSibling `json:"siblings"`
+}
+
+func receiptLeafHash(id, code string) [32]byte {
+	data:=append([]byte("GENESIS-RECEIPT-LEAF-v1"),[]byte(id)...)
+	data=append(data,0)
+	data=append(data,[]byte(code)...)
+	return sha256.Sum256(data)
+}
+
+func receiptNodeHash(left,right [32]byte) [32]byte {
+	data:=append([]byte("GENESIS-RECEIPT-NODE-v1"),left[:]...)
+	data=append(data,right[:]...)
+	return sha256.Sum256(data)
+}
+
+func emptyReceiptRoot() [32]byte { return sha256.Sum256([]byte("GENESIS-RECEIPT-EMPTY-v1")) }
+
+func receiptRootForReceipts(receipts []TransactionReceipt) string {
+	if len(receipts)==0 { root:=emptyReceiptRoot();return hex.EncodeToString(root[:]) }
+	level:=make([][32]byte,len(receipts))
+	for i,r:=range receipts { level[i]=receiptLeafHash(r.TransactionID,r.Code) }
+	for len(level)>1 {
+		next:=make([][32]byte,0,(len(level)+1)/2)
+		for i:=0;i<len(level);i+=2 { right:=level[i];if i+1<len(level){right=level[i+1]};next=append(next,receiptNodeHash(level[i],right)) }
+		level=next
+	}
+	return hex.EncodeToString(level[0][:])
+}
+
+func receiptRootForTransactions(txs []Transaction) string {
+	receipts:=make([]TransactionReceipt,len(txs))
+	for i,tx:=range txs {
+		code:=ReceiptCodeApplied
+		if AccountID(tx.Sender)==AccountID(tx.Recipient) { code=ReceiptCodeSelfTransfer }
+		receipts[i]=TransactionReceipt{TransactionID:tx.ID(),Code:code}
+	}
+	return receiptRootForReceipts(receipts)
+}
+
+func (b Block) ReceiptProof(id string) (ReceiptMerkleProof,error) {
+	receipts:=make([]TransactionReceipt,len(b.Transactions))
+	index:=-1
+	for i,tx:=range b.Transactions {
+		code:=ReceiptCodeApplied
+		if AccountID(tx.Sender)==AccountID(tx.Recipient) { code=ReceiptCodeSelfTransfer }
+		receipts[i]=TransactionReceipt{TransactionID:tx.ID(),Code:code}
+		if tx.ID()==id { index=i }
+	}
+	if index<0 { return ReceiptMerkleProof{},ErrReceiptProofNotFound }
+	level:=make([][32]byte,len(receipts))
+	for i,r:=range receipts { level[i]=receiptLeafHash(r.TransactionID,r.Code) }
+	proof:=ReceiptMerkleProof{TransactionID:id,Code:receipts[index].Code,Index:uint64(index),TotalLeaves:uint64(len(receipts)),Siblings:make([]MerkleSibling,0)}
+	position:=index
+	for len(level)>1 {
+		sibling:=position^1;if sibling>=len(level){sibling=position}
+		proof.Siblings=append(proof.Siblings,MerkleSibling{Hash:hex.EncodeToString(level[sibling][:]),Left:sibling<position})
+		next:=make([][32]byte,0,(len(level)+1)/2)
+		for i:=0;i<len(level);i+=2 { right:=level[i];if i+1<len(level){right=level[i+1]};next=append(next,receiptNodeHash(level[i],right)) }
+		position/=2;level=next
+	}
+	return proof,nil
+}
+
+func VerifyReceiptProof(header BlockHeader, proof ReceiptMerkleProof) bool {
+	if !header.VerifyHash() || proof.TotalLeaves!=uint64(header.TransactionCount) || proof.TotalLeaves==0 || proof.Index>=proof.TotalLeaves { return false }
+	id,err:=hex.DecodeString(proof.TransactionID)
+	if err!=nil || len(id)!=32 || hex.EncodeToString(id)!=proof.TransactionID { return false }
+	if proof.Code!=ReceiptCodeApplied && proof.Code!=ReceiptCodeSelfTransfer { return false }
+	width:=proof.TotalLeaves;depth:=0
+	for width>1 { depth++;width=(width+1)/2 }
+	if len(proof.Siblings)!=depth { return false }
+	current:=receiptLeafHash(proof.TransactionID,proof.Code)
+	position:=proof.Index;width=proof.TotalLeaves
+	for _,s:=range proof.Siblings {
+		raw,e:=hex.DecodeString(s.Hash);if e!=nil || len(raw)!=32 || hex.EncodeToString(raw)!=s.Hash{return false}
+		var sibling [32]byte;copy(sibling[:],raw)
+		if s.Left!=(position%2==1){return false}
+		if position%2==0 && position+1>=width && sibling!=current{return false}
+		if s.Left {current=receiptNodeHash(sibling,current)} else {current=receiptNodeHash(current,sibling)}
+		position/=2;width=(width+1)/2
+	}
+	return position==0 && width==1 && hex.EncodeToString(current[:])==header.ReceiptRoot
+}
