@@ -113,9 +113,14 @@ func writeMessage(p *peer,m Message) error {
 }
 
 func readMessage(r *bufio.Reader) (Message,error) {
-	line,err:=r.ReadBytes('\n')
-	if err!=nil { return Message{},err }
-	if len(line)>maxFrameBytes { return Message{},ErrInvalidMessage }
+	line:=make([]byte,0,4096)
+	for {
+		part,err:=r.ReadSlice('\n')
+		if len(line)+len(part)>maxFrameBytes { return Message{},ErrInvalidMessage }
+		line=append(line,part...)
+		if err==nil { break }
+		if !errors.Is(err,bufio.ErrBufferFull) { return Message{},err }
+	}
 	var m Message
 	if err=json.Unmarshal(line,&m);err!=nil{return Message{},ErrInvalidMessage}
 	if err=verifyMessage(m);err!=nil{return Message{},err}
