@@ -194,3 +194,25 @@ func TestStaleTimeoutMustStillBeAuthenticated(t *testing.T) {
 		t.Fatalf("invalid stale timeout was treated as a completed certificate: cert=%+v advanced=%v err=%v", cert, advanced, err)
 	}
 }
+
+func TestDurableTimeoutEquivocationEvidenceSurvivesRestart(t *testing.T) {
+	keys, set := timeoutFixture(t, 4)
+	path := filepath.Join(t.TempDir(), "engine.json")
+	engine, err := OpenDurableRoundEngine(path, "timeout-test", 7, set)
+	if err != nil { t.Fatal(err) }
+	first := signedTimeoutWithLock(t, keys[0], 0, "", -1)
+	second := signedTimeoutWithLock(t, keys[0], 0, "block-A", 0)
+	if _, _, err := engine.AddTimeout(first); err != nil { t.Fatal(err) }
+	if _, _, err := engine.AddTimeout(second); err != ErrEquivocation {
+		t.Fatalf("expected timeout equivocation, got %v", err)
+	}
+	evidence := engine.TimeoutEvidence()
+	if len(evidence) != 1 || evidence[0].First.LockedHash != "" || evidence[0].Second.LockedHash != "block-A" {
+		t.Fatalf("timeout equivocation evidence missing: %+v", evidence)
+	}
+	reopened, err := OpenDurableRoundEngine(path, "timeout-test", 7, set)
+	if err != nil { t.Fatal(err) }
+	if got := reopened.TimeoutEvidence(); len(got) != 1 || got[0].Second.LockedHash != "block-A" {
+		t.Fatalf("timeout equivocation evidence did not survive restart: %+v", got)
+	}
+}
