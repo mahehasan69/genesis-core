@@ -53,6 +53,19 @@ func OpenDriver(cfg DriverConfig) (*Driver, error) {
 func (d *Driver) Propose(blockHash string) (Proposal, Vote, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	return d.proposeLocked(blockHash, -1, nil)
+}
+
+// ProposeWithValidRound creates a later-round proposal carrying the exact
+// prevote certificate needed to move beyond a lock reported by the timeout
+// certificate. The certificate is checked by the durable engine before voting.
+func (d *Driver) ProposeWithValidRound(blockHash string, validRound int64, validRoundVotes []Vote) (Proposal, Vote, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.proposeLocked(blockHash, validRound, validRoundVotes)
+}
+
+func (d *Driver) proposeLocked(blockHash string, validRound int64, validRoundVotes []Vote) (Proposal, Vote, error) {
 	snapshot := d.engine.Snapshot()
 	if snapshot.CommittedHash != "" { return Proposal{}, Vote{}, ErrAlreadyCommitted }
 	proposer := d.set.Proposer(d.height, snapshot.Round)
@@ -65,7 +78,8 @@ func (d *Driver) Propose(blockHash string) (Proposal, Vote, error) {
 		timeoutCertificate = &cert
 	}
 	p := Proposal{ChainID:d.chainID, Height:d.height, Round:snapshot.Round,
-		BlockHash:blockHash, ValidRound:-1, TimeoutCertificate:timeoutCertificate}
+		BlockHash:blockHash, ValidRound:validRound, ValidRoundVotes:validRoundVotes,
+		TimeoutCertificate:timeoutCertificate}
 	if err := SignProposal(&p, d.signer.privateKey); err != nil { return Proposal{}, Vote{}, err }
 	if err := d.engine.AcceptProposal(p, d.validateBlock); err != nil { return Proposal{}, Vote{}, err }
 	v, err := d.signer.SignVote(d.height, snapshot.Round, Prevote, blockHash)
