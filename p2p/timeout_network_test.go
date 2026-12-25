@@ -3,7 +3,9 @@ package p2p
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"fmt"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,6 +29,8 @@ func TestFourValidatorsAdvanceRoundFromNetworkedTimeoutQuorum(t *testing.T) {
 	nodes := make([]*Node, count)
 	services := make([]*Service, count)
 	drivers := make([]*consensus.Driver, count)
+	received := make([]atomic.Int32, count)
+	processErrors := make(chan error, 64)
 	for i := 0; i < count; i++ {
 		dir := filepath.Join(t.TempDir(), "validator")
 		driver, err := consensus.OpenDriver(consensus.DriverConfig{
@@ -45,7 +49,9 @@ func TestFourValidatorsAdvanceRoundFromNetworkedTimeoutQuorum(t *testing.T) {
 		services[i], err = NewService(ServiceConfig{
 			Node:node, Validators:set,
 			ProcessTimeout:func(m consensus.TimeoutMessage) error {
+				received[i].Add(1)
 				_, _, processErr := d.HandleTimeout(m)
+				if processErr != nil { select { case processErrors <- fmt.Errorf("validator %d: %w", i, processErr): default: } }
 				return processErr
 			},
 		})
@@ -58,6 +64,14 @@ func TestFourValidatorsAdvanceRoundFromNetworkedTimeoutQuorum(t *testing.T) {
 			if err := nodes[i].Connect(nodes[j].Addr()); err != nil { t.Fatal(err) }
 		}
 	}
+	deadlinePeers := time.Now().Add(2*time.Second)
+	for time.Now().Before(deadlinePeers) {
+		ready := true
+		for _, node := range nodes { if node.PeerCount() != count-1 { ready = false; break } }
+		if ready { break }
+		time.Sleep(10*time.Millisecond)
+	}
+	for i, node := range nodes { if node.PeerCount() != count-1 { t.Fatalf("node %d only connected to %d peers", i, node.PeerCount()) } }
 	// All validators persist their timeout for the same round before any
 	// network delivery can cause a peer to advance into the next round.
 	timeouts := make([]consensus.TimeoutMessage, count)
@@ -80,7 +94,12 @@ func TestFourValidatorsAdvanceRoundFromNetworkedTimeoutQuorum(t *testing.T) {
 	}
 	for i, driver := range drivers {
 		if got := driver.Snapshot().Round; got != 1 {
-			t.Fatalf("validator %d stayed in round %d; expected timeout quorum to advance it",i,got)
+			t.Fatalf("validator %d stayed in round %d; received=%d peers=%d errors=%v",i,got,received[i].Load(),nodes[i].PeerCount(),drainErrors(processErrors))
 		}
 	}
+}
+
+func drainErrors(ch chan error) []error {
+	var out []error
+	for { select { case err := <-ch: out = append(out, err); default: return out } }
 }
