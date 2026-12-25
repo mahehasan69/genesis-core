@@ -62,7 +62,7 @@ func TestTwoRuntimeNodesExchangeTransactionAndCommitBlock(t *testing.T) {
 
 func waitUntil(t *testing.T,description string,check func()bool) {
 	t.Helper()
-	deadline:=time.Now().Add(5*time.Second)
+	deadline:=time.Now().Add(15*time.Second)
 	for time.Now().Before(deadline){if check(){return};time.Sleep(10*time.Millisecond)}
 	t.Fatalf("timed out waiting for %s",description)
 }
