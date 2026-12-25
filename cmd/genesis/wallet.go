@@ -115,10 +115,12 @@ func writeWalletFile(path string, data []byte) error {
 	if _,err=file.Write(data);err!=nil{_ = file.Close();return err}
 	if err=file.Sync();err!=nil{_ = file.Close();return err}
 	if err=file.Close();err!=nil{return err}
-	directory,err:=os.Open(filepath.Dir(path))
-	if err!=nil{return err}
-	if err=directory.Sync();err!=nil{_ = directory.Close();return err}
-	if err=directory.Close();err!=nil{return err}
+	// Directory sync is best-effort because some operating systems do not
+	// permit opening or syncing directory handles.
+	if directory,openErr:=os.Open(filepath.Dir(path));openErr==nil {
+		_ = directory.Sync()
+		_ = directory.Close()
+	}
 	ok=true
 	return nil
 }
