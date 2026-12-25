@@ -59,9 +59,10 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 		recipient:=accounts[recipientID]
 		self:=senderID==recipientID
 		units:=EstimateResourceUnits(tx)
-		quote,err:=p.FeePolicy.Quote(tx,units);if err!=nil{return Block{},err}
-		if math.MaxUint64-tx.Amount<quote.EstimatedFee{return Block{},ErrFeeOverflow}
-		totalDebit:=tx.Amount+quote.EstimatedFee
+		quote:=FeeQuote{ResourceUnits:units}
+		if p.ChainID!="" { quote,err=p.FeePolicy.Quote(tx,units);if err!=nil{return Block{},err} }
+		totalDebit:=quote.EstimatedFee
+		if !self { if math.MaxUint64-totalDebit<tx.Amount{return Block{},ErrFeeOverflow};totalDebit+=tx.Amount }
 		if sender.Balance<totalDebit{return Block{},ErrInsufficientFunds}
 		if !self && math.MaxUint64-recipient.Balance<tx.Amount{return Block{},ErrInvalidAmount}
 		producerID:=AccountID(p.ProducerPublicKey)
