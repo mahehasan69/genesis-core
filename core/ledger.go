@@ -44,7 +44,7 @@ func NewLedgerForChain(chainID string, genesisAllocations map[string]uint64) (*L
 	if chainID == "" || len(chainID) > 256 { return nil, ErrInvalidGenesisConfig }
 	ledger := NewLedger(genesisAllocations)
 	ledger.chainID = chainID
-	ledger.feePolicy = FeePolicy{RequireFeeAware:true}
+	ledger.feePolicy = DefaultFeePolicy()
 	return ledger, nil
 }
 
