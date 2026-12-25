@@ -111,10 +111,17 @@ func (l *Ledger) ApplyBlock(block Block) error {
 			return ErrInvalidNonce
 		}
 		units := executionUnits(self)
-		quote, feeErr := l.feePolicy.Quote(tx, units)
-		if feeErr != nil { return feeErr }
-		if math.MaxUint64-tx.Amount < quote.EstimatedFee { return ErrFeeOverflow }
-		totalDebit := tx.Amount + quote.EstimatedFee
+		quote := FeeQuote{ResourceUnits:units}
+		if l.chainID != "" {
+			var feeErr error
+			quote, feeErr = l.feePolicy.Quote(tx, units)
+			if feeErr != nil { return feeErr }
+		}
+		totalDebit := quote.EstimatedFee
+		if !self {
+			if math.MaxUint64-totalDebit < tx.Amount { return ErrFeeOverflow }
+			totalDebit += tx.Amount
+		}
 		if sender.Nonce == math.MaxUint64 { return ErrNonceOverflow }
 		if sender.Balance < totalDebit { return ErrInsufficientFunds }
 		if !self && math.MaxUint64-recipient.Balance < tx.Amount { return ErrInvalidAmount }
