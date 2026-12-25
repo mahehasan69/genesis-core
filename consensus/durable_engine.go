@@ -198,7 +198,7 @@ func recoverDurableState(path string, set *ValidatorSet) (*RoundEngine, error) {
 			indexed[k] = v.BlockHash
 		}
 	}
-	for k, v := range e.seen {
+	for k := range e.seen {
 		if indexed[k] == "" { return nil, ErrDurableState }
 	}
 	e.prevotes, e.precommits = cloneVoteMap(s.Prevotes), cloneVoteMap(s.Precommits)
