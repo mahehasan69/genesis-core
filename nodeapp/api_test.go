@@ -85,6 +85,7 @@ func TestReadOnlyChainQueryEndpoints(t *testing.T) {
 		{"/transaction?id="+tx.ID(),http.StatusOK},
 		{"/transaction-proof?id="+tx.ID(),http.StatusOK},
 		{"/receipt?id="+tx.ID(),http.StatusOK},
+		{"/receipt-proof?id="+tx.ID(),http.StatusOK},
 		{"/block-summary?height=1",http.StatusOK},
 		{"/block?height=999",http.StatusNotFound},
 		{"/account?address=bad",http.StatusBadRequest},
@@ -110,6 +111,11 @@ func TestReadOnlyChainQueryEndpoints(t *testing.T) {
 	var txProofResponse struct { Header core.BlockHeader `json:"header"`; Proof core.TransactionMerkleProof `json:"proof"` }
 	if err:=json.Unmarshal(txProofRecorder.Body.Bytes(),&txProofResponse);err!=nil{t.Fatal(err)}
 	if txProofRecorder.Code!=http.StatusOK || !core.VerifyTransactionProof(txProofResponse.Header,txProofResponse.Proof) { t.Fatal("transaction proof API returned an invalid Merkle inclusion proof") }
+	receiptProofRecorder:=httptest.NewRecorder()
+	api.handler().ServeHTTP(receiptProofRecorder,httptest.NewRequest(http.MethodGet,"/receipt-proof?id="+tx.ID(),nil))
+	var receiptProofResponse struct { Header core.BlockHeader `json:"header"`; Receipt core.TransactionReceipt `json:"receipt"`; Proof core.ReceiptMerkleProof `json:"proof"` }
+	if err:=json.Unmarshal(receiptProofRecorder.Body.Bytes(),&receiptProofResponse);err!=nil{t.Fatal(err)}
+	if receiptProofRecorder.Code!=http.StatusOK || receiptProofResponse.Receipt.TransactionID!=tx.ID() || !core.VerifyReceiptProof(receiptProofResponse.Header,receiptProofResponse.Proof) { t.Fatal("receipt proof API returned an invalid Merkle inclusion proof") }
 	proofRecorder:=httptest.NewRecorder()
 	api.handler().ServeHTTP(proofRecorder,httptest.NewRequest(http.MethodGet,"/account-proof?address="+core.AccountID(bob),nil))
 	var proofResponse struct { StateRoot string `json:"state_root"`; Proof core.AccountProof `json:"proof"` }
