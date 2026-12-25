@@ -141,3 +141,41 @@ func TestSignerGuardRefusesDifferentLockInSameTimeoutDecision(t *testing.T) {
 		t.Fatalf("signer changed its timeout lock after restart: %v",err)
 	}
 }
+
+func TestDurableRecoveryRejectsTimeoutCertificateWithoutMatchingJournalMessages(t *testing.T) {
+	keys, set := timeoutFixture(t, 4)
+	path := filepath.Join(t.TempDir(), "engine.json")
+	engine, err := OpenDurableRoundEngine(path, "timeout-test", 7, set)
+	if err != nil { t.Fatal(err) }
+	for i := 0; i < 3; i++ {
+		if _, _, err := engine.AddTimeout(signedTimeout(t, keys[i], 0)); err != nil { t.Fatal(err) }
+	}
+	state := stateFromEngine(engine.engine)
+	if len(state.TimeoutCertificates[0].Messages) != 3 || len(state.Timeouts[0]) != 3 {
+		t.Fatal("fixture did not persist a complete timeout quorum")
+	}
+	// Simulate an internally inconsistent but correctly checksummed durable
+	// file: the certificate claims a signer whose timeout is absent from the
+	// partial-message journal.
+	state.Timeouts[0] = state.Timeouts[0][1:]
+	if err := persistDurableState(path, state); err != nil { t.Fatal(err) }
+	if _, err := OpenDurableRoundEngine(path, "timeout-test", 7, set); err != ErrDurableState {
+		t.Fatalf("expected inconsistent timeout journal to be rejected, got %v", err)
+	}
+}
+
+func TestDurableRecoveryRejectsMissingCompletedRoundCertificate(t *testing.T) {
+	keys, set := timeoutFixture(t, 4)
+	path := filepath.Join(t.TempDir(), "engine.json")
+	engine, err := OpenDurableRoundEngine(path, "timeout-test", 7, set)
+	if err != nil { t.Fatal(err) }
+	for i := 0; i < 3; i++ {
+		if _, _, err := engine.AddTimeout(signedTimeout(t, keys[i], 0)); err != nil { t.Fatal(err) }
+	}
+	state := stateFromEngine(engine.engine)
+	delete(state.TimeoutCertificates, 0)
+	if err := persistDurableState(path, state); err != nil { t.Fatal(err) }
+	if _, err := OpenDurableRoundEngine(path, "timeout-test", 7, set); err != ErrDurableState {
+		t.Fatalf("expected missing completed-round certificate to be rejected, got %v", err)
+	}
+}
