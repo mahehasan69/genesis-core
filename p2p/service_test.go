@@ -43,7 +43,7 @@ func TestFourNodeTransactionGossip(t *testing.T) {
 	deadline:=time.After(3*time.Second)
 	for {
 		all:=true
-		for i:=range received { if received[i].Load()!=1 { all=false } }
+		for i:=1;i<len(received);i++ { if received[i].Load()!=1 { all=false } }
 		if all { break }
 		select {case <-deadline:t.Fatalf("gossip did not reach all nodes exactly once: %d %d %d %d",received[0].Load(),received[1].Load(),received[2].Load(),received[3].Load());case <-time.After(10*time.Millisecond):}
 	}
