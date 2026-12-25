@@ -368,3 +368,53 @@ func TestPeerSyncWorksWithBoltLedgers(t *testing.T) {
 	for replica.Height()!=3{select{case <-deadline:t.Fatalf("bolt replica sync timed out at height %d",replica.Height());case <-time.After(10*time.Millisecond):}}
 	if replica.StateRoot()!=source.StateRoot(){t.Fatal("bbolt state root differs after sync")}
 }
+
+func TestValidatorSetTransitionActivatesAcrossAuthenticatedNetwork(t *testing.T) {
+	const chainID="genesis-validator-transition-network"
+	const count=4
+	keys:=make([]ed25519.PrivateKey,count)
+	oldValidators:=make([]consensus.Validator,count)
+	nextValidators:=make([]consensus.Validator,count)
+	for i:=range keys {
+		pub,priv:=keyPair(t);keys[i]=priv
+		oldValidators[i]=consensus.Validator{PublicKey:pub,Power:1}
+		nextValidators[i]=consensus.Validator{PublicKey:pub,Power:uint64(i+2)}
+	}
+	oldSet,err:=consensus.NewValidatorSet(oldValidators);if err!=nil{t.Fatal(err)}
+	nextSet,err:=consensus.NewValidatorSet(nextValidators);if err!=nil{t.Fatal(err)}
+	ledger:=core.NewLedger(nil);genesis,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
+	block:=core.NewBlock(1,genesis.Hash,nil)
+	block.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit
+	block.NextValidatorSetFingerprint=nextSet.Fingerprint()
+	block.Hash=block.CalculateHash()
+	votes:=make([]consensus.Vote,3)
+	for i:=0;i<3;i++ {
+		votes[i]=consensus.Vote{ChainID:chainID,Height:1,Round:0,Step:consensus.Precommit,BlockHash:block.Hash}
+		if err:=consensus.SignVote(&votes[i],keys[i]);err!=nil{t.Fatal(err)}
+	}
+	certificate,err:=consensus.BuildCommitCertificate(votes,oldSet,chainID,1,0,block.Hash);if err!=nil{t.Fatal(err)}
+	transition:=consensus.ValidatorSetTransition{ActivationHeight:2,PreviousValidatorSetFingerprint:oldSet.Fingerprint(),NextValidatorSetFingerprint:nextSet.Fingerprint(),Validators:nextValidators}
+	nodes:=make([]*Node,count);services:=make([]*Service,count);activated:=make([]atomic.Int32,count)
+	for i:=range nodes {
+		n,err:=NewNode(chainID,keys[i],nil);if err!=nil{t.Fatal(err)}
+		nodes[i]=n;idx:=i
+		svc,err:=NewService(ServiceConfig{Node:n,Validators:oldSet,ProcessValidatorSetTransition:func(next *consensus.ValidatorSet,header core.BlockHeader,cert consensus.CommitCertificate,tr consensus.ValidatorSetTransition)error{
+			if next.Fingerprint()!=nextSet.Fingerprint() || header.Hash!=block.Hash || cert.BlockHash!=block.Hash || tr.ActivationHeight!=2 { t.Errorf("validator %d received invalid transition activation",idx) }
+			activated[idx].Add(1)
+			return nil
+		}})
+		if err!=nil{t.Fatal(err)};services[i]=svc
+		if err:=n.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	}
+	defer func(){for _,n:=range nodes{_ = n.Close()}}()
+	for i:=range nodes { for j:=i+1;j<count;j++ { if err:=nodes[i].Connect(nodes[j].Addr());err!=nil{t.Fatal(err)} } }
+	if err:=services[0].BroadcastValidatorSetTransition(block.Header(),certificate,transition);err!=nil{t.Fatalf("broadcast validator transition: %v",err)}
+	deadline:=time.Now().Add(5*time.Second)
+	for time.Now().Before(deadline) {
+		all:=true
+		for i:=range nodes { if activated[i].Load()==0 || services[i].validatorSet().Fingerprint()!=nextSet.Fingerprint(){all=false;break} }
+		if all{return}
+		time.Sleep(10*time.Millisecond)
+	}
+	t.Fatalf("not all nodes activated next validator set: callbacks=%d/%d/%d/%d",activated[0].Load(),activated[1].Load(),activated[2].Load(),activated[3].Load())
+}
