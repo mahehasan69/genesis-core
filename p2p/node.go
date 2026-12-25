@@ -22,6 +22,7 @@ const (
 	MessageTransaction = "transaction"
 	MessageBlock = "block"
 	MessageVote = "consensus_vote"
+	MessageProposal = "consensus_proposal"
 )
 
 var (
@@ -225,6 +226,7 @@ func (n *Node) Broadcast(kind string,payload any) error {
 func (n *Node) BroadcastTransaction(tx core.Transaction) error { return n.Broadcast(MessageTransaction,tx) }
 func (n *Node) BroadcastBlock(block core.Block) error { return n.Broadcast(MessageBlock,block) }
 func (n *Node) BroadcastVote(vote consensus.Vote) error { return n.Broadcast(MessageVote,vote) }
+func (n *Node) BroadcastProposal(proposal consensus.Proposal) error { return n.Broadcast(MessageProposal,proposal) }
 
 func (n *Node) PeerCount() int {n.mu.RLock();defer n.mu.RUnlock();return len(n.peers)}
 
