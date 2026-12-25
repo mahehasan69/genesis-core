@@ -50,6 +50,7 @@ const durableEngineVersion = 1
 var (
 	ErrDurableState = errors.New("invalid durable consensus state")
 	ErrDurableUnavailable = errors.New("durable consensus engine requires restart after persistence failure")
+	ErrCommitMismatch = errors.New("canonical ledger does not match durable consensus commit")
 )
 
 func cloneProposal(p *Proposal) *Proposal {
@@ -270,4 +271,18 @@ func (d *DurableRoundEngine) Evidence() []EquivocationEvidence {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.engine.Evidence()
+}
+
+
+// ReconcileCommittedBlock must be called by the application before resuming
+// validator duties. It compares the durable consensus decision with the
+// independently persisted canonical ledger tip; it never mutates either side.
+func (d *DurableRoundEngine) ReconcileCommittedBlock(canonicalHeight uint64, canonicalHash string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.poisoned { return ErrDurableUnavailable }
+	if d.engine.committedHash == "" || canonicalHeight != d.engine.height || canonicalHash == "" || canonicalHash != d.engine.committedHash {
+		return ErrCommitMismatch
+	}
+	return nil
 }
