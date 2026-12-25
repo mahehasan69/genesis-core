@@ -14,11 +14,12 @@ The block hash uses the versioned `GENESIS-BLOCK-v4` domain. Genesis identity co
 
 ## Proofs
 
-A transaction proof contains the transaction ID, leaf index, total leaf count and ordered sibling path. The node API exposes `GET /transaction-proof?id=<transaction-id>`, returning the block header and proof.
+A transaction proof contains the transaction ID, leaf index, total leaf count and ordered sibling path. The node API exposes `GET /block-header?height=<n>` for compact headers and `GET /transaction-proof?id=<transaction-id>` for a proof plus its committing header.
 
 `VerifyTransactionProof` checks the header hash, transaction root, leaf, sibling direction, tree depth and odd-tail duplication. The CLI command verifies the proof locally:
 
 ```sh
+genesis block-header --height 12
 genesis tx-proof --id <transaction-id>
 genesis tx-proof --id <transaction-id> --block-hash <trusted-block-hash>
 ```
