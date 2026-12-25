@@ -101,3 +101,7 @@ func (l *Ledger) ExecutionSummary(height uint64) (ExecutionSummary,error) {
 	summary.ReceiptRoot=hashBytes(append([]byte("GENESIS-RECEIPTS-v1"),ids...))
 	return summary,nil
 }
+
+func EstimateResourceUnits(tx Transaction) uint64 {
+	return executionUnits(AccountID(tx.Sender)==AccountID(tx.Recipient))
+}
