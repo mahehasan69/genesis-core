@@ -124,18 +124,19 @@ func (p *Pool) Pending(limit int) []core.Transaction {
 	return out
 }
 
-func (p *Pool) RemoveIncluded(block core.Block) {
+func (p *Pool) RemoveIncluded(block core.Block) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	remove:=make(map[string]bool)
 	for _,tx:=range block.Transactions {if _,ok:=p.transactions[tx.ID()];ok{remove[tx.ID()]=true}}
-	if len(remove)==0{return}
+	if len(remove)==0{return nil}
 	remaining:=p.snapshotWith(nil,remove)
-	if p.path!="" {if err:=writeAtomic(p.path,remaining);err!=nil{return}}
+	if p.path!="" {if err:=writeAtomic(p.path,remaining);err!=nil{return err}}
 	for id:=range remove {if stored,ok:=p.transactions[id];ok{delete(p.transactions,id);delete(p.senderNonces,nonceKey(stored))}}
 	kept:=p.order[:0]
 	for _,id:=range p.order {if _,ok:=p.transactions[id];ok{kept=append(kept,id)}}
 	p.order=kept
+	return nil
 }
 
 func (p *Pool) Len() int { p.mu.RLock();defer p.mu.RUnlock();return len(p.transactions) }
