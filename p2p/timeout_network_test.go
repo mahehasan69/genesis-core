@@ -26,13 +26,14 @@ func TestFourValidatorsAdvanceRoundFromNetworkedTimeoutQuorum(t *testing.T) {
 	set, err := consensus.NewValidatorSet(validators)
 	if err != nil { t.Fatal(err) }
 
+	rootDir:=t.TempDir()
 	nodes := make([]*Node, count)
 	services := make([]*Service, count)
 	drivers := make([]*consensus.Driver, count)
 	received := make([]atomic.Int32, count)
 	processErrors := make(chan error, 64)
 	for i := 0; i < count; i++ {
-		dir := filepath.Join(t.TempDir(), "validator")
+		dir := filepath.Join(rootDir, fmt.Sprintf("validator-%d",i))
 		driver, err := consensus.OpenDriver(consensus.DriverConfig{
 			ChainID:chainID, Height:1, ValidatorSet:set, PrivateKey:keys[i],
 			EnginePath:filepath.Join(dir,"engine.json"),
@@ -41,7 +42,6 @@ func TestFourValidatorsAdvanceRoundFromNetworkedTimeoutQuorum(t *testing.T) {
 		})
 		if err != nil { t.Fatal(err) }
 		drivers[i] = driver
-		defer driver.Close()
 		node, err := NewNode(chainID, keys[i], nil)
 		if err != nil { t.Fatal(err) }
 		nodes[i] = node
@@ -58,7 +58,10 @@ func TestFourValidatorsAdvanceRoundFromNetworkedTimeoutQuorum(t *testing.T) {
 		if err != nil { t.Fatal(err) }
 		if err := node.Start("127.0.0.1:0"); err != nil { t.Fatal(err) }
 	}
-	defer func(){ for _, n := range nodes { _ = n.Close() } }()
+	defer func(){
+		for _,n:=range nodes { if n!=nil { _ = n.Close() } }
+		for _,driver:=range drivers { if driver!=nil { _ = driver.Close() } }
+	}()
 	for i := 0; i < count; i++ {
 		for j := i+1; j < count; j++ {
 			if err := nodes[i].Connect(nodes[j].Addr()); err != nil { t.Fatal(err) }
