@@ -25,32 +25,60 @@ func NewBlock(height uint64, previousHash string, txs []Transaction) Block {
 	return block
 }
 
-func (b Block) CalculateHash() string {
-	data := make([]byte, 0, 64+len(b.Transactions)*128)
-	data = appendUint64(data, b.Height)
-	data = append(data, []byte(b.PreviousHash)...)
+// BlockHeader is the compact commitment required to verify transaction
+// inclusion proofs without downloading the complete block body.
+type BlockHeader struct {
+	Height uint64 `json:"height"`
+	PreviousHash string `json:"previous_hash"`
+	Timestamp int64 `json:"timestamp"`
+	TransactionCount uint32 `json:"transaction_count"`
+	TransactionRoot string `json:"transaction_root"`
+	Hash string `json:"hash"`
+	GenesisStateRoot string `json:"genesis_state_root,omitempty"`
+	ProducerPublicKey []byte `json:"producer_public_key,omitempty"`
+	BaseFeePerUnit uint64 `json:"base_fee_per_unit"`
+}
+
+func (b Block) Header() BlockHeader {
+	return BlockHeader{Height:b.Height,PreviousHash:b.PreviousHash,Timestamp:b.Timestamp,
+		TransactionCount:uint32(len(b.Transactions)),TransactionRoot:transactionMerkleRoot(b.Transactions),
+		Hash:b.Hash,GenesisStateRoot:b.GenesisStateRoot,ProducerPublicKey:append([]byte(nil),b.ProducerPublicKey...),
+		BaseFeePerUnit:b.BaseFeePerUnit}
+}
+
+func (h BlockHeader) CalculateHash() string {
+	data := make([]byte, 0, 192)
+	data = appendUint64(data, h.Height)
+	data = append(data, []byte(h.PreviousHash)...)
 	data = append(data, 0)
-	data = appendUint64(data, uint64(b.Timestamp))
-	data = append(data, []byte("GENESIS-BLOCK-v3")...)
+	data = appendUint64(data, uint64(h.Timestamp))
+	data = append(data, []byte("GENESIS-BLOCK-v4")...)
 	data = append(data, 0)
-	data = append(data, b.ProducerPublicKey...)
+	data = append(data, h.ProducerPublicKey...)
 	data = append(data, 0)
-	data = appendUint64(data, b.BaseFeePerUnit)
-	if b.Height == 0 {
+	data = appendUint64(data, h.BaseFeePerUnit)
+	if h.Height == 0 {
 		data = append(data, []byte("GENESIS-STATE-ROOT-v1")...)
 		data = append(data, 0)
-		data = append(data, []byte(b.GenesisStateRoot)...)
+		data = append(data, []byte(h.GenesisStateRoot)...)
 	}
-	for _, tx := range b.Transactions {
-		data = append(data, []byte(tx.ID())...)
-		data = append(data, 0)
-	}
+	data = appendUint64(data,uint64(h.TransactionCount))
+	data = append(data,[]byte(h.TransactionRoot)...)
+	data = append(data,0)
 	return hashBytes(data)
 }
 
+func (h BlockHeader) VerifyHash() bool {
+	if h.Hash=="" || h.TransactionCount==0 && h.TransactionRoot!=transactionMerkleRoot(nil) ||
+		(h.Height!=0 && h.GenesisStateRoot!="") { return false }
+	return h.Hash==h.CalculateHash()
+}
+
+func (b Block) CalculateHash() string { return b.Header().CalculateHash() }
+
 func (b Block) VerifyHash() bool {
-	if b.Hash == "" || (b.Height != 0 && b.GenesisStateRoot != "") {
+	if b.Hash == "" || uint64(len(b.Transactions)) > uint64(^uint32(0)) || (b.Height != 0 && b.GenesisStateRoot != "") {
 		return false
 	}
-	return b.Hash == b.CalculateHash()
+	return b.Header().VerifyHash()
 }
