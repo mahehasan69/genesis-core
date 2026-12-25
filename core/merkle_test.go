@@ -6,19 +6,13 @@ import (
 )
 
 func TestAccountMerkleProofsVerifyForEveryLeafIncludingOddTail(t *testing.T) {
-	accounts:=map[string]Account{
-		"account-a":{Balance:10},
-		"account-b":{Balance:20},
-		"account-c":{Balance:30},
-		"account-d":{Balance:40},
-		"account-e":{Balance:50},
-	}
-	ledger:=NewLedger(map[string]uint64{"account-a":10,"account-b":20,"account-c":30,"account-d":40,"account-e":50})
+	balances:=map[string]uint64{"account-a":10,"account-b":20,"account-c":30,"account-d":40,"account-e":50}
+	ledger:=NewLedger(balances)
 	root:=ledger.StateRoot()
-	for id,account:=range accounts {
+	for id,balance:=range balances {
 		proof,err:=ledger.AccountProof(id)
 		if err!=nil { t.Fatalf("proof for %s: %v",id,err) }
-		if proof.Account!=account { t.Fatalf("wrong account in proof for %s: %+v",id,proof.Account) }
+		if proof.Account.Balance!=balance || proof.Account.Nonce!=ledger.Account(id).Nonce { t.Fatalf("wrong account in proof for %s: %+v",id,proof.Account) }
 		if !VerifyAccountProof(root,proof) { t.Fatalf("proof for %s did not verify",id) }
 	}
 }
