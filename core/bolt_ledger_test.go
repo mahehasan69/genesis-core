@@ -11,13 +11,10 @@ import (
 
 func TestBoltLedgerRestartAndIndexes(t *testing.T) {
 	path:=filepath.Join(t.TempDir(),"data","genesis.db")
-	genesis:=map[string]uint64{"alice":100}
-	ledger,err:=OpenBoltLedger(path,genesis);if err!=nil{t.Fatal(err)}
 	alicePublic,alicePrivate,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
 	bobPublic,_,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
-	genesis[AccountID(alicePublic)]=100
-	ledger.Close()
-	ledger,err=OpenBoltLedger(path,genesis);if err!=nil{t.Fatal(err)}
+	genesis:=map[string]uint64{AccountID(alicePublic):100}
+	ledger,err:=OpenBoltLedger(path,genesis);if err!=nil{t.Fatal(err)}
 	tx:=Transaction{Recipient:bobPublic,Amount:25,Nonce:1}
 	if err:=tx.Sign(alicePrivate);err!=nil{t.Fatal(err)}
 	block:=NewBlock(1,ledger.Blocks()[0].Hash,[]Transaction{tx})
@@ -31,7 +28,7 @@ func TestBoltLedgerRestartAndIndexes(t *testing.T) {
 	defer ledger.Close()
 	if ledger.Height()!=1 || ledger.StateRoot()!=root{t.Fatal("recovered ledger tip/state mismatch")}
 	if _,_,err:=ledger.TransactionByID(tx.ID());err!=nil{t.Fatal(err)}
-	if got:=ledger.Account(AccountID(bob.Public().([]byte))).Balance;got!=25{t.Fatalf("recovered bob balance %d",got)}
+	if got:=ledger.Account(AccountID(bobPublic)).Balance;got!=25{t.Fatalf("recovered bob balance %d",got)}
 }
 
 func TestBoltLedgerAtomicBatchAndRollback(t *testing.T) {
