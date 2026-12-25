@@ -182,13 +182,15 @@ func (n *Node) handleInbound(conn net.Conn) {
 	msg,err:=readMessage(r)
 	if err!=nil || msg.Type!="hello" { conn.Close();return }
 	if msg.ChainID!=n.chainID { conn.Close();return }
-	var hello helloPayload
-	if json.Unmarshal(msg.Payload,&hello)!=nil || hello.Version!=protocolVersion { conn.Close();return }
-	if hello.GenesisHash != n.genesisHash { conn.Close();return }
+	var remoteHello helloPayload
+	if json.Unmarshal(msg.Payload,&remoteHello)!=nil || remoteHello.Version!=protocolVersion { conn.Close();return }
 	p:=&peer{conn:conn,writer:bufio.NewWriter(conn),id:msg.From,lastSeen:time.Now()}
+	localHello, helloErr := n.hello()
+	if helloErr != nil || writeMessage(p,localHello) != nil { conn.Close();return }
+	// Reply with our fingerprint before closing so the dialer can report the
+	// precise genesis mismatch instead of a generic EOF.
+	if remoteHello.GenesisHash != n.genesisHash { conn.Close();return }
 	if err=n.register(p);err!=nil {conn.Close();return}
-	hello,_:=n.hello()
-	if err=writeMessage(p,hello);err!=nil {n.remove(p);return}
 	_ = conn.SetDeadline(time.Time{})
 	n.readLoop(p,r)
 }
