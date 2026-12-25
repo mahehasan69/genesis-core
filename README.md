@@ -24,6 +24,9 @@ Genesis Core is an experimental, original Layer-1 blockchain implementation buil
 - Experimental network service with static bootstrap, validated transaction/block/proposal/vote routing, bounded duplicate suppression, gossip relay, and bounded block request/response
 - Bounded transaction pool with optional atomic JSON persistence and restart recovery
 - Signed peer heartbeats, health snapshots, idle-peer pruning, static-seed reconnection, and serialized node lifecycle operations
+- Authenticated peer status exchange and targeted block-range synchronization with bounded batches
+- Atomic persistent-ledger batch application and same-height fork conflict reporting
+- Deterministic genesis block identity across independently initialized nodes
 - Six-node and eight-node TCP gossip simulations, including partition/rejoin testing
 
 The P2P integration now includes experimental static bootstrap, gossip relay, and bounded block request/response. It still lacks dynamic peer discovery, full validator membership/role management, fork choice, robust reorganization handling, and production network protections. The consensus engine is a simplified research prototype. It is not a complete proven BFT protocol: it lacks nil votes, complete timeout certificates, automatic consensus WAL, full in-flight consensus recovery, validator-set transitions, and formal safety/liveness guarantees. It must not secure real assets.
@@ -52,4 +55,4 @@ go run ./cmd/genesis
 4. Treat security review and independent audits as prerequisites for any public launch.
 5. Never describe experimental software as secure or production-ready without evidence.
 
-See [Indexed Ledger & Verified Snapshots v1.3](docs/INDEXED-LEDGER-SNAPSHOTS-v1.3.md), [Persistent Canonical Ledger v1.2](docs/PERSISTENT-LEDGER-v1.2.md), [Durable Consensus Recovery v1.0](docs/DURABLE-CONSENSUS-v1.0.md), [Network & Consensus Hardening v0.9](docs/NETWORK-SECURITY-v0.9.md), [Recovery & Fork Analysis v0.8](docs/RECOVERY-v0.8.md), [Consensus Safety v0.8](docs/CONSENSUS-v0.8.md), [Network Integration v0.7](docs/P2P-v0.5.md), [Protocol v0.1](docs/PROTOCOL-v0.1.md), [Consensus Foundations v0.3](docs/CONSENSUS-v0.3.md), and [Consensus Engine v0.4](docs/CONSENSUS-v0.4.md).
+See [Peer-to-Peer State Synchronization v1.4](docs/P2P-SYNC-v1.4.md), [Indexed Ledger & Verified Snapshots v1.3](docs/INDEXED-LEDGER-SNAPSHOTS-v1.3.md), [Persistent Canonical Ledger v1.2](docs/PERSISTENT-LEDGER-v1.2.md), [Durable Consensus Recovery v1.0](docs/DURABLE-CONSENSUS-v1.0.md), [Network & Consensus Hardening v0.9](docs/NETWORK-SECURITY-v0.9.md), [Recovery & Fork Analysis v0.8](docs/RECOVERY-v0.8.md), [Consensus Safety v0.8](docs/CONSENSUS-v0.8.md), [Network Integration v0.7](docs/P2P-v0.5.md), [Protocol v0.1](docs/PROTOCOL-v0.1.md), [Consensus Foundations v0.3](docs/CONSENSUS-v0.3.md), and [Consensus Engine v0.4](docs/CONSENSUS-v0.4.md).
