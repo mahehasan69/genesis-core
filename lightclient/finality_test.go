@@ -79,11 +79,7 @@ func TestVerifyFinalizedHeaderChainAppliesAuthorizedValidatorSetTransition(t *te
 	genesis,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
 	oldSet,oldKeys:=lightClientFixture(t)
 	newSet,newKeys:=lightClientFixture(t)
-	newValidators:=make([]consensus.Validator,0,newSet.Len())
-	for i:=0;i<newSet.Len();i++ {
-		// Validator() returns defensive copies; use the canonical fixture keys.
-		_ = i
-	}
+	newValidators:=make([]consensus.Validator,0,len(newKeys))
 	// Reconstruct the next set from its signing keys.
 	for _,key:=range newKeys { newValidators=append(newValidators,consensus.Validator{PublicKey:key.Public().(ed25519.PublicKey),Power:1}) }
 	newSet,err=consensus.NewValidatorSet(newValidators);if err!=nil{t.Fatal(err)}
