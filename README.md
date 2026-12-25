@@ -14,6 +14,7 @@ Genesis Core is an experimental, original Layer-1 blockchain implementation buil
 - Experimental validator signer journal with restart-safe conflict prevention (opt-in; all signing paths must use the guard)
 - Checksummed consensus safety checkpoints with validator-set identity validation
 - Durable consensus transition wrapper that persists proposals, votes, locks, commits, and equivocation evidence before publishing state
+- Fail-closed behavior after ambiguous storage errors, plus an application-facing canonical-ledger commit reconciliation check
 - Concurrent durable-vote and repeated restart/recovery verification
 - Read-only fork analysis that identifies common ancestors without choosing a canonical branch
 - Validator message identity binding between signed consensus payloads and authenticated P2P peer keys
