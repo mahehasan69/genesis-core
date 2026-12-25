@@ -21,7 +21,7 @@ var (
 	ErrLedgerChainMismatch = errors.New("configured chain identifier does not match persisted ledger")
 )
 
-const persistentLedgerVersion = 6
+const persistentLedgerVersion = 7
 
 type persistentLedgerState struct {
 	Version int
