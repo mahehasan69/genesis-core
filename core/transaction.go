@@ -10,9 +10,19 @@ var (
 	ErrInvalidPublicKey = errors.New("invalid public key")
 	ErrInvalidSignature = errors.New("invalid transaction signature")
 	ErrInvalidAmount    = errors.New("amount must be greater than zero")
+	ErrUnsupportedTransactionVersion = errors.New("unsupported transaction version")
+	ErrInvalidFeeFields = errors.New("invalid transaction fee fields")
+)
+
+const (
+	TransactionVersionLegacy uint8 = 0
+	TransactionVersionFeeAware uint8 = 1
 )
 
 type Transaction struct {
+	Version uint8
+	FeeCapPerUnit uint64
+	TipPerUnit uint64
 	Sender    []byte
 	Recipient []byte
 	Amount    uint64
@@ -21,7 +31,13 @@ type Transaction struct {
 }
 
 func (tx Transaction) signingBytes() []byte {
-	out := make([]byte, 0, len(tx.Sender)+len(tx.Recipient)+16)
+	out := make([]byte, 0, len(tx.Sender)+len(tx.Recipient)+64)
+	if tx.Version == TransactionVersionFeeAware {
+		out = append(out, []byte("GENESIS-TX-v1")...)
+		out = append(out, tx.Version)
+		out = appendUint64(out, tx.FeeCapPerUnit)
+		out = appendUint64(out, tx.TipPerUnit)
+	}
 	out = append(out, tx.Sender...)
 	out = append(out, tx.Recipient...)
 	out = appendUint64(out, tx.Amount)
@@ -30,6 +46,9 @@ func (tx Transaction) signingBytes() []byte {
 }
 
 func (tx *Transaction) Sign(privateKey ed25519.PrivateKey) error {
+	tx.Version = TransactionVersionLegacy
+	tx.FeeCapPerUnit = 0
+	tx.TipPerUnit = 0
 	if len(privateKey) != ed25519.PrivateKeySize {
 		return ErrInvalidSignature
 	}
@@ -39,6 +58,9 @@ func (tx *Transaction) Sign(privateKey ed25519.PrivateKey) error {
 }
 
 func (tx Transaction) Verify() error {
+	if tx.Version > TransactionVersionFeeAware { return ErrUnsupportedTransactionVersion }
+	if tx.Version == TransactionVersionLegacy && (tx.FeeCapPerUnit != 0 || tx.TipPerUnit != 0) { return ErrInvalidFeeFields }
+	if tx.Version == TransactionVersionFeeAware && tx.TipPerUnit > tx.FeeCapPerUnit { return ErrInvalidFeeFields }
 	if len(tx.Sender) != ed25519.PublicKeySize || len(tx.Recipient) != ed25519.PublicKeySize {
 		return ErrInvalidPublicKey
 	}
@@ -57,4 +79,15 @@ func (tx Transaction) ID() string {
 
 func AccountID(publicKey []byte) string {
 	return hex.EncodeToString(publicKey)
+}
+
+func (tx *Transaction) SignFeeAware(privateKey ed25519.PrivateKey, feeCapPerUnit, tipPerUnit uint64) error {
+	if len(privateKey)!=ed25519.PrivateKeySize { return ErrInvalidSignature }
+	if tipPerUnit>feeCapPerUnit { return ErrInvalidFeeFields }
+	tx.Version=TransactionVersionFeeAware
+	tx.FeeCapPerUnit=feeCapPerUnit
+	tx.TipPerUnit=tipPerUnit
+	tx.Sender=append([]byte(nil),privateKey.Public().(ed25519.PublicKey)...)
+	tx.Signature=ed25519.Sign(privateKey,tx.signingBytes())
+	return nil
 }
