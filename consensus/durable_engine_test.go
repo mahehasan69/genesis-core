@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -166,4 +167,37 @@ func TestDurableEngineAmbiguousPostRenameFailureRequiresRecovery(t *testing.T) {
 	if got := recovered.Snapshot(); got.LockedHash != "" {
 		t.Fatalf("single persisted prevote unexpectedly formed lock: %+v", got)
 	}
+}
+
+func TestDurableEngineReconstructsCommitCertificateAfterRestart(t *testing.T) {
+	keys,set:=timeoutFixture(t,4)
+	path:=filepath.Join(t.TempDir(),"commit-engine.json")
+	engine,err:=OpenDurableRoundEngine(path,"durable-cert-test",1,set);if err!=nil{t.Fatal(err)}
+	blockHash:=strings.Repeat("a",64)
+	proposer:=set.Proposer(1,0)
+	var proposerKey ed25519.PrivateKey
+	for _,key:=range keys{if string(key.Public().(ed25519.PublicKey))==string(proposer.PublicKey){proposerKey=key}}
+	if proposerKey==nil{t.Fatal("proposer key not found")}
+	proposal:=Proposal{ChainID:"durable-cert-test",Height:1,Round:0,BlockHash:blockHash,ValidRound:-1}
+	if err:=SignProposal(&proposal,proposerKey);err!=nil{t.Fatal(err)}
+	if err:=engine.AcceptProposal(proposal,func(string)error{return nil});err!=nil{t.Fatal(err)}
+	for i:=0;i<3;i++{
+		vote:=Vote{ChainID:"durable-cert-test",Height:1,Round:0,Step:Prevote,BlockHash:blockHash}
+		if err:=SignVote(&vote,keys[i]);err!=nil{t.Fatal(err)}
+		if _,err:=engine.AddVote(vote);err!=nil{t.Fatal(err)}
+	}
+	for i:=0;i<3;i++{
+		vote:=Vote{ChainID:"durable-cert-test",Height:1,Round:0,Step:Precommit,BlockHash:blockHash}
+		if err:=SignVote(&vote,keys[i]);err!=nil{t.Fatal(err)}
+		action,err:=engine.AddVote(vote);if err!=nil{t.Fatal(err)}
+		if i==2 && (action.Kind!=ActionCommit || action.BlockHash!=blockHash){t.Fatalf("commit quorum did not finalize: %+v",action)}
+	}
+	certificate,err:=engine.CommitCertificate();if err!=nil{t.Fatal(err)}
+	if err:=certificate.Verify(set);err!=nil{t.Fatal(err)}
+	before,err:=certificate.Digest();if err!=nil{t.Fatal(err)}
+	reopened,err:=OpenDurableRoundEngine(path,"durable-cert-test",1,set);if err!=nil{t.Fatal(err)}
+	afterCert,err:=reopened.CommitCertificate();if err!=nil{t.Fatal(err)}
+	if err:=afterCert.Verify(set);err!=nil{t.Fatal(err)}
+	after,err:=afterCert.Digest();if err!=nil{t.Fatal(err)}
+	if before!=after{t.Fatal("recovered durable certificate changed digest")}
 }
