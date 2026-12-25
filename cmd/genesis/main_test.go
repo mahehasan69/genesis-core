@@ -158,3 +158,31 @@ func TestAccountProofCommandVerifiesMerkleProofAndTrustedRoot(t *testing.T) {
 	response["proof"]=proof
 	if err:=accountProofCommand([]string{"--address",address,"--root",hex.EncodeToString(make([]byte,32)),"--api",server.URL});err==nil { t.Fatal("proof against an unexpected trusted root was accepted") }
 }
+
+ 
+func TestTransactionProofCommandVerifiesInclusionAndTrustedBlockHash(t *testing.T) {
+	_,privateKey,err:=ed25519.GenerateKey(rand.Reader)
+	if err!=nil { t.Fatal(err) }
+	recipient,_,err:=ed25519.GenerateKey(rand.Reader)
+	if err!=nil { t.Fatal(err) }
+	tx:=core.Transaction{Recipient:recipient,Amount:4,Nonce:1}
+	if err:=tx.Sign(privateKey);err!=nil { t.Fatal(err) }
+	block:=core.NewBlock(1,"parent",[]core.Transaction{tx})
+	block.Hash=block.CalculateHash()
+	proof,err:=block.TransactionProof(tx.ID())
+	if err!=nil { t.Fatal(err) }
+	response:=map[string]any{"header":block.Header(),"proof":proof}
+	server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		w.Header().Set("Content-Type","application/json")
+		_ = json.NewEncoder(w).Encode(response)
+	}))
+	defer server.Close()
+	args:=[]string{"--id",tx.ID(),"--block-hash",block.Hash,"--api",server.URL}
+	if err:=transactionProofCommand(args);err!=nil { t.Fatalf("valid transaction proof was rejected: %v",err) }
+	badProof:=proof
+	badProof.Index++
+	response["proof"]=badProof
+	if err:=transactionProofCommand([]string{"--id",tx.ID(),"--api",server.URL});err==nil { t.Fatal("tampered transaction inclusion proof was accepted") }
+	response["proof"]=proof
+	if err:=transactionProofCommand([]string{"--id",tx.ID(),"--block-hash",hex.EncodeToString(make([]byte,32)),"--api",server.URL});err==nil { t.Fatal("proof for untrusted block hash was accepted") }
+}
