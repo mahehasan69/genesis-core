@@ -25,6 +25,8 @@ func TestChainBoundTransactionsCannotReplayAcrossLedgers(t *testing.T) {
 	if err := tx.SignForChain(key, "chain-B", 100, 0); err != nil { t.Fatal(err) }
 	genesis := ledgerA.Blocks()[0]
 	block := NewBlock(1, genesis.Hash, []Transaction{tx})
+	block.BaseFeePerUnit = DefaultFeePolicy().BaseFeePerUnit
+	block.Hash = block.CalculateHash()
 	if err := ledgerA.ApplyBlock(block); !errors.Is(err, ErrTransactionChainMismatch) {
 		t.Fatalf("cross-chain transaction was accepted: %v", err)
 	}
