@@ -39,6 +39,7 @@ func run(args []string) error {
 	case "fees": return apiCommand(args[1:],"GET","/fees")
 	case "supply": return apiCommand(args[1:],"GET","/supply")
 	case "account": return queryValueCommand(args[1:],"account","/account","address","address",validatePublicKeyHex)
+	case "proof": return accountProofCommand(args[1:])
 	case "block": return queryValueCommand(args[1:],"block","/block","height","height",validateHeight)
 	case "transaction": return queryValueCommand(args[1:],"transaction","/transaction","id","transaction ID",validateHashHex)
 	case "receipt": return queryValueCommand(args[1:],"receipt","/receipt","id","transaction ID",validateHashHex)
@@ -53,7 +54,7 @@ func run(args []string) error {
 
 func usage() {
 	fmt.Println("Genesis Core — experimental local node")
-	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, account, block, blocks, transaction, receipt, block-summary, wallet, transfer")
+	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, account, proof, block, blocks, transaction, receipt, block-summary, wallet, transfer")
 	fmt.Println("Use 'genesis <command> -h' for command flags.")
 }
 
@@ -108,6 +109,27 @@ func startNode(args []string) error {
 	fmt.Println("Press Ctrl+C to stop.")
 	<-ctx.Done()
 	return runtime.Close()
+}
+
+func accountProofCommand(args []string) error {
+	fs:=flag.NewFlagSet("proof",flag.ContinueOnError)
+	api:=fs.String("api","http://127.0.0.1:8545","node HTTP API base URL")
+	address:=fs.String("address","","account public key in lowercase hex")
+	expectedRoot:=fs.String("root","","optional trusted state root in lowercase hex")
+	if err:=fs.Parse(args);err!=nil{return err}
+	if err:=validatePublicKeyHex(*address);err!=nil{return fmt.Errorf("--address %w",err)}
+	if *expectedRoot!="" {if err:=validateHashHex(*expectedRoot);err!=nil{return fmt.Errorf("--root %w",err)}}
+	var response struct {
+		StateRoot string `json:"state_root"`
+		Proof core.AccountProof `json:"proof"`
+	}
+	url:=strings.TrimRight(*api,"/")+"/account-proof?address="+*address
+	if err:=apiJSON(url,http.MethodGet,nil,&response);err!=nil{return err}
+	if *expectedRoot!="" && response.StateRoot!=*expectedRoot {return errors.New("node state root does not match trusted root")}
+	if !core.VerifyAccountProof(response.StateRoot,response.Proof) {return errors.New("node returned an invalid account membership proof")}
+	data,err:=json.MarshalIndent(response,"","  ");if err!=nil{return err}
+	_,err=os.Stdout.Write(append(data,'\n'))
+	return err
 }
 
 func validatePublicKeyHex(value string) error {
