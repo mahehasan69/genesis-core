@@ -2,6 +2,8 @@ package p2p
 
 import (
 	"encoding/json"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"sync"
@@ -87,7 +89,8 @@ func (s *Service) remember(id string) bool {
 
 func payloadID(kind string, raw json.RawMessage) string {
 	// Include message kind so identical JSON for different message classes cannot collide.
-	return core.HashBytes(append(append([]byte(kind),0),raw...))
+	sum := sha256.Sum256(append(append([]byte(kind),0),raw...))
+	return hex.EncodeToString(sum[:])
 }
 
 func (s *Service) handle(m Message) {
