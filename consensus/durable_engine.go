@@ -279,12 +279,13 @@ func (d *DurableRoundEngine) AddVote(v Vote) (Action, error) {
 	return action, nil
 }
 
-// AdvanceRound persists the new round before making it visible.
-func (d *DurableRoundEngine) AdvanceRound(round uint64, timeoutElapsed bool) error {
+// ApplyTimeoutCertificate durably accepts a verified quorum certificate and
+// publishes the resulting one-round advancement only after persistence.
+func (d *DurableRoundEngine) ApplyTimeoutCertificate(cert TimeoutCertificate) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	next := cloneRoundEngine(d.engine)
-	if err := next.AdvanceRound(round, timeoutElapsed); err != nil { return err }
+	if err := next.ApplyTimeoutCertificate(cert); err != nil { return err }
 	if err := d.persistNext(next); err != nil { return err }
 	d.engine = next
 	return nil
