@@ -3,6 +3,7 @@ package consensus
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -83,4 +84,16 @@ func TestCommitCertificateBuilderCopiesVoteData(t *testing.T){
 	cert,err:=BuildCommitCertificate(votes,set,"genesis-test",9,1,strings.Repeat("f",64));if err!=nil{t.Fatal(err)}
 	votes[0].Signature[0]^=0xff
 	if err:=cert.Verify(set);err!=nil{t.Fatal("builder retained mutable caller vote data")}
+}
+
+func TestCommitCertificateJSONRoundTrip(t *testing.T){
+	set,keys:=commitFixture(t,[]uint64{2,2,1,1})
+	hash:=strings.Repeat("9",64)
+	cert,err:=BuildCommitCertificate(commitVotes(t,keys[:3],4,hash),set,"genesis-test",9,4,hash);if err!=nil{t.Fatal(err)}
+	data,err:=json.Marshal(cert);if err!=nil{t.Fatal(err)}
+	var decoded CommitCertificate
+	if err:=json.Unmarshal(data,&decoded);err!=nil{t.Fatal(err)}
+	if err:=decoded.Verify(set);err!=nil{t.Fatalf("JSON round-tripped certificate invalid: %v",err)}
+	before,_:=cert.Digest();after,_:=decoded.Digest()
+	if before!=after{t.Fatal("JSON round trip changed certificate digest")}
 }
