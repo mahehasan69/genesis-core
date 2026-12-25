@@ -57,12 +57,12 @@ func TestLedgerRejectsReplayAndNonceGap(t *testing.T) {
 	pub,priv,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
 	recipient,_,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
 	ledger:=NewLedger(map[string]uint64{AccountID(pub):100})
-	makeTx:=func(nonce uint64)Transaction{tx:=Transaction{Recipient:recipient,Amount:1,Nonce:nonce};if err:=tx.Sign(priv);err!=nil{t.Fatal(err)};return tx}
-	first:=makeTx(1)
+	makeTx:=func(nonce,amount uint64)Transaction{tx:=Transaction{Recipient:recipient,Amount:amount,Nonce:nonce};if err:=tx.Sign(priv);err!=nil{t.Fatal(err)};return tx}
+	first:=makeTx(1,1)
 	block:=NewBlock(1,ledger.Blocks()[0].Hash,[]Transaction{first})
 	if err:=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
-	for _,nonce:=range []uint64{1,3}{
-		tx:=makeTx(nonce)
+	for _,candidate:=range []struct{nonce,amount uint64}{{1,2},{3,1}}{
+		tx:=makeTx(candidate.nonce,candidate.amount)
 		next:=NewBlock(2,ledger.Blocks()[1].Hash,[]Transaction{tx})
 		if err:=ledger.ApplyBlock(next);err!=ErrInvalidNonce{t.Fatalf("nonce %d: expected invalid nonce, got %v",nonce,err)}
 	}
