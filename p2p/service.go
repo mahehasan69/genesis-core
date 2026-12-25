@@ -137,7 +137,7 @@ func (s *Service) RequestBlocks(fromHeight uint64) error {
 
 func (s *Service) BroadcastTransaction(tx core.Transaction) error {
 	if err:=tx.Verify();err!=nil{return err}
-	if s.cfg.Pool!=nil { if err:=s.cfg.Pool.Add(tx);err!=nil{return err} }
+	if s.cfg.Pool!=nil { if err:=s.cfg.Pool.Add(tx);err!=nil{return err} } else if s.cfg.ValidateTransaction!=nil { if err:=s.cfg.ValidateTransaction(tx);err!=nil{return err} }
 	id:=payloadID(MessageTransaction,mustJSON(tx))
 	if !s.remember(id){return ErrDuplicateMessage}
 	return s.cfg.Node.BroadcastTransaction(tx)
