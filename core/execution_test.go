@@ -51,9 +51,12 @@ func TestReceiptsSurvivePersistentAndBoltRecovery(t *testing.T) {
 	t.Run("json",func(t *testing.T){
 		path:=filepath.Join(t.TempDir(),"ledger.json")
 		l,err:=OpenPersistentLedger(path,genesis);if err!=nil{t.Fatal(err)}
-		if err:=l.ApplyBlock(NewBlock(1,l.Blocks()[0].Hash,[]Transaction{tx}));err!=nil{t.Fatal(err)}
+		block,err:=(BlockProducer{Ledger:l}).Produce([]Transaction{tx},1);if err!=nil{t.Fatal(err)}
+		if err:=l.ApplyBlock(block);err!=nil{t.Fatal(err)}
 		reopened,err:=OpenPersistentLedger(path,genesis);if err!=nil{t.Fatal(err)}
 		receipt,err:=reopened.ReceiptByTxID(tx.ID());if err!=nil || receipt.TransactionID!=tx.ID(){t.Fatalf("receipt recovery failed: %+v %v",receipt,err)}
+		recoveredBlock,err:=reopened.BlockByHeight(1);if err!=nil{t.Fatal(err)}
+		proof,err:=recoveredBlock.ReceiptProof(tx.ID());if err!=nil || !VerifyReceiptProof(recoveredBlock.Header(),proof){t.Fatalf("full receipt proof recovery failed: %v",err)}
 	})
 	t.Run("bolt",func(t *testing.T){
 		path:=filepath.Join(t.TempDir(),"ledger.db")
