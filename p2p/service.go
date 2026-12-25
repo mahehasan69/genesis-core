@@ -10,6 +10,7 @@ import (
 
 	"github.com/mahehasan69/genesis-core/consensus"
 	"github.com/mahehasan69/genesis-core/core"
+	"github.com/mahehasan69/genesis-core/mempool"
 )
 
 const (
@@ -28,6 +29,7 @@ var (
 // Callbacks must validate state transitions; transport signatures alone do not make data valid.
 type ServiceConfig struct {
 	Node *Node
+	Pool *mempool.Pool
 	Validators *consensus.ValidatorSet
 	ValidateTransaction func(core.Transaction) error
 	AcceptBlock func(core.Block) error
@@ -100,7 +102,7 @@ func (s *Service) handle(m Message) {
 	case MessageTransaction:
 		var tx core.Transaction
 		if json.Unmarshal(m.Payload,&tx)!=nil || tx.Verify()!=nil { return }
-		if s.cfg.ValidateTransaction!=nil && s.cfg.ValidateTransaction(tx)!=nil { return }
+		if s.cfg.Pool!=nil { if s.cfg.Pool.Add(tx)!=nil { return } } else if s.cfg.ValidateTransaction!=nil && s.cfg.ValidateTransaction(tx)!=nil { return }
 		_ = s.cfg.Node.Broadcast(m.Type,tx)
 	case MessageBlock:
 		var block core.Block
@@ -135,6 +137,7 @@ func (s *Service) RequestBlocks(fromHeight uint64) error {
 
 func (s *Service) BroadcastTransaction(tx core.Transaction) error {
 	if err:=tx.Verify();err!=nil{return err}
+	if s.cfg.Pool!=nil { if err:=s.cfg.Pool.Add(tx);err!=nil{return err} }
 	id:=payloadID(MessageTransaction,mustJSON(tx))
 	if !s.remember(id){return ErrDuplicateMessage}
 	return s.cfg.Node.BroadcastTransaction(tx)
