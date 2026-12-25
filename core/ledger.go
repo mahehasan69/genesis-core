@@ -39,7 +39,7 @@ func (l *Ledger) Account(id string) Account {
 
 func (l *Ledger) Blocks() []Block {
 	out := make([]Block, len(l.blocks))
-	copy(out, l.blocks)
+	for i, block := range l.blocks { out[i] = cloneBlockData(block) }
 	return out
 }
 
@@ -89,7 +89,7 @@ func (l *Ledger) ApplyBlock(block Block) error {
 		next[recipientID] = recipient
 	}
 	l.accounts = next
-	l.blocks = append(l.blocks, block)
+	l.blocks = append(l.blocks, cloneBlockData(block))
 	return nil
 }
 
@@ -110,4 +110,19 @@ func (l *Ledger) StateRoot() string {
 		data = appendUint64(data, account.Nonce)
 	}
 	return hashBytes(data)
+}
+
+
+func cloneTransactionData(tx Transaction) Transaction {
+	tx.Sender = append([]byte(nil), tx.Sender...)
+	tx.Recipient = append([]byte(nil), tx.Recipient...)
+	tx.Signature = append([]byte(nil), tx.Signature...)
+	return tx
+}
+
+func cloneBlockData(block Block) Block {
+	txs := make([]Transaction, len(block.Transactions))
+	for i, tx := range block.Transactions { txs[i] = cloneTransactionData(tx) }
+	block.Transactions = txs
+	return block
 }
