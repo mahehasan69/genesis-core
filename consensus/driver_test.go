@@ -4,11 +4,13 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 func TestFourValidatorDriverReachesDurableQuorumCommit(t *testing.T) {
 	const chainID = "driver-test"
+	blockHash:=strings.Repeat("a",64)
 	privateKeys := make([]ed25519.PrivateKey, 4)
 	validators := make([]Validator, 4)
 	for i := range validators {
@@ -26,7 +28,7 @@ func TestFourValidatorDriverReachesDurableQuorumCommit(t *testing.T) {
 			ValidatorSet:set, PrivateKey:privateKeys[i],
 			EnginePath:filepath.Join(dir,"engine.json"),
 			SignerJournalPath:filepath.Join(dir,"signer.jsonl"),
-			ValidateBlock:func(hash string)error{if hash!="block-1"{t.Fatalf("unexpected hash %q",hash)};return nil}})
+			ValidateBlock:func(hash string)error{if hash!=blockHash{t.Fatalf("unexpected hash %q",hash)};return nil}})
 		if err != nil { t.Fatal(err) }
 		defer drivers[i].Close()
 	}
@@ -34,7 +36,7 @@ func TestFourValidatorDriverReachesDurableQuorumCommit(t *testing.T) {
 	proposerIndex := -1
 	for i,key := range privateKeys { if string(key.Public().(ed25519.PublicKey))==string(proposer.PublicKey){proposerIndex=i} }
 	if proposerIndex<0 { t.Fatal("proposer key not found") }
-	proposal, proposerVote, err := drivers[proposerIndex].Propose("block-1")
+	proposal, proposerVote, err := drivers[proposerIndex].Propose(blockHash)
 	if err != nil { t.Fatal(err) }
 	prevotes := make([]Vote,0,4)
 	prevotes=append(prevotes,proposerVote)
@@ -68,14 +70,19 @@ func TestFourValidatorDriverReachesDurableQuorumCommit(t *testing.T) {
 	if committed==0 { t.Fatal("no validator reached quorum commit") }
 	for _,d:=range drivers {
 		s:=d.Snapshot()
-		if s.CommittedHash!="block-1" { t.Fatalf("validator did not commit: %+v",s) }
-		if err:=d.Reconcile(1,"block-1");err!=nil{t.Fatalf("commit reconciliation: %v",err)}
+		if s.CommittedHash!=blockHash { t.Fatalf("validator did not commit: %+v",s) }
+		if err:=d.Reconcile(1,blockHash);err!=nil{t.Fatalf("commit reconciliation: %v",err)}
 	}
+	certificate,err:=drivers[0].CommitCertificate()
+	if err!=nil{t.Fatalf("durable commit certificate unavailable: %v",err)}
+	if err:=certificate.Verify(set);err!=nil{t.Fatalf("durable commit certificate invalid: %v",err)}
+	if certificate.BlockHash!=blockHash || len(certificate.Votes)<3{t.Fatalf("wrong durable commit certificate: %+v",certificate)}
+	if _,err:=certificate.Digest();err!=nil{t.Fatalf("commit certificate digest: %v",err)}
 	// Late relayed precommits must produce an idempotent commit action rather
 	// than dropping the callback with ErrAlreadyCommitted.
 	for _,v:=range unique {
 		_,action,err:=drivers[0].HandleVote(v)
-		if err!=nil || action.Kind!=ActionCommit || action.BlockHash!="block-1" {
+		if err!=nil || action.Kind!=ActionCommit || action.BlockHash!=blockHash {
 			t.Fatalf("late matching precommit was not idempotent: action=%+v err=%v",action,err)
 		}
 	}
