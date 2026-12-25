@@ -78,6 +78,7 @@ func TestReadOnlyChainQueryEndpoints(t *testing.T) {
 		{"/account?address="+core.AccountID(bob),http.StatusOK},
 		{"/account-proof?address="+core.AccountID(bob),http.StatusOK},
 		{"/block?height=1",http.StatusOK},
+		{"/block-header?height=1",http.StatusOK},
 		{"/blocks?from=0&to=1",http.StatusOK},
 		{"/blocks?from=0&to=2000",http.StatusBadRequest},
 		{"/transaction?id="+tx.ID(),http.StatusOK},
@@ -92,6 +93,11 @@ func TestReadOnlyChainQueryEndpoints(t *testing.T) {
 		api.handler().ServeHTTP(recorder,httptest.NewRequest(http.MethodGet,query.path,nil))
 		if recorder.Code != query.status { t.Errorf("%s returned %d, want %d: %s",query.path,recorder.Code,query.status,recorder.Body.String()) }
 	}
+	headerRecorder:=httptest.NewRecorder()
+	api.handler().ServeHTTP(headerRecorder,httptest.NewRequest(http.MethodGet,"/block-header?height=1",nil))
+	var compactHeader core.BlockHeader
+	if err:=json.Unmarshal(headerRecorder.Body.Bytes(),&compactHeader);err!=nil{t.Fatal(err)}
+	if headerRecorder.Code!=http.StatusOK || !compactHeader.VerifyHash() { t.Fatal("block header API returned an invalid header") }
 	txProofRecorder:=httptest.NewRecorder()
 	api.handler().ServeHTTP(txProofRecorder,httptest.NewRequest(http.MethodGet,"/transaction-proof?id="+tx.ID(),nil))
 	var txProofResponse struct { Header core.BlockHeader `json:"header"`; Proof core.TransactionMerkleProof `json:"proof"` }
