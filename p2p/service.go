@@ -44,6 +44,7 @@ type ServiceConfig struct {
 	ProcessProposal func(consensus.Proposal) (*consensus.Vote, error)
 	ProcessVote func(consensus.Vote) (*consensus.Vote, consensus.Action, error)
 	OnConsensusCommit func(consensus.Action) error
+	ProcessTimeout func(consensus.TimeoutMessage) error
 	BlocksFrom func(uint64, int) ([]core.Block, error)
 	ApplySyncedBlock func(core.Block) error
 	// SyncAnchor returns the next expected height and its parent hash before a batch is applied.
@@ -116,7 +117,7 @@ func payloadID(kind string, raw json.RawMessage) string {
 }
 
 func (s *Service) handle(m Message) {
-	if m.Type==MessageTransaction || m.Type==MessageBlock || m.Type==MessageProposal || m.Type==MessageVote {
+	if m.Type==MessageTransaction || m.Type==MessageBlock || m.Type==MessageProposal || m.Type==MessageVote || m.Type==MessageTimeout {
 		id:=payloadID(m.Type,m.Payload)
 		if !s.remember(id) { return }
 	}
@@ -144,6 +145,12 @@ func (s *Service) handle(m Message) {
 		}
 		if s.cfg.HandleProposal!=nil && s.cfg.HandleProposal(proposal)!=nil { return }
 		_ = s.cfg.Node.Broadcast(m.Type,proposal)
+	case MessageTimeout:
+		var timeout consensus.TimeoutMessage
+		if json.Unmarshal(m.Payload, &timeout) != nil || timeout.Verify(s.cfg.Validators, s.cfg.Node.chainID, timeout.Height) != nil { return }
+		if hex.EncodeToString(timeout.ValidatorPublicKey) != m.From { return }
+		if s.cfg.ProcessTimeout != nil && s.cfg.ProcessTimeout(timeout) != nil { return }
+		_ = s.cfg.Node.Broadcast(m.Type, timeout)
 	case MessageVote:
 		var vote consensus.Vote
 		if json.Unmarshal(m.Payload,&vote)!=nil || vote.Verify(s.cfg.Validators)!=nil { return }
@@ -299,4 +306,14 @@ func (s *Service) localSyncStatus() (SyncStatus,error) {
 func (s *Service) SyncWithPeers() error {
 	if s.cfg.Ledger==nil { return errors.New("state synchronization requires a persistent ledger") }
 	return s.cfg.Node.Broadcast(MessageSyncStatusRequest,struct{}{})
+}
+
+
+// BroadcastTimeout relays a signed timeout from the local validator identity.
+func (s *Service) BroadcastTimeout(timeout consensus.TimeoutMessage) error {
+	if err := timeout.Verify(s.cfg.Validators, s.cfg.Node.chainID, timeout.Height); err != nil { return err }
+	if hex.EncodeToString(timeout.ValidatorPublicKey) != s.cfg.Node.ID() { return consensus.ErrUnknownValidator }
+	id := payloadID(MessageTimeout, mustJSON(timeout))
+	if !s.remember(id) { return ErrDuplicateMessage }
+	return s.cfg.Node.Broadcast(MessageTimeout, timeout)
 }
