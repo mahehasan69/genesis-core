@@ -71,3 +71,10 @@ func TestFrameSizeLimit(t *testing.T){
 	_,err:=readMessage(bufio.NewReader(strings.NewReader(strings.Repeat("x",maxFrameBytes+1)+"\n")))
 	if !errors.Is(err,ErrInvalidMessage){t.Fatalf("expected frame limit error, got %v",err)}
 }
+
+func TestClosedNodeCannotRestartOrConnect(t *testing.T) {
+	n:=testNode(t,"closed-chain",nil)
+	if err:=n.Close();err!=nil{t.Fatal(err)}
+	if err:=n.Start("127.0.0.1:0");err==nil{t.Fatal("closed node unexpectedly restarted")}
+	if err:=n.Connect("127.0.0.1:1");err==nil{t.Fatal("closed node unexpectedly connected")}
+}
