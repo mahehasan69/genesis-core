@@ -7,7 +7,10 @@ import (
 	"encoding/binary"
 )
 
-var ErrReceiptProofNotFound = errors.New("receipt not found in block")
+var (
+ ErrReceiptProofNotFound = errors.New("receipt not found in block")
+ ErrReceiptProofUnavailable = errors.New("full receipt data is unavailable for this block")
+)
 
 // ReceiptMerkleProof proves a transaction's deterministic execution status
 // against the receipt root committed by its block header.
@@ -67,21 +70,13 @@ func blockReceiptRoot(block Block) string {
 }
 
 func (b Block) ReceiptProof(id string) (ReceiptMerkleProof,error) {
-	receipts:=b.Receipts
-	if len(receipts)!=len(b.Transactions) {
-		receipts=make([]TransactionReceipt,len(b.Transactions))
-		for i,tx:=range b.Transactions {
-			code:=ReceiptCodeApplied
-			if AccountID(tx.Sender)==AccountID(tx.Recipient) { code=ReceiptCodeSelfTransfer }
-			receipts[i]=TransactionReceipt{TransactionID:tx.ID(),Code:code}
-		}
-	}
+	if len(b.Receipts)!=len(b.Transactions) || len(b.Transactions)==0 { return ReceiptMerkleProof{},ErrReceiptProofUnavailable }
 	index:=-1
-	for i,r:=range receipts { if r.TransactionID==id { index=i } }
+	for i,r:=range b.Receipts { if r.TransactionID==id { index=i } }
 	if index<0 { return ReceiptMerkleProof{},ErrReceiptProofNotFound }
-	level:=make([][32]byte,len(receipts))
-	for i,r:=range receipts { level[i]=receiptLeafHash(r) }
-	proof:=ReceiptMerkleProof{TransactionID:id,Code:receipts[index].Code,Receipt:receipts[index],Index:uint64(index),TotalLeaves:uint64(len(receipts)),Siblings:make([]MerkleSibling,0)}
+	level:=make([][32]byte,len(b.Receipts))
+	for i,r:=range b.Receipts { level[i]=receiptLeafHash(r) }
+	proof:=ReceiptMerkleProof{TransactionID:id,Code:b.Receipts[index].Code,Receipt:b.Receipts[index],Index:uint64(index),TotalLeaves:uint64(len(b.Receipts)),Siblings:make([]MerkleSibling,0)}
 	position:=index
 	for len(level)>1 {
 		sibling:=position^1;if sibling>=len(level){sibling=position}
