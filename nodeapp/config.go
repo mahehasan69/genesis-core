@@ -1,0 +1,62 @@
+package nodeapp
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/mahehasan69/genesis-core/core"
+)
+
+var ErrInvalidConfig = errors.New("invalid Genesis node configuration")
+
+type Config struct {
+	ChainID string `json:"chain_id"`
+	DataDir string `json:"data_dir"`
+	ListenAddress string `json:"listen_address"`
+	APIAddress string `json:"api_address"`
+	Seeds []string `json:"seeds,omitempty"`
+	GenesisAllocations map[string]uint64 `json:"genesis_allocations"`
+	PoolCapacity int `json:"pool_capacity"`
+	DevMode bool `json:"dev_mode"`
+}
+
+func DefaultConfig(dataDir string) Config {
+	return Config{ChainID:"genesis-local-v2",DataDir:dataDir,ListenAddress:"127.0.0.1:26656",APIAddress:"127.0.0.1:8545",PoolCapacity:10000,GenesisAllocations:map[string]uint64{},DevMode:true}
+}
+
+// Init creates a node identity and an explicit configuration. Genesis account
+// allocations are supplied by the operator so every node can share one genesis.
+func Init(configPath string, cfg Config) error {
+	if cfg.ChainID=="" || cfg.DataDir=="" || configPath=="" { return ErrInvalidConfig }
+	if cfg.ListenAddress=="" { cfg.ListenAddress="127.0.0.1:26656" }
+	if cfg.APIAddress=="" { cfg.APIAddress="127.0.0.1:8545" }
+	if cfg.PoolCapacity<=0 { cfg.PoolCapacity=10000 }
+	if cfg.GenesisAllocations==nil { cfg.GenesisAllocations=map[string]uint64{} }
+	if cfg.DevMode==false { /* false is an explicit safe setting */ }
+	if err:=os.MkdirAll(cfg.DataDir,0700);err!=nil{return err}
+	keyPath:=filepath.Join(cfg.DataDir,"node.key")
+	if _,err:=os.Stat(keyPath);err==nil{return fmt.Errorf("node identity already exists at %s",keyPath)} else if !errors.Is(err,os.ErrNotExist){return err}
+	_,privateKey,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{return err}
+	if err=os.WriteFile(keyPath,[]byte(hex.EncodeToString(privateKey)),0600);err!=nil{return err}
+	if err=os.MkdirAll(filepath.Dir(configPath),0700);err!=nil{return err}
+	data,err:=json.MarshalIndent(cfg,"","  ");if err!=nil{return err}
+	tmp:=configPath+".tmp"
+	if err=os.WriteFile(tmp,data,0600);err!=nil{return err}
+	if err=os.Rename(tmp,configPath);err!=nil{_ = os.Remove(tmp);return err}
+	return nil
+}
+
+func Load(configPath string) (Config,error) {
+	data,err:=os.ReadFile(configPath);if err!=nil{return Config{},err}
+	var cfg Config
+	if err=json.Unmarshal(data,&cfg);err!=nil{return Config{},err}
+	if cfg.ChainID=="" || cfg.DataDir=="" || cfg.ListenAddress=="" || cfg.APIAddress=="" || cfg.PoolCapacity<=0 {return Config{},ErrInvalidConfig}
+	for address:=range cfg.GenesisAllocations { if len(address)!=ed25519.PublicKeySize*2 {return Config{},ErrInvalidConfig}; if _,err:=hex.DecodeString(address);err!=nil{return Config{},ErrInvalidConfig} }
+	return cfg,nil
+}
