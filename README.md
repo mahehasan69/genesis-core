@@ -111,7 +111,7 @@ See [Genesis 4.4 Header Chain Verification](docs/HEADER-CHAIN-VERIFICATION-v4.4.
 
 ### Receipt Merkle proofs (4.5)
 
-Block headers commit an ordered receipt Merkle root. `GET /receipt-proof?id=<transaction-id>` and `genesis receipt-proof --id <transaction-id> [--block-hash <trusted-hash>]` verify transaction identity and execution-code inclusion. The current proof does not yet authenticate every balance/fee field in the full receipt; see [the security boundary](docs/RECEIPT-MERKLE-PROOFS-v4.5.md).
+Block headers commit an ordered receipt Merkle root. `GET /receipt-proof?id=<transaction-id>` and `genesis receipt-proof --id <transaction-id> [--block-hash <trusted-hash>]` verify receipt inclusion. Genesis 4.6 extends this to every receipt field. The current proof does not yet authenticate every balance/fee field in the full receipt; see [the security boundary](docs/RECEIPT-MERKLE-PROOFS-v4.5.md).
 
 
 ### Full receipt commitments (4.6)
