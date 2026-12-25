@@ -14,6 +14,8 @@ Genesis Core is an experimental, original Layer-1 blockchain implementation buil
 - Experimental validator signer journal with restart-safe conflict prevention (opt-in; all signing paths must use the guard)
 - Checksummed consensus safety checkpoints with validator-set identity validation
 - Read-only fork analysis that identifies common ancestors without choosing a canonical branch
+- Validator message identity binding between signed consensus payloads and authenticated P2P peer keys
+- Block-sync batch ancestry checks against an application-provided local sync anchor before any block in a batch is applied
 - Experimental in-memory consensus rounds, lock tracking, quorum checks, and equivocation evidence
 - Experimental TCP peer transport with signed handshakes, chain-ID separation, and signed message broadcast
 - Experimental network service with static bootstrap, validated transaction/block/proposal/vote routing, bounded duplicate suppression, gossip relay, and bounded block request/response
@@ -21,7 +23,7 @@ Genesis Core is an experimental, original Layer-1 blockchain implementation buil
 - Signed peer heartbeats, health snapshots, idle-peer pruning, static-seed reconnection, and serialized node lifecycle operations
 - Six-node and eight-node TCP gossip simulations, including partition/rejoin testing
 
-The P2P integration now includes experimental static bootstrap, gossip relay, and bounded block request/response. It still lacks dynamic peer discovery, authenticated validator roles, fork choice, robust reorganization handling, and production network protections. The consensus engine is a simplified research prototype. It is not a complete proven BFT protocol: it lacks nil votes, complete timeout certificates, automatic consensus WAL, full in-flight consensus recovery, validator-set transitions, and formal safety/liveness guarantees. It must not secure real assets.
+The P2P integration now includes experimental static bootstrap, gossip relay, and bounded block request/response. It still lacks dynamic peer discovery, full validator membership/role management, fork choice, robust reorganization handling, and production network protections. The consensus engine is a simplified research prototype. It is not a complete proven BFT protocol: it lacks nil votes, complete timeout certificates, automatic consensus WAL, full in-flight consensus recovery, validator-set transitions, and formal safety/liveness guarantees. It must not secure real assets.
 
 ## Requirements
 
