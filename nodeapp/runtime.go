@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mahehasan69/genesis-core/core"
+	"github.com/mahehasan69/genesis-core/consensus"
 	"github.com/mahehasan69/genesis-core/mempool"
 	"github.com/mahehasan69/genesis-core/p2p"
 )
@@ -20,6 +21,7 @@ type Runtime struct {
 	Node *p2p.Node
 	Service *p2p.Service
 	Ledger *core.BoltLedger
+	ValidatorSet *consensus.ValidatorSet
 	Pool *mempool.Pool
 	API *APIServer
 	closeOnce sync.Once
@@ -38,6 +40,8 @@ func Open(cfg Config) (*Runtime,error) {
 	if cfg.ChainID=="" || cfg.GenesisHash=="" || cfg.DataDir=="" {return nil,ErrInvalidConfig}
 	genesisHash, hashErr := calculateConfigGenesisHash(cfg)
 	if hashErr != nil || genesisHash != cfg.GenesisHash { return nil,ErrInvalidConfig }
+	validatorSet, validatorErr := cfg.InitialValidatorSet()
+	if validatorErr != nil { return nil,ErrInvalidConfig }
 	key,err:=readNodeKey(filepath.Join(cfg.DataDir,"node.key"));if err!=nil{return nil,err}
 	ledger,err:=core.OpenBoltLedger(filepath.Join(cfg.DataDir,"ledger.db"),cfg.GenesisAllocations);if err!=nil{return nil,err}
 	pool,err:=mempool.Open(filepath.Join(cfg.DataDir,"mempool.json"),cfg.PoolCapacity,nil);if err!=nil{_ = ledger.Close();return nil,err}
@@ -47,7 +51,7 @@ func Open(cfg Config) (*Runtime,error) {
 		return pool.RemoveIncluded(block)
 	}})
 	if err!=nil{_ = node.Close();_ = ledger.Close();return nil,err}
-	return &Runtime{Config:cfg,Node:node,Service:service,Ledger:ledger,Pool:pool},nil
+	return &Runtime{Config:cfg,Node:node,Service:service,Ledger:ledger,Pool:pool,ValidatorSet:validatorSet},nil
 }
 
 func (r *Runtime) Start(ctx context.Context) error {
