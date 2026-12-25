@@ -127,3 +127,16 @@ func (c TimeoutCertificate) HighestLock() (string, int64, error) {
 	}
 	return hash, round, nil
 }
+
+ 
+// Verify checks that the two signed messages prove one validator made
+// conflicting lock reports for the same chain, height, and round.
+func (e TimeoutEquivocationEvidence) Verify(set *ValidatorSet, chainID string, height uint64) error {
+	a, b := e.First, e.Second
+	if a.Verify(set, chainID, height) != nil || b.Verify(set, chainID, height) != nil ||
+		a.Round != b.Round || string(a.ValidatorPublicKey) != string(b.ValidatorPublicKey) ||
+		(a.LockedRound == b.LockedRound && a.LockedHash == b.LockedHash) {
+		return ErrInvalidTimeout
+	}
+	return nil
+}
