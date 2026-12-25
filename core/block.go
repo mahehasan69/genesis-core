@@ -14,6 +14,7 @@ type Block struct {
 	GenesisStateRoot string
 	ProducerPublicKey []byte
 	BaseFeePerUnit uint64
+	NextValidatorSetFingerprint string
 	Receipts []TransactionReceipt
 }
 
@@ -42,13 +43,14 @@ type BlockHeader struct {
 	GenesisStateRoot string `json:"genesis_state_root,omitempty"`
 	ProducerPublicKey []byte `json:"producer_public_key,omitempty"`
 	BaseFeePerUnit uint64 `json:"base_fee_per_unit"`
+	NextValidatorSetFingerprint string `json:"next_validator_set_fingerprint,omitempty"`
 }
 
 func (b Block) Header() BlockHeader {
 	return BlockHeader{Height:b.Height,PreviousHash:b.PreviousHash,Timestamp:b.Timestamp,
 		TransactionCount:uint32(len(b.Transactions)),TransactionRoot:transactionMerkleRoot(b.Transactions),ReceiptRoot:blockReceiptRoot(b),
 		Hash:b.Hash,GenesisStateRoot:b.GenesisStateRoot,ProducerPublicKey:append([]byte(nil),b.ProducerPublicKey...),
-		BaseFeePerUnit:b.BaseFeePerUnit}
+		BaseFeePerUnit:b.BaseFeePerUnit,NextValidatorSetFingerprint:b.NextValidatorSetFingerprint}
 }
 
 func (h BlockHeader) CalculateHash() string {
@@ -57,11 +59,13 @@ func (h BlockHeader) CalculateHash() string {
 	data = append(data, []byte(h.PreviousHash)...)
 	data = append(data, 0)
 	data = appendUint64(data, uint64(h.Timestamp))
-	data = append(data, []byte("GENESIS-BLOCK-v6")...)
+	data = append(data, []byte("GENESIS-BLOCK-v7")...)
 	data = append(data, 0)
 	data = append(data, h.ProducerPublicKey...)
 	data = append(data, 0)
 	data = appendUint64(data, h.BaseFeePerUnit)
+	data = append(data, []byte(h.NextValidatorSetFingerprint)...)
+	data = append(data, 0)
 	if h.Height == 0 {
 		data = append(data, []byte("GENESIS-STATE-ROOT-v1")...)
 		data = append(data, 0)
@@ -78,7 +82,7 @@ func (h BlockHeader) CalculateHash() string {
 func (h BlockHeader) VerifyHash() bool {
 	root,err:=hex.DecodeString(h.TransactionRoot)
 	receiptRoot,receiptErr:=hex.DecodeString(h.ReceiptRoot)
-	if h.Hash=="" || err!=nil || len(root)!=32 || hex.EncodeToString(root)!=h.TransactionRoot || receiptErr!=nil || len(receiptRoot)!=32 || hex.EncodeToString(receiptRoot)!=h.ReceiptRoot ||
+	if (h.NextValidatorSetFingerprint!="" && !isCanonicalHash(h.NextValidatorSetFingerprint)) || h.Hash=="" || err!=nil || len(root)!=32 || hex.EncodeToString(root)!=h.TransactionRoot || receiptErr!=nil || len(receiptRoot)!=32 || hex.EncodeToString(receiptRoot)!=h.ReceiptRoot ||
 		(h.TransactionCount==0 && h.TransactionRoot!=transactionMerkleRoot(nil)) ||
 		(h.TransactionCount==0 && h.ReceiptRoot!=receiptRootForReceipts(nil)) ||
 		(h.TransactionCount>0 && h.TransactionRoot==transactionMerkleRoot(nil)) ||
