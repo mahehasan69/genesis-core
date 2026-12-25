@@ -10,6 +10,7 @@ On startup, the durable engine now verifies that:
 - Every signed timeout included in a completed certificate is also present in that round's persisted timeout-message journal, with identical signing bytes and signature.
 - Every completed round below the recovered current round has its corresponding timeout certificate.
 - Partial timeout messages may remain for the current round, but cannot substitute for a missing completed-round certificate.
+- Stale-round timeout retries are signature-verified before an already-known certificate is returned; malformed or foreign messages cannot masquerade as a completed transition.
 
 A correctly checksummed state file that violates these relationships is rejected with `ErrDurableState`. The engine does not silently repair or reinterpret it.
 
