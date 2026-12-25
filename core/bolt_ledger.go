@@ -1,0 +1,285 @@
+package core
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sync"
+	"time"
+
+	bolt "go.etcd.io/bbolt"
+)
+
+var (
+	ErrBoltLedgerUnavailable = errors.New("bolt ledger requires restart after storage failure")
+	ErrBoltLedgerClosed = errors.New("bolt ledger is closed")
+	ErrDuplicateStoredTransaction = errors.New("duplicate transaction identifier in canonical history")
+)
+
+var (
+	boltMetaBucket = []byte("meta")
+	boltBlocksBucket = []byte("blocks")
+	boltAccountsBucket = []byte("accounts")
+	boltTransactionsBucket = []byte("transactions")
+	boltSchemaKey = []byte("schema_version")
+	boltGenesisKey = []byte("genesis_allocations")
+	boltHeightKey = []byte("height")
+	boltStateRootKey = []byte("state_root")
+)
+
+const boltLedgerSchemaVersion uint64 = 1
+
+// LedgerStore is the read/write surface shared by the JSON prototype and the
+// embedded database implementation.
+type LedgerStore interface {
+	Account(string) Account
+	Blocks() []Block
+	ApplyBlock(Block) error
+	ApplyBlocks([]Block) error
+	Height() uint64
+	StateRoot() string
+	BlockByHeight(uint64) (Block,error)
+	BlocksRange(uint64,uint64) ([]Block,error)
+	TransactionByID(string) (Transaction,TransactionLocation,error)
+}
+
+type BoltLedger struct {
+	mu sync.Mutex
+	db *bolt.DB
+	ledger *Ledger
+	genesis map[string]uint64
+	poisoned bool
+	closed bool
+}
+
+func boltHeightKeyBytes(height uint64) []byte {
+	key:=make([]byte,8)
+	binary.BigEndian.PutUint64(key,height)
+	return key
+}
+
+func encodeTransactionLocation(location TransactionLocation) []byte {
+	data:=make([]byte,12)
+	binary.BigEndian.PutUint64(data[:8],location.Height)
+	binary.BigEndian.PutUint32(data[8:],uint32(location.Index))
+	return data
+}
+
+func decodeTransactionLocation(data []byte) (TransactionLocation,error) {
+	if len(data)!=12 { return TransactionLocation{},ErrPersistentLedger }
+	return TransactionLocation{Height:binary.BigEndian.Uint64(data[:8]),Index:int(binary.BigEndian.Uint32(data[8:]))},nil
+}
+
+func putJSON(bucket *bolt.Bucket,key []byte,value any) error {
+	data,err:=json.Marshal(value)
+	if err!=nil{return err}
+	return bucket.Put(key,data)
+}
+
+func replaceBucketContents(bucket *bolt.Bucket, values map[string]Account) error {
+	cursor:=bucket.Cursor()
+	for key,_:=cursor.First();key!=nil;key,_=cursor.Next() {
+		if err:=cursor.Delete();err!=nil{return err}
+	}
+	for id,account:=range values {
+		if err:=putJSON(bucket,[]byte(id),account);err!=nil{return err}
+	}
+	return nil
+}
+
+// OpenBoltLedger opens a single-process embedded bbolt database. It creates a
+// deterministic genesis on first use and strictly replays/validates existing
+// block records and indexes on recovery.
+func OpenBoltLedger(path string,genesisAllocations map[string]uint64) (*BoltLedger,error) {
+	if path=="" { return nil,ErrPersistentLedger }
+	dir:=filepath.Dir(path)
+	if err:=os.MkdirAll(dir,0700);err!=nil{return nil,err}
+	db,err:=bolt.Open(path,0600,&bolt.Options{Timeout:2*time.Second})
+	if err!=nil{return nil,err}
+	store:=&BoltLedger{db:db,genesis:cloneAllocations(genesisAllocations)}
+	err=db.Update(func(tx *bolt.Tx)error{
+		for _,name:=range [][]byte{boltMetaBucket,boltBlocksBucket,boltAccountsBucket,boltTransactionsBucket} {
+			if _,e:=tx.CreateBucketIfNotExists(name);e!=nil{return e}
+		}
+		meta:=tx.Bucket(boltMetaBucket)
+		if meta.Get(boltSchemaKey)==nil {
+			genesis:=NewLedger(store.genesis)
+			if e:=putJSON(meta,boltSchemaKey,boltLedgerSchemaVersion);e!=nil{return e}
+			if e:=putJSON(meta,boltGenesisKey,store.genesis);e!=nil{return e}
+			if e:=putJSON(meta,boltHeightKey,uint64(0));e!=nil{return e}
+			if e:=putJSON(meta,boltStateRootKey,genesis.StateRoot());e!=nil{return e}
+			if e:=putJSON(tx.Bucket(boltBlocksBucket),boltHeightKeyBytes(0),genesis.blocks[0]);e!=nil{return e}
+			if e:=replaceBucketContents(tx.Bucket(boltAccountsBucket),genesis.accounts);e!=nil{return e}
+			return nil
+		}
+		return nil
+	})
+	if err==nil { store.ledger,err=store.recover() }
+	if err!=nil { _=db.Close();return nil,err }
+	return store,nil
+}
+
+func (p *BoltLedger) recover() (*Ledger,error) {
+	var recovered *Ledger
+	err:=p.db.View(func(tx *bolt.Tx)error{
+		meta:=tx.Bucket(boltMetaBucket)
+		if meta==nil || tx.Bucket(boltBlocksBucket)==nil || tx.Bucket(boltAccountsBucket)==nil || tx.Bucket(boltTransactionsBucket)==nil {return ErrPersistentLedger}
+		var version uint64
+		if err:=json.Unmarshal(meta.Get(boltSchemaKey),&version);err!=nil || version!=boltLedgerSchemaVersion{return ErrPersistentLedger}
+		var storedGenesis map[string]uint64
+		if err:=json.Unmarshal(meta.Get(boltGenesisKey),&storedGenesis);err!=nil{return ErrPersistentLedger}
+		if !reflect.DeepEqual(storedGenesis,p.genesis){return ErrGenesisMismatch}
+		var storedHeight uint64
+		if err:=json.Unmarshal(meta.Get(boltHeightKey),&storedHeight);err!=nil{return ErrPersistentLedger}
+		var storedRoot string
+		if err:=json.Unmarshal(meta.Get(boltStateRootKey),&storedRoot);err!=nil{return ErrPersistentLedger}
+		recovered=NewLedger(storedGenesis)
+		blocks:=tx.Bucket(boltBlocksBucket)
+		cursor:=blocks.Cursor()
+		key,value:=cursor.First()
+		expected:=uint64(0)
+		for key!=nil {
+			if len(key)!=8 || binary.BigEndian.Uint64(key)!=expected{return ErrPersistentLedger}
+			var block Block
+			if err:=json.Unmarshal(value,&block);err!=nil{return ErrPersistentLedger}
+			if expected==0 {
+				if block.Height!=0 || block.PreviousHash!="" || !block.VerifyHash() || block.Hash!=recovered.blocks[0].Hash{return ErrPersistentLedger}
+			} else if err:=recovered.ApplyBlock(block);err!=nil{return fmt.Errorf("%w: %v",ErrPersistentLedger,err)}
+			expected++
+			key,value=cursor.Next()
+		}
+		if expected==0 || expected-1!=storedHeight || recovered.StateRoot()!=storedRoot{return ErrPersistentLedger}
+		if err:=verifyBoltIndexes(tx,recovered);err!=nil{return err}
+		return nil
+	})
+	return recovered,err
+}
+
+func verifyBoltIndexes(tx *bolt.Tx,ledger *Ledger) error {
+	accounts:=tx.Bucket(boltAccountsBucket)
+	seenAccounts:=0
+	err:=accounts.ForEach(func(key,value []byte)error{
+		var account Account
+		if err:=json.Unmarshal(value,&account);err!=nil{return ErrPersistentLedger}
+		expected,ok:=ledger.accounts[string(key)]
+		if !ok || expected!=account{return ErrPersistentLedger}
+		seenAccounts++
+		return nil
+	})
+	if err!=nil || seenAccounts!=len(ledger.accounts){return ErrPersistentLedger}
+	expectedTx:=make(map[string]TransactionLocation)
+	for _,block:=range ledger.blocks {for i,tx:=range block.Transactions {id:=tx.ID();if _,ok:=expectedTx[id];ok{return ErrDuplicateStoredTransaction};expectedTx[id]=TransactionLocation{Height:block.Height,Index:i}}}
+	storedTx:=tx.Bucket(boltTransactionsBucket)
+	seen:=0
+	err=storedTx.ForEach(func(key,value []byte)error{
+		location,e:=decodeTransactionLocation(value);if e!=nil{return e}
+		expected,ok:=expectedTx[string(key)]
+		if !ok || expected!=location{return ErrPersistentLedger}
+		seen++
+		return nil
+	})
+	if err!=nil || seen!=len(expectedTx){return ErrPersistentLedger}
+	return nil
+}
+
+func (p *BoltLedger) available() error {
+	if p.closed{return ErrBoltLedgerClosed}
+	if p.poisoned{return ErrBoltLedgerUnavailable}
+	return nil
+}
+
+func (p *BoltLedger) ApplyBlock(block Block) error {return p.ApplyBlocks([]Block{block})}
+
+// ApplyBlocks commits blocks, account state, transaction indexes, and tip
+// metadata in one bbolt write transaction. Memory is published only after the
+// database transaction commits successfully.
+func (p *BoltLedger) ApplyBlocks(blocks []Block) error {
+	if len(blocks)==0{return ErrInvalidBlock}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err:=p.available();err!=nil{return err}
+	next:=cloneLedger(p.ledger)
+	for _,block:=range blocks {if err:=next.ApplyBlock(cloneBlock(block));err!=nil{return err}}
+	err:=p.db.Update(func(tx *bolt.Tx)error{
+		blockBucket:=tx.Bucket(boltBlocksBucket)
+		txBucket:=tx.Bucket(boltTransactionsBucket)
+		for _,block:=range blocks {
+			if err:=putJSON(blockBucket,boltHeightKeyBytes(block.Height),block);err!=nil{return err}
+			for index,transaction:=range block.Transactions {
+				id:=[]byte(transaction.ID())
+				if txBucket.Get(id)!=nil{return ErrDuplicateStoredTransaction}
+				if err:=txBucket.Put(id,encodeTransactionLocation(TransactionLocation{Height:block.Height,Index:index}));err!=nil{return err}
+			}
+		}
+		if err:=replaceBucketContents(tx.Bucket(boltAccountsBucket),next.accounts);err!=nil{return err}
+		meta:=tx.Bucket(boltMetaBucket)
+		if err:=putJSON(meta,boltHeightKey,uint64(len(next.blocks)-1));err!=nil{return err}
+		return putJSON(meta,boltStateRootKey,next.StateRoot())
+	})
+	if err!=nil {p.poisoned=true;return err}
+	p.ledger=next
+	return nil
+}
+
+func (p *BoltLedger) Account(id string) Account {
+	p.mu.Lock();defer p.mu.Unlock()
+	if p.ledger==nil{return Account{}}
+	return p.ledger.Account(id)
+}
+func (p *BoltLedger) Blocks() []Block {
+	p.mu.Lock();defer p.mu.Unlock()
+	if p.ledger==nil{return nil}
+	return p.ledger.Blocks()
+}
+func (p *BoltLedger) Height() uint64 {
+	p.mu.Lock();defer p.mu.Unlock()
+	if p.ledger==nil || len(p.ledger.blocks)==0{return 0}
+	return p.ledger.blocks[len(p.ledger.blocks)-1].Height
+}
+func (p *BoltLedger) StateRoot() string {
+	p.mu.Lock();defer p.mu.Unlock()
+	if p.ledger==nil{return ""}
+	return p.ledger.StateRoot()
+}
+func (p *BoltLedger) BlockByHeight(height uint64)(Block,error) {
+	p.mu.Lock();defer p.mu.Unlock()
+	if err:=p.available();err!=nil{return Block{},err}
+	if height>=uint64(len(p.ledger.blocks)){return Block{},ErrBlockNotFound}
+	return cloneBlock(p.ledger.blocks[height]),nil
+}
+func (p *BoltLedger) BlocksRange(from,to uint64)([]Block,error) {
+	p.mu.Lock();defer p.mu.Unlock()
+	if err:=p.available();err!=nil{return nil,err}
+	if to<from || to-from>=MaxLedgerQueryRange{return nil,ErrInvalidRange}
+	if to>=uint64(len(p.ledger.blocks)){return nil,ErrBlockNotFound}
+	out:=make([]Block,0,int(to-from+1))
+	for height:=from;height<=to;height++{out=append(out,cloneBlock(p.ledger.blocks[height]))}
+	return out,nil
+}
+func (p *BoltLedger) TransactionByID(id string)(Transaction,TransactionLocation,error) {
+	p.mu.Lock();defer p.mu.Unlock()
+	if err:=p.available();err!=nil{return Transaction{},TransactionLocation{},err}
+	var location TransactionLocation
+	err:=p.db.View(func(tx *bolt.Tx)error{
+		value:=tx.Bucket(boltTransactionsBucket).Get([]byte(id))
+		if value==nil{return ErrTransactionNotFound}
+		var e error
+		location,e=decodeTransactionLocation(value)
+		return e
+	})
+	if err!=nil{return Transaction{},TransactionLocation{},err}
+	if location.Height>=uint64(len(p.ledger.blocks)){return Transaction{},TransactionLocation{},ErrPersistentLedger}
+	block:=p.ledger.blocks[location.Height]
+	if location.Index<0 || location.Index>=len(block.Transactions){return Transaction{},TransactionLocation{},ErrPersistentLedger}
+	return cloneTransactionData(block.Transactions[location.Index]),location,nil
+}
+func (p *BoltLedger) Close() error {
+	p.mu.Lock();defer p.mu.Unlock()
+	if p.closed{return nil}
+	p.closed=true
+	return p.db.Close()
+}
