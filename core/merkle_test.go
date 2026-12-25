@@ -7,11 +7,11 @@ import (
 
 func TestAccountMerkleProofsVerifyForEveryLeafIncludingOddTail(t *testing.T) {
 	accounts:=map[string]Account{
-		"account-a":{Balance:10,Nonce:1},
-		"account-b":{Balance:20,Nonce:2},
-		"account-c":{Balance:30,Nonce:3},
-		"account-d":{Balance:40,Nonce:4},
-		"account-e":{Balance:50,Nonce:5},
+		"account-a":{Balance:10},
+		"account-b":{Balance:20},
+		"account-c":{Balance:30},
+		"account-d":{Balance:40},
+		"account-e":{Balance:50},
 	}
 	ledger:=NewLedger(map[string]uint64{"account-a":10,"account-b":20,"account-c":30,"account-d":40,"account-e":50})
 	root:=ledger.StateRoot()
