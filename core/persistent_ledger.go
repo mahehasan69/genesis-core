@@ -44,6 +44,8 @@ type PersistentLedger struct {
 	ledger *Ledger
 	genesis map[string]uint64
 	poisoned bool
+	blockIndex map[uint64]int
+	txIndex map[string]TransactionLocation
 	persist func(string, persistentLedgerState) error
 }
 
@@ -147,7 +149,9 @@ func OpenPersistentLedger(path string, genesisAllocations map[string]uint64) (*P
 		err = persistLedgerState(path, persistentState(genesis, ledger))
 	}
 	if err != nil { return nil, err }
-	return &PersistentLedger{path:path, ledger:ledger, genesis:genesis, persist:persistLedgerState}, nil
+	p := &PersistentLedger{path:path, ledger:ledger, genesis:genesis, persist:persistLedgerState}
+	p.rebuildIndexesLocked()
+	return p, nil
 }
 
 func (p *PersistentLedger) Account(id string) Account {
@@ -173,5 +177,6 @@ func (p *PersistentLedger) ApplyBlock(block Block) error {
 		return err
 	}
 	p.ledger = next
+	p.rebuildIndexesLocked()
 	return nil
 }
