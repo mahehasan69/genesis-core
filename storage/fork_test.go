@@ -22,7 +22,7 @@ func TestAnalyzeForkRecognizesPrefix(t *testing.T){
 	if r.HasFork||r.CommonAncestorHeight!=1{t.Fatalf("expected common prefix: %+v",r)}
 }
 func TestAnalyzeForkRejectsDifferentGenesis(t *testing.T){
-	a,b:=forkHistories();b[0].Timestamp++;b[0].Hash=b[0].CalculateHash()
+	a,b:=forkHistories();b[0].Timestamp++;b[0].Hash=b[0].CalculateHash();b[1].PreviousHash=b[0].Hash;b[1].Hash=b[1].CalculateHash();b[2].PreviousHash=b[1].Hash;b[2].Hash=b[2].CalculateHash()
 	if _,err:=AnalyzeFork(a,b);!errors.Is(err,ErrDifferentGenesis){t.Fatalf("got %v",err)}
 }
 func TestAnalyzeForkRejectsBrokenHistory(t *testing.T){
