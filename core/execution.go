@@ -125,6 +125,19 @@ func (l *Ledger) ExecutionSummary(height uint64) (ExecutionSummary,error) {
 	receipts,err:=l.ReceiptsByBlock(height)
 	if err!=nil { return ExecutionSummary{},err }
 	summary:=ExecutionSummary{BlockHeight:height,BlockHash:block.Hash,TransactionCount:uint32(len(receipts))}
+	for _,receipt:=range receipts {
+		summary.SuccessCount++
+		if math.MaxUint64-summary.TotalResourceUnits<receipt.ResourceUnits { return ExecutionSummary{},ErrInvalidBlock }
+		summary.TotalResourceUnits+=receipt.ResourceUnits
+		if receipt.Code==ReceiptCodeApplied {
+			if math.MaxUint64-summary.TotalTransferred<receipt.Amount { return ExecutionSummary{},ErrInvalidBlock }
+			summary.TotalTransferred+=receipt.Amount
+		}
+		if math.MaxUint64-summary.TotalFeesCharged<receipt.FeeCharged || math.MaxUint64-summary.TotalBaseFeeBurned<receipt.BaseFeeBurned || math.MaxUint64-summary.TotalPriorityFees<receipt.PriorityFeePaid { return ExecutionSummary{},ErrInvalidBlock }
+		summary.TotalFeesCharged+=receipt.FeeCharged
+		summary.TotalBaseFeeBurned+=receipt.BaseFeeBurned
+		summary.TotalPriorityFees+=receipt.PriorityFeePaid
+	}
 	summary.ReceiptRoot=receiptRootForReceipts(receipts)
 	return summary,nil
 }
