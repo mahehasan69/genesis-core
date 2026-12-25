@@ -90,7 +90,7 @@ func (l *Ledger) ExecutionSummary(height uint64) (ExecutionSummary,error) {
 		if math.MaxUint64-summary.TotalResourceUnits<receipt.ResourceUnits { return ExecutionSummary{},ErrInvalidBlock }
 		summary.TotalResourceUnits+=receipt.ResourceUnits
 		if math.MaxUint64-summary.TotalTransferred<receipt.Amount { return ExecutionSummary{},ErrInvalidBlock }
-		summary.TotalTransferred+=receipt.Amount
+		if receipt.Code==ReceiptCodeApplied { summary.TotalTransferred+=receipt.Amount }
 		ids=append(ids,[]byte(receipt.TransactionID)...)
 		ids=append(ids,0)
 		ids=append(ids,[]byte(receipt.Code)...)
