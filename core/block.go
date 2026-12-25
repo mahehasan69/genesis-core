@@ -31,7 +31,7 @@ func (b Block) CalculateHash() string {
 	data = append(data, []byte(b.PreviousHash)...)
 	data = append(data, 0)
 	data = appendUint64(data, uint64(b.Timestamp))
-	data = append(data, []byte("GENESIS-BLOCK-v2")...)
+	data = append(data, []byte("GENESIS-BLOCK-v3")...)
 	data = append(data, 0)
 	data = append(data, b.ProducerPublicKey...)
 	data = append(data, 0)
