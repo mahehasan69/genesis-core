@@ -71,8 +71,8 @@ func initNode(args []string) error {
 	for _,seed:=range strings.Split(*seedList,","){if seed=strings.TrimSpace(seed);seed!=""{seeds=append(seeds,seed)}}
 	cfg:=nodeapp.Config{ChainID:*chainID,DataDir:*dataDir,ListenAddress:*listen,APIAddress:*api,Seeds:seeds,PoolCapacity:10000,GenesisAllocations:allocations,DevMode:*devMode}
 	if err:=nodeapp.Init(*configPath,cfg);err!=nil{return err}
-	fmt.Printf("Initialized node configuration: %s\nData directory: %s\nChain ID: %s\n",*configPath,*dataDir,*chainID)
-	fmt.Println("Keep this node's node.key private. All nodes on the same network must use the same chain ID and genesis allocations.")
+	fmt.Printf("Initialized node configuration: %s\nData directory: %s\nChain ID: %s\nGenesis fingerprint: %s\n",*configPath,*dataDir,*chainID,cfg.GenesisHash)
+	fmt.Println("Keep this node's node.key private. All nodes on the same network must use the same chain ID and genesis fingerprint.")
 	return nil
 }
 
