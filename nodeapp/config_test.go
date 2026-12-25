@@ -16,6 +16,7 @@ func TestInitAndLoadBindConfigToGenesisFingerprint(t *testing.T) {
 		DataDir: filepath.Join(dir, "data"),
 		GenesisAllocations: map[string]uint64{address: 900},
 		PoolCapacity: 100,
+		DevMode: true,
 	}
 	if err := Init(configPath, cfg); err != nil { t.Fatal(err) }
 	loaded, err := Load(configPath)
