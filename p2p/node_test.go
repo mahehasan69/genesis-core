@@ -78,3 +78,35 @@ func TestClosedNodeCannotRestartOrConnect(t *testing.T) {
 	if err:=n.Start("127.0.0.1:0");err==nil{t.Fatal("closed node unexpectedly restarted")}
 	if err:=n.Connect("127.0.0.1:1");err==nil{t.Fatal("closed node unexpectedly connected")}
 }
+
+ 
+func TestPeerHandshakeRejectsDifferentGenesisFingerprint(t *testing.T) {
+	_, keyA := keyPair(t)
+	_, keyB := keyPair(t)
+	a, err := NewNodeWithGenesis("shared-chain", strings.Repeat("a", 64), keyA, nil)
+	if err != nil { t.Fatal(err) }
+	b, err := NewNodeWithGenesis("shared-chain", strings.Repeat("b", 64), keyB, nil)
+	if err != nil { t.Fatal(err) }
+	if err := b.Start("127.0.0.1:0"); err != nil { t.Fatal(err) }
+	defer a.Close()
+	defer b.Close()
+	if err := a.Connect(b.Addr()); err != ErrGenesisMismatch {
+		t.Fatalf("expected genesis mismatch, got %v", err)
+	}
+	if a.PeerCount() != 0 || b.PeerCount() != 0 { t.Fatal("genesis-mismatched peers remained connected") }
+}
+
+func TestPeerHandshakeAcceptsMatchingGenesisFingerprint(t *testing.T) {
+	_, keyA := keyPair(t)
+	_, keyB := keyPair(t)
+	fingerprint := strings.Repeat("c", 64)
+	a, err := NewNodeWithGenesis("shared-chain", fingerprint, keyA, nil)
+	if err != nil { t.Fatal(err) }
+	b, err := NewNodeWithGenesis("shared-chain", fingerprint, keyB, nil)
+	if err != nil { t.Fatal(err) }
+	if err := b.Start("127.0.0.1:0"); err != nil { t.Fatal(err) }
+	defer a.Close()
+	defer b.Close()
+	if err := a.Connect(b.Addr()); err != nil { t.Fatal(err) }
+	if a.PeerCount() != 1 || b.PeerCount() != 1 { t.Fatal("matching genesis peers did not connect") }
+}
