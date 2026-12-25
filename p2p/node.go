@@ -244,6 +244,20 @@ func (n *Node) Broadcast(kind string,payload any) error {
 	return first
 }
 
+ 
+// SendToPeer sends one signed application message to a specific authenticated
+// peer. The peer ID is the Ed25519 public-key hex from the completed handshake.
+func (n *Node) SendToPeer(peerID, kind string, payload any) error {
+	if peerID=="" || kind=="" || kind=="hello" { return ErrInvalidMessage }
+	m,err:=n.signMessage(kind,payload);if err!=nil{return err}
+	n.mu.RLock()
+	p:=n.peers[peerID]
+	n.mu.RUnlock()
+	if p==nil { return fmt.Errorf("peer %s is not connected",peerID) }
+	if err=writeMessage(p,m);err!=nil { n.remove(p);return fmt.Errorf("send to peer %s: %w",peerID,err) }
+	return nil
+}
+
 // Typed broadcast helpers keep the wire message kinds consistent across nodes.
 func (n *Node) BroadcastTransaction(tx core.Transaction) error { return n.Broadcast(MessageTransaction,tx) }
 func (n *Node) BroadcastBlock(block core.Block) error { return n.Broadcast(MessageBlock,block) }
