@@ -51,6 +51,7 @@ type RoundEngine struct {
 	evidence []EquivocationEvidence
 	timeouts map[uint64][]TimeoutMessage
 	timeoutCertificates map[uint64]TimeoutCertificate
+	timeoutEvidence []TimeoutEquivocationEvidence
 }
 
 func NewRoundEngine(chainID string, height uint64, set *ValidatorSet) (*RoundEngine, error) {
@@ -189,6 +190,9 @@ func (e *RoundEngine) AddTimeout(m TimeoutMessage) (TimeoutCertificate, bool, er
 	for _, old := range e.timeouts[m.Round] {
 		if string(old.ValidatorPublicKey) == string(m.ValidatorPublicKey) {
 			if string(old.Signature) == string(m.Signature) { return TimeoutCertificate{}, false, ErrDuplicateVote }
+			e.timeoutEvidence = append(e.timeoutEvidence, TimeoutEquivocationEvidence{
+				First: cloneTimeoutMessage(old), Second: cloneTimeoutMessage(m),
+			})
 			return TimeoutCertificate{}, false, ErrEquivocation
 		}
 	}
@@ -236,4 +240,14 @@ func (e *RoundEngine) ApplyTimeoutCertificate(cert TimeoutCertificate) error {
 	}
 	e.timeoutCertificates[cert.Round] = cloneTimeoutCertificate(cert)
 	return e.advanceRound(e.round+1, true)
+}
+
+ 
+// TimeoutEvidence returns defensive copies of all retained timeout equivocations.
+func (e *RoundEngine) TimeoutEvidence() []TimeoutEquivocationEvidence {
+	out := make([]TimeoutEquivocationEvidence, len(e.timeoutEvidence))
+	for i, item := range e.timeoutEvidence {
+		out[i] = TimeoutEquivocationEvidence{First: cloneTimeoutMessage(item.First), Second: cloneTimeoutMessage(item.Second)}
+	}
+	return out
 }
