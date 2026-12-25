@@ -146,10 +146,20 @@ func (e *RoundEngine) AddVote(v Vote) (Action, error) {
 			return Action{}, nil
 		}
 		e.lockedHash, e.lockedRound = v.BlockHash, v.Round
+		// Precommits may arrive before this node has processed its prevote
+		// quorum. They are retained as authenticated pending votes, then
+		// counted only after the matching lock is established.
+		pending := votesForHash(e.precommits[v.Round], v.BlockHash)
+		hasPrecommit, precommitErr := e.set.HasQuorum(pending, e.chainID, e.height, v.Round, Precommit, v.BlockHash)
+		if precommitErr != nil { return Action{}, precommitErr }
+		if hasPrecommit {
+			e.committedHash = v.BlockHash
+			return Action{Kind:ActionCommit, Height:e.height, Round:v.Round, BlockHash:v.BlockHash}, nil
+		}
 		return Action{Kind:ActionPrecommit, Height:e.height, Round:v.Round, BlockHash:v.BlockHash}, nil
 	case Precommit:
-		if e.lockedHash != v.BlockHash { return Action{}, nil }
 		e.precommits[v.Round] = append(e.precommits[v.Round], cloneVote(v))
+		if e.lockedHash != v.BlockHash { return Action{}, nil }
 		votes := votesForHash(e.precommits[v.Round], v.BlockHash)
 		has, err := e.set.HasQuorum(votes, e.chainID, e.height, v.Round, Precommit, v.BlockHash)
 		if err != nil || !has { return Action{}, err }
