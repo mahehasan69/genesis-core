@@ -73,3 +73,58 @@ func TestVerifyFinalizedHeaderChainRequiresCertificatesForEveryHeader(t *testing
 	entry.Certificate.Votes=nil
 	if err:=VerifyFinalizedHeaderChain([]FinalizedHeader{entry},0,genesis.Hash,"genesis-light-test",set);err==nil{t.Fatal("header without a commit certificate was accepted")}
 }
+
+func TestVerifyFinalizedHeaderChainAppliesAuthorizedValidatorSetTransition(t *testing.T) {
+	ledger:=core.NewLedger(nil)
+	genesis,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
+	oldSet,oldKeys:=lightClientFixture(t)
+	newSet,newKeys:=lightClientFixture(t)
+	newValidators:=make([]consensus.Validator,0,newSet.Len())
+	for i:=0;i<newSet.Len();i++ {
+		// Validator() returns defensive copies; use the canonical fixture keys.
+		_ = i
+	}
+	// Reconstruct the next set from its signing keys.
+	for _,key:=range newKeys { newValidators=append(newValidators,consensus.Validator{PublicKey:key.Public().(ed25519.PublicKey),Power:1}) }
+	newSet,err=consensus.NewValidatorSet(newValidators);if err!=nil{t.Fatal(err)}
+	first:=core.NewBlock(1,genesis.Hash,nil)
+	first.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit
+	first.NextValidatorSetFingerprint=newSet.Fingerprint()
+	first.Hash=first.CalculateHash()
+	firstEntry:=finalizedEntry(t,first.Header(),oldSet,oldKeys)
+	firstEntry.Transition=&ValidatorSetTransition{
+		ActivationHeight:2,
+		PreviousValidatorSetFingerprint:oldSet.Fingerprint(),
+		NextValidatorSetFingerprint:newSet.Fingerprint(),
+		Validators:newValidators,
+	}
+	second:=core.NewBlock(2,first.Hash,nil)
+	second.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit
+	second.Hash=second.CalculateHash()
+	secondEntry:=finalizedEntry(t,second.Header(),newSet,newKeys)
+	if err:=VerifyFinalizedHeaderChainWithTransitions([]FinalizedHeader{firstEntry,secondEntry},0,genesis.Hash,"genesis-light-test",oldSet);err!=nil{
+		t.Fatalf("authorized validator transition rejected: %v",err)
+	}
+}
+
+func TestVerifyFinalizedHeaderChainRejectsInvalidValidatorTransitions(t *testing.T) {
+	ledger:=core.NewLedger(nil);genesis,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
+	oldSet,oldKeys:=lightClientFixture(t);newSet,newKeys:=lightClientFixture(t)
+	newValidators:=make([]consensus.Validator,0,len(newKeys))
+	for _,key:=range newKeys { newValidators=append(newValidators,consensus.Validator{PublicKey:key.Public().(ed25519.PublicKey),Power:1}) }
+	newSet,err=consensus.NewValidatorSet(newValidators);if err!=nil{t.Fatal(err)}
+	block:=core.NewBlock(1,genesis.Hash,nil);block.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit
+	block.NextValidatorSetFingerprint=newSet.Fingerprint();block.Hash=block.CalculateHash()
+	entry:=finalizedEntry(t,block.Header(),oldSet,oldKeys)
+	base:=ValidatorSetTransition{ActivationHeight:2,PreviousValidatorSetFingerprint:oldSet.Fingerprint(),NextValidatorSetFingerprint:newSet.Fingerprint(),Validators:newValidators}
+	tests:=[]struct{name string;change func(*FinalizedHeader)}{
+		{"missing transition",func(e *FinalizedHeader){e.Transition=nil}},
+		{"wrong activation height",func(e *FinalizedHeader){v:=base;v.ActivationHeight=3;e.Transition=&v}},
+		{"wrong previous set",func(e *FinalizedHeader){v:=base;v.PreviousValidatorSetFingerprint=strings.Repeat("0",64);e.Transition=&v}},
+		{"wrong next fingerprint",func(e *FinalizedHeader){v:=base;v.NextValidatorSetFingerprint=strings.Repeat("0",64);e.Transition=&v}},
+		{"tampered validator list",func(e *FinalizedHeader){v:=base;v.Validators=append([]consensus.Validator(nil),base.Validators...);v.Validators[0].Power++;e.Transition=&v}},
+		{"unexpected transition",func(e *FinalizedHeader){e.Header.NextValidatorSetFingerprint="";e.Header.Hash=e.Header.CalculateHash();v:=base;e.Transition=&v}},
+	}
+	for _,test:=range tests{t.Run(test.name,func(t *testing.T){changed:=entry;v:=base;v.Validators=append([]consensus.Validator(nil),base.Validators...);changed.Transition=&v;test.change(&changed);if err:=VerifyFinalizedHeaderChainWithTransitions([]FinalizedHeader{changed},0,genesis.Hash,"genesis-light-test",oldSet);err==nil{t.Fatal("invalid validator transition accepted")}})}
+	_ = newKeys
+}
