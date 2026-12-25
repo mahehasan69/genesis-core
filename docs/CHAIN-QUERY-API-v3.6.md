@@ -9,6 +9,7 @@ All endpoints are served by the loopback-only operator API. They are not exposed
 | Endpoint | Method | Purpose |
 |---|---|---|
 | `/account?address=<hex>` | GET | Account balance and nonce |
+| `/account-proof?address=<hex>` | GET | Merkle membership proof against the current account-state root |
 | `/block?height=<n>` | GET | One canonical block |
 | `/blocks?from=<n>&to=<n>` | GET | Inclusive block range, bounded by `MaxLedgerQueryRange` |
 | `/transaction?id=<hex>` | GET | Canonical transaction and block/index location |
