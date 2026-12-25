@@ -121,6 +121,9 @@ func recoverPersistentLedger(path string, expectedGenesis map[string]uint64) (*L
 		return nil, ErrPersistentLedger
 	}
 	ledger := NewLedger(state.GenesisAllocations)
+	// The canonical ledger genesis must commit to the configured initial
+	// account state, not merely be any valid height-zero block.
+	if genesis.Hash != ledger.blocks[0].Hash { return nil, ErrPersistentLedger }
 	ledger.blocks[0] = cloneBlock(genesis)
 	for _, block := range state.Blocks[1:] {
 		if err := ledger.ApplyBlock(cloneBlock(block)); err != nil { return nil, fmt.Errorf("%w: %v", ErrPersistentLedger, err) }
