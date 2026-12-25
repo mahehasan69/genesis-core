@@ -60,3 +60,10 @@ func (p FeePolicy) Validate(tx Transaction) error {
 	_,err:=p.Quote(tx,EstimateResourceUnits(tx))
 	return err
 }
+
+ 
+// DefaultFeePolicy is the initial chain-wide v1 settlement schedule. Every
+// chain-aware node uses the same deterministic base fee and fee limits.
+func DefaultFeePolicy() FeePolicy {
+	return FeePolicy{BaseFeePerUnit:1, MaxFeePerUnit:1000000, MaxTipPerUnit:100000, MaxTotalFee:1000000000, RequireFeeAware:true}
+}
