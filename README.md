@@ -48,9 +48,9 @@ Genesis Core is an experimental, original Layer-1 blockchain implementation buil
 - Two-runtime integration test covering API submission, P2P propagation, block commitment, state-root agreement, and database restart recovery
 - Experimental validator driver connecting deterministic proposer selection, durable proposals/votes, guarded prevote/precommit signing, quorum commit actions, and canonical-ledger reconciliation
 - Optional P2P adapter that relays driver-generated votes and reports local quorum commits over authenticated TCP; four-validator loopback integration coverage
-- Signed validator timeout messages, strictly greater-than-two-thirds timeout certificates, signer-journal protection, durable certificate recovery and networked round advancement
+- Signed validator timeout messages, strictly greater-than-two-thirds timeout certificates, signer-journal protection, durable certificate recovery and networked round advancement; round changes require verified certificates
 
-The P2P integration now includes experimental static bootstrap, gossip relay, and bounded block request/response. It still lacks dynamic peer discovery, full validator membership/role management, fork choice, robust reorganization handling, and production network protections. The consensus engine is a simplified research prototype. It is not a complete proven BFT protocol: it lacks nil votes, complete timeout certificates, automatic consensus WAL, full in-flight consensus recovery, validator-set transitions, and formal safety/liveness guarantees. It must not secure real assets.
+The P2P integration now includes experimental static bootstrap, gossip relay, and bounded block request/response. It still lacks dynamic peer discovery, full validator membership/role management, fork choice, robust reorganization handling, and production network protections. The consensus engine is a simplified research prototype. It is not a complete proven BFT protocol: it lacks nil votes, complete timeout/valid-round lock proofs, automatic consensus WAL, full in-flight consensus recovery, validator-set transitions, and formal safety/liveness guarantees. It must not secure real assets.
 
 ## Requirements
 
