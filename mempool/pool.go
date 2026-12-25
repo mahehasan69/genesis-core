@@ -1,7 +1,10 @@
 package mempool
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/mahehasan69/genesis-core/core"
@@ -23,11 +26,39 @@ type Pool struct {
 	senderNonces map[string]string
 	order []string
 	policy Policy
+	path string
 }
 
 func New(max int, policy Policy) (*Pool,error) {
 	if max<=0 { return nil,errors.New("pool capacity must be positive") }
-	return &Pool{max:max,transactions:make(map[string]core.Transaction),senderNonces:make(map[string]string),order:make([]string,0,max),policy:policy},nil
+	return newPool(max,policy,""),nil
+}
+
+// Open loads a durable transaction pool. Invalid or conflicting persisted entries fail closed.
+func Open(path string,max int,policy Policy) (*Pool,error) {
+	if path=="" || max<=0 { return nil,errors.New("pool path and positive capacity are required") }
+	p:=newPool(max,policy,path)
+	data,err:=os.ReadFile(path)
+	if errors.Is(err,os.ErrNotExist) { return p,nil }
+	if err!=nil{return nil,err}
+	var txs []core.Transaction
+	if err=json.Unmarshal(data,&txs);err!=nil{return nil,err}
+	if len(txs)>max{return nil,ErrFull}
+	for _,tx:=range txs {
+		if err:=tx.Verify();err!=nil{return nil,err}
+		if policy!=nil {if err:=policy(tx);err!=nil{return nil,errors.Join(ErrRejected,err)}}
+		id,key:=tx.ID(),nonceKey(tx)
+		if _,ok:=p.transactions[id];ok{return nil,ErrDuplicate}
+		if _,ok:=p.senderNonces[key];ok{return nil,ErrNonceConflict}
+		p.transactions[id]=cloneTransaction(tx)
+		p.senderNonces[key]=id
+		p.order=append(p.order,id)
+	}
+	return p,nil
+}
+
+func newPool(max int,policy Policy,path string)*Pool{
+	return &Pool{max:max,transactions:make(map[string]core.Transaction),senderNonces:make(map[string]string),order:make([]string,0,max),policy:policy,path:path}
 }
 
 func cloneTransaction(tx core.Transaction) core.Transaction {
@@ -37,10 +68,7 @@ func cloneTransaction(tx core.Transaction) core.Transaction {
 	return tx
 }
 
-func nonceKey(tx core.Transaction) string {
-	return core.AccountID(tx.Sender)+":"+formatNonce(tx.Nonce)
-}
-
+func nonceKey(tx core.Transaction) string { return core.AccountID(tx.Sender)+":"+formatNonce(tx.Nonce) }
 func formatNonce(n uint64) string {
 	const digits="0123456789"
 	if n==0{return "0"}
@@ -50,16 +78,37 @@ func formatNonce(n uint64) string {
 	return string(b[i:])
 }
 
+func writeAtomic(path string,txs []core.Transaction) error {
+	data,err:=json.Marshal(txs);if err!=nil{return err}
+	dir:=filepath.Dir(path)
+	if err=os.MkdirAll(dir,0700);err!=nil{return err}
+	tmp,err:=os.CreateTemp(dir,".genesis-mempool-*");if err!=nil{return err}
+	tmpName:=tmp.Name()
+	defer os.Remove(tmpName)
+	if err=tmp.Chmod(0600);err!=nil{tmp.Close();return err}
+	if _,err=tmp.Write(data);err!=nil{tmp.Close();return err}
+	if err=tmp.Sync();err!=nil{tmp.Close();return err}
+	if err=tmp.Close();err!=nil{return err}
+	return os.Rename(tmpName,path)
+}
+
+func (p *Pool) snapshotWith(tx *core.Transaction,remove map[string]bool) []core.Transaction {
+	out:=make([]core.Transaction,0,len(p.order)+1)
+	for _,id:=range p.order {if !remove[id] {if stored,ok:=p.transactions[id];ok{out=append(out,cloneTransaction(stored))}}}
+	if tx!=nil {out=append(out,cloneTransaction(*tx))}
+	return out
+}
+
 func (p *Pool) Add(tx core.Transaction) error {
 	if err:=tx.Verify();err!=nil{return err}
 	if p.policy!=nil { if err:=p.policy(tx);err!=nil{return errors.Join(ErrRejected,err)} }
-	id:=tx.ID()
-	key:=nonceKey(tx)
+	id,key:=tx.ID(),nonceKey(tx)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if _,ok:=p.transactions[id];ok{return ErrDuplicate}
 	if _,ok:=p.senderNonces[key];ok{return ErrNonceConflict}
 	if len(p.transactions)>=p.max{return ErrFull}
+	if p.path!="" {if err:=writeAtomic(p.path,p.snapshotWith(&tx,nil));err!=nil{return err}}
 	p.transactions[id]=cloneTransaction(tx)
 	p.senderNonces[key]=id
 	p.order=append(p.order,id)
@@ -78,15 +127,14 @@ func (p *Pool) Pending(limit int) []core.Transaction {
 func (p *Pool) RemoveIncluded(block core.Block) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for _,tx:=range block.Transactions {
-		id:=tx.ID()
-		if stored,ok:=p.transactions[id];ok {
-			delete(p.transactions,id)
-			delete(p.senderNonces,nonceKey(stored))
-		}
-	}
+	remove:=make(map[string]bool)
+	for _,tx:=range block.Transactions {if _,ok:=p.transactions[tx.ID()];ok{remove[tx.ID()]=true}}
+	if len(remove)==0{return}
+	remaining:=p.snapshotWith(nil,remove)
+	if p.path!="" {if err:=writeAtomic(p.path,remaining);err!=nil{return}}
+	for id:=range remove {if stored,ok:=p.transactions[id];ok{delete(p.transactions,id);delete(p.senderNonces,nonceKey(stored))}}
 	kept:=p.order[:0]
-	for _,id:=range p.order { if _,ok:=p.transactions[id];ok{kept=append(kept,id)} }
+	for _,id:=range p.order {if _,ok:=p.transactions[id];ok{kept=append(kept,id)}}
 	p.order=kept
 }
 
