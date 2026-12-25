@@ -126,6 +126,7 @@ func (e *RoundEngine) AddVote(v Vote) (Action, error) {
 		return Action{Kind:ActionPrecommit, Height:e.height, Round:v.Round, BlockHash:v.BlockHash}, nil
 	case Precommit:
 		if e.lockedHash != v.BlockHash { return Action{}, nil }
+		e.seen[key] = v
 		e.precommits[v.Round] = append(e.precommits[v.Round], v)
 		votes := votesForHash(e.precommits[v.Round], v.BlockHash)
 		has, err := e.set.HasQuorum(votes, e.chainID, e.height, v.Round, Precommit, v.BlockHash)
