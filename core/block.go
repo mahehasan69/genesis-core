@@ -15,8 +15,9 @@ func NewBlock(height uint64, previousHash string, txs []Transaction) Block {
 		Height:       height,
 		PreviousHash: previousHash,
 		Timestamp:    time.Now().UTC().Unix(),
-		Transactions: append([]Transaction(nil), txs...),
+		Transactions: make([]Transaction, len(txs)),
 	}
+	for i, tx := range txs { block.Transactions[i] = cloneTransactionData(tx) }
 	block.Hash = block.CalculateHash()
 	return block
 }
