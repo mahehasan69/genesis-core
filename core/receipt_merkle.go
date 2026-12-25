@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"encoding/binary"
 )
 
 var ErrReceiptProofNotFound = errors.New("receipt not found in block")
@@ -26,7 +27,7 @@ func receiptLeafHash(id, code string) [32]byte {
 }
 
 func receiptNodeHash(left,right [32]byte) [32]byte {
-	data:=append([]byte("GENESIS-RECEIPT-NODE-v1"),left[:]...)
+	data:=append([]byte("GENESIS-RECEIPT-NODE-v2"),left[:]...)
 	data=append(data,right[:]...)
 	return sha256.Sum256(data)
 }
