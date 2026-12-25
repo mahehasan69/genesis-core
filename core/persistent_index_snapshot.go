@@ -98,3 +98,21 @@ func ImportSnapshot(snapshotPath,destination string,genesis map[string]uint64) (
 	if err=persistLedgerState(destination,persistentState(genesis,ledger));err!=nil{return nil,err}
 	return OpenPersistentLedger(destination,genesis)
 }
+
+func (p *PersistentLedger) ReceiptByTxID(id string) (TransactionReceipt,error) {
+	p.mu.Lock(); defer p.mu.Unlock()
+	if p.poisoned { return TransactionReceipt{},ErrPersistentLedgerUnavailable }
+	return p.ledger.ReceiptByTxID(id)
+}
+
+func (p *PersistentLedger) ReceiptsByBlock(height uint64) ([]TransactionReceipt,error) {
+	p.mu.Lock(); defer p.mu.Unlock()
+	if p.poisoned { return nil,ErrPersistentLedgerUnavailable }
+	return p.ledger.ReceiptsByBlock(height)
+}
+
+func (p *PersistentLedger) ExecutionSummary(height uint64) (ExecutionSummary,error) {
+	p.mu.Lock(); defer p.mu.Unlock()
+	if p.poisoned { return ExecutionSummary{},ErrPersistentLedgerUnavailable }
+	return p.ledger.ExecutionSummary(height)
+}
