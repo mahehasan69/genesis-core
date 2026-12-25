@@ -6,11 +6,15 @@ import (
 	"testing"
 )
 
-func makeTimeout(t *testing.T, key ed25519.PrivateKey, round uint64) TimeoutMessage {
+func makeTimeoutWithLock(t *testing.T, key ed25519.PrivateKey, round uint64, lockedHash string, lockedRound int64) TimeoutMessage {
 	t.Helper()
-	m := TimeoutMessage{ChainID:"genesis-dev", Height:7, Round:round, LockedRound:-1}
+	m := TimeoutMessage{ChainID:"genesis-dev", Height:7, Round:round, LockedHash:lockedHash, LockedRound:lockedRound}
 	if err := SignTimeout(&m,key); err != nil { t.Fatal(err) }
 	return m
+}
+
+func makeTimeout(t *testing.T, key ed25519.PrivateKey, round uint64) TimeoutMessage {
+	return makeTimeoutWithLock(t,key,round,"",-1)
 }
 
 func makeVote(t *testing.T, key ed25519.PrivateKey, round uint64, step Step, hash string) Vote {
@@ -90,7 +94,7 @@ func TestRoundTimeoutAndLockPreservation(t *testing.T) {
 	if err:=engine.AcceptProposal(p,func(string)error{return nil});err!=nil { t.Fatal(err) }
 	for i:=0;i<3;i++ { if _,err:=engine.AddVote(makeVote(t,keys[i],0,Prevote,"block-A"));err!=nil { t.Fatal(err) } }
 	for i:=0;i<2;i++ {
-		_,advanced,err:=engine.AddTimeout(makeTimeout(t,keys[i],0))
+		_,advanced,err:=engine.AddTimeout(makeTimeoutWithLock(t,keys[i],0,"block-A",0))
 		if err!=nil { t.Fatal(err) }
 		if advanced { t.Fatal("two of three timeouts advanced round") }
 	}
@@ -106,18 +110,24 @@ func TestLaterRoundPrevoteCertificateCanMoveLock(t *testing.T) {
 	// did not observe that quorum before a later-round certificate for B formed.
 	engine.lockedHash="block-A"
 	engine.lockedRound=0
+	var roundOneTimeouts []TimeoutMessage
 	for round:=uint64(0);round<2;round++ {
 		for i:=0;i<3;i++ {
-			_,advanced,err:=engine.AddTimeout(makeTimeout(t,keys[i],round))
+			timeout := makeTimeoutWithLock(t,keys[i],round,"block-A",0)
+			_,advanced,err:=engine.AddTimeout(timeout)
 			if err!=nil { t.Fatal(err) }
 			if advanced != (i==2) { t.Fatalf("round %d timeout advancement at signer %d: %v",round,i,advanced) }
+			if round == 1 { roundOneTimeouts = append(roundOneTimeouts, timeout) }
 		}
 	}
+	set,err:=NewValidatorSet(validators);if err!=nil{t.Fatal(err)}
+	tc,err:=BuildTimeoutCertificate(roundOneTimeouts,set,"genesis-dev",7,1);if err!=nil{t.Fatal(err)}
 	certificate:=make([]Vote,0,3)
 	for i:=0;i<3;i++ { certificate=append(certificate,makeVote(t,keys[i],1,Prevote,"block-B")) }
 	p:=proposalForRound(t,keys,validators,2,"block-B")
 	p.ValidRound=1
 	p.ValidRoundVotes=certificate
+	p.TimeoutCertificate=&tc
 	proposer:=NewTestProposerKey(t,keys,validators,2)
 	if err:=SignProposal(&p,proposer);err!=nil { t.Fatal(err) }
 	if err:=engine.AcceptProposal(p,func(string)error{return nil});err!=nil { t.Fatal(err) }
