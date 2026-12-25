@@ -39,6 +39,18 @@ func TestChainBoundTransactionsCannotReplayAcrossLedgers(t *testing.T) {
 	if err := ledgerA.ApplyBlock(block); err != nil { t.Fatalf("matching chain transaction rejected: %v", err) }
 }
 
+func TestChainBoundLedgerRejectsBlocksWithoutFullReceiptCommitments(t *testing.T) {
+	sender,key,recipient,allocations:=chainBoundFixture(t)
+	ledger,err:=NewLedgerForChain("chain-A",allocations);if err!=nil{t.Fatal(err)}
+	tx:=Transaction{Recipient:recipient,Amount:5,Nonce:1}
+	if err:=tx.SignForChain(key,"chain-A",100,0);err!=nil{t.Fatal(err)}
+	block:=NewBlock(1,ledger.Blocks()[0].Hash,[]Transaction{tx})
+	block.BaseFeePerUnit=DefaultFeePolicy().BaseFeePerUnit
+	block.Hash=block.CalculateHash()
+	if err:=ledger.ApplyBlock(block);!errors.Is(err,ErrInvalidBlock){t.Fatalf("chain-bound ledger accepted block without full receipts: %v",err)}
+	if ledger.Account(AccountID(sender)).Nonce!=0{t.Fatal("rejected block changed account state")}
+}
+
 func TestChainBoundPersistentAndBoltLedgersRejectWrongChainRecovery(t *testing.T) {
 	_, _, _, allocations := chainBoundFixture(t)
 	persistentPath := filepath.Join(t.TempDir(), "chain.json")
