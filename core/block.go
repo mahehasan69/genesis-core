@@ -42,7 +42,7 @@ func (b Block) CalculateHash() string {
 }
 
 func (b Block) VerifyHash() bool {
-	if b.Hash == "" || (b.Height == 0 && b.GenesisStateRoot == "") || (b.Height != 0 && b.GenesisStateRoot != "") {
+	if b.Hash == "" || (b.Height != 0 && b.GenesisStateRoot != "") {
 		return false
 	}
 	return b.Hash == b.CalculateHash()
