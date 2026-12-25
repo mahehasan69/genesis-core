@@ -2,6 +2,7 @@ package mempool
 
 import (
 	"encoding/json"
+	"sort"
 	"errors"
 	"os"
 	"path/filepath"
@@ -140,3 +141,76 @@ func (p *Pool) RemoveIncluded(block core.Block) error {
 }
 
 func (p *Pool) Len() int { p.mu.RLock();defer p.mu.RUnlock();return len(p.transactions) }
+
+
+// SelectionLimits bounds a block candidate independently by count, execution
+// units, and canonical JSON transaction bytes. Zero means unlimited.
+type SelectionLimits struct {
+	MaxTransactions int
+	MaxResourceUnits uint64
+	MaxBytes int
+}
+
+// SelectionResult is deterministic for the same pool contents, account
+// snapshot, fee policy, and limits.
+type SelectionResult struct {
+	Transactions []core.Transaction
+	TotalResourceUnits uint64
+	EncodedBytes int
+}
+
+// SelectCandidates selects fee-prioritized transactions while preserving each
+// sender's contiguous nonce sequence. It does not mutate or remove pool entries.
+func (p *Pool) SelectCandidates(accountLookup func(string) core.Account, feePolicy core.FeePolicy, limits SelectionLimits) (SelectionResult, error) {
+	if accountLookup == nil { return SelectionResult{}, errors.New("account lookup is required") }
+	p.mu.RLock()
+	candidates := make([]core.Transaction, 0, len(p.transactions))
+	for _, id := range p.order { if tx, ok := p.transactions[id]; ok { candidates = append(candidates, cloneTransaction(tx)) } }
+	p.mu.RUnlock()
+
+	sort.Slice(candidates, func(i,j int) bool {
+		if candidates[i].TipPerUnit != candidates[j].TipPerUnit { return candidates[i].TipPerUnit > candidates[j].TipPerUnit }
+		return candidates[i].ID() < candidates[j].ID()
+	})
+	result := SelectionResult{Transactions: make([]core.Transaction,0)}
+	accounts := make(map[string]core.Account)
+	loaded := make(map[string]bool)
+	blocked := make(map[string]bool)
+	selected := make(map[string]bool)
+	encodedSize := func(tx core.Transaction) (int,error) { b,e:=json.Marshal(tx); return len(b),e }
+	for {
+		progress := false
+		for _, tx := range candidates {
+			id := tx.ID()
+			if selected[id] { continue }
+			senderID := core.AccountID(tx.Sender)
+			if blocked[senderID] { continue }
+			if !loaded[senderID] { accounts[senderID]=accountLookup(senderID); loaded[senderID]=true }
+			sender := accounts[senderID]
+			if sender.Nonce == ^uint64(0) { blocked[senderID]=true; continue }
+			if tx.Nonce != sender.Nonce+1 { continue }
+			if err:=tx.Verify(); err!=nil { blocked[senderID]=true; continue }
+			units:=core.EstimateResourceUnits(tx)
+			if _,err:=feePolicy.Quote(tx,units); err!=nil { blocked[senderID]=true; continue }
+			size,err:=encodedSize(tx); if err!=nil { return SelectionResult{},err }
+			if limits.MaxTransactions>0 && len(result.Transactions)>=limits.MaxTransactions { blocked[senderID]=true; continue }
+			if limits.MaxResourceUnits>0 && (units>limits.MaxResourceUnits-result.TotalResourceUnits) { blocked[senderID]=true; continue }
+			if limits.MaxBytes>0 && size>limits.MaxBytes-result.EncodedBytes { blocked[senderID]=true; continue }
+			recipientID:=core.AccountID(tx.Recipient)
+			if !loaded[recipientID] { accounts[recipientID]=accountLookup(recipientID); loaded[recipientID]=true }
+			recipient:=accounts[recipientID]
+			self:=senderID==recipientID
+			if sender.Balance<tx.Amount || (!self && ^uint64(0)-recipient.Balance<tx.Amount) { blocked[senderID]=true; continue }
+			sender.Nonce=tx.Nonce
+			if !self { sender.Balance-=tx.Amount; recipient.Balance+=tx.Amount; accounts[recipientID]=recipient }
+			accounts[senderID]=sender
+			result.Transactions=append(result.Transactions,tx)
+			result.TotalResourceUnits+=units
+			result.EncodedBytes+=size
+			selected[id]=true
+			progress=true
+		}
+		if !progress { break }
+	}
+	return result,nil
+}
