@@ -111,8 +111,10 @@ func payloadID(kind string, raw json.RawMessage) string {
 }
 
 func (s *Service) handle(m Message) {
-	id:=payloadID(m.Type,m.Payload)
-	if !s.remember(id) { return }
+	if m.Type==MessageTransaction || m.Type==MessageBlock || m.Type==MessageProposal || m.Type==MessageVote {
+		id:=payloadID(m.Type,m.Payload)
+		if !s.remember(id) { return }
+	}
 	switch m.Type {
 	case MessageTransaction:
 		var tx core.Transaction
@@ -171,12 +173,13 @@ func (s *Service) handle(m Message) {
 	case MessageBlockBatch:
 		var blocks []core.Block
 		apply:=s.cfg.ApplySyncedBlock
+		applyBatch:=func(batch []core.Block)error{for _,b:=range batch{if err:=apply(b);err!=nil{return err}};return nil}
 		anchor:=s.cfg.SyncAnchor
 		if s.cfg.Ledger!=nil {
-			if apply==nil { apply=s.cfg.Ledger.ApplyBlock }
+			applyBatch=s.cfg.Ledger.ApplyBlocks
 			if anchor==nil { anchor=func()(uint64,string,error){h:=s.cfg.Ledger.Height();tip,e:=s.cfg.Ledger.BlockByHeight(h);return h+1,tip.Hash,e} }
 		}
-		if json.Unmarshal(m.Payload,&blocks)!=nil || len(blocks)==0 || len(blocks)>maxSyncBatch || apply==nil || anchor==nil { return }
+		if json.Unmarshal(m.Payload,&blocks)!=nil || len(blocks)==0 || len(blocks)>maxSyncBatch || (apply==nil && s.cfg.Ledger==nil) || anchor==nil { return }
 		expectedHeight, parentHash, err := anchor()
 		if err!=nil || expectedHeight==0 || parentHash=="" { return }
 		for _,block:=range blocks {
@@ -184,7 +187,7 @@ func (s *Service) handle(m Message) {
 			expectedHeight++
 			parentHash=block.Hash
 		}
-		for _,block:=range blocks { if apply(block)!=nil { return } }
+		if applyBatch(blocks)!=nil { return }
 		if len(blocks)==maxSyncBatch {
 			_ = s.cfg.Node.SendToPeer(m.From,MessageBlockRequest,struct { FromHeight uint64 }{expectedHeight})
 		}
@@ -263,11 +266,6 @@ func (s *Service) localSyncStatus() (SyncStatus,error) {
 		tip,err:=s.cfg.Ledger.BlockByHeight(height)
 		if err!=nil{return SyncStatus{},err}
 		return SyncStatus{Height:height,TipHash:tip.Hash,StateRoot:s.cfg.Ledger.StateRoot()},nil
-	}
-	if s.cfg.SyncAnchor!=nil {
-		next,parent,err:=s.cfg.SyncAnchor()
-		if err!=nil || next==0 || parent=="" { return SyncStatus{},ErrInvalidPayload }
-		return SyncStatus{Height:next-1,TipHash:parent,StateRoot:"external-state-root-unavailable"},nil
 	}
 	return SyncStatus{},ErrInvalidPayload
 }
