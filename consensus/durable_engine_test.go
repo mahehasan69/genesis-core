@@ -40,7 +40,9 @@ func TestDurableEngineRecoversProposalVotesAndLock(t *testing.T) {
 
 func TestDurableEnginePersistsEquivocationEvidence(t *testing.T) {
 	path:=filepath.Join(t.TempDir(),"state.json")
-	d,keys,_,set:=durableFixture(t,path)
+	d,keys,validators,set:=durableFixture(t,path)
+	proposal:=proposalForRound(t,keys,validators,0,"block-A")
+	if err:=d.AcceptProposal(proposal,func(string)error{return nil});err!=nil{t.Fatal(err)}
 	first:=makeVote(t,keys[0],0,Prevote,"block-A")
 	if _,err:=d.AddVote(first);err!=nil{t.Fatal(err)}
 	second:=makeVote(t,keys[0],0,Prevote,"block-B")
@@ -68,7 +70,9 @@ func TestDurableEngineRejectsCorruptStateAndWrongValidatorSet(t *testing.T) {
 
 func TestDurableEngineDoesNotPublishWhenPersistenceFails(t *testing.T) {
 	path:=filepath.Join(t.TempDir(),"state.json")
-	d,keys,_,_:=durableFixture(t,path)
+	d,keys,validators,_:=durableFixture(t,path)
+	proposal:=proposalForRound(t,keys,validators,0,"block-A")
+	if err:=d.AcceptProposal(proposal,func(string)error{return nil});err!=nil{t.Fatal(err)}
 	if err:=os.Remove(path);err!=nil{t.Fatal(err)}
 	if err:=os.Mkdir(path,0700);err!=nil{t.Fatal(err)}
 	before:=d.Snapshot()
