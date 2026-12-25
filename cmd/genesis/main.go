@@ -128,22 +128,52 @@ func transfer(args []string) error {
 	to:=fs.String("to","","recipient public key in hex")
 	amount:=fs.Uint64("amount",0,"transfer amount")
 	nonce:=fs.Uint64("nonce",0,"next sender nonce")
-	chainID:=fs.String("chain-id","genesis-local-v2","transaction signing chain identifier")
+	chainID:=fs.String("chain-id","","transaction signing chain identifier; empty reads the node's chain ID")
 	feeCap:=fs.Uint64("fee-cap",1000,"maximum fee per resource unit")
 	tip:=fs.Uint64("tip",0,"priority tip per resource unit")
 	api:=fs.String("api","http://127.0.0.1:8545","node HTTP API base URL")
 	if err:=fs.Parse(args);err!=nil{return err}
-	if *to=="" || *amount==0 || *nonce==0{return errors.New("to, positive amount, and positive nonce are required")}
+	if *to=="" || *amount==0{return errors.New("to and positive amount are required")}
 	recipient,err:=hex.DecodeString(*to);if err!=nil || len(recipient)!=ed25519.PublicKeySize{return errors.New("to must be a 32-byte hex public key")}
 	keyText,err:=os.ReadFile(*keyPath);if err!=nil{return err}
 	password,err:=passwordFromEnv(*passwordEnv);if err!=nil{return err}
 	privateKey,err:=decryptWallet(keyText,password);if err!=nil{return err}
 	defer wipeBytes(privateKey)
+	baseURL:=strings.TrimRight(*api,"/")
+	if *chainID=="" {
+		var status struct { ChainID string `json:"chain_id"` }
+		if err=apiJSON(baseURL+"/status",http.MethodGet,nil,&status);err!=nil{return err}
+		if status.ChainID=="" { return errors.New("node returned an empty chain ID") }
+		*chainID=status.ChainID
+	}
+	publicKey:=privateKey.Public().(ed25519.PublicKey)
+	var accountResponse struct { Account struct { Balance uint64 `json:"balance"`; Nonce uint64 `json:"nonce"` } `json:"account"` }
+	if err=apiJSON(baseURL+"/account?address="+hex.EncodeToString(publicKey),http.MethodGet,nil,&accountResponse);err!=nil{return err}
+	if accountResponse.Account.Nonce==^uint64(0){return errors.New("account nonce is exhausted")}
+	nextNonce:=accountResponse.Account.Nonce+1
+	if *nonce==0 { *nonce=nextNonce } else if *nonce!=nextNonce { return fmt.Errorf("provided nonce %d is stale or out of order; node expects %d",*nonce,nextNonce) }
 	tx:=core.Transaction{Recipient:recipient,Amount:*amount,Nonce:*nonce}
 	if err=tx.SignForChain(privateKey,*chainID,*feeCap,*tip);err!=nil{return err}
 	body,err:=json.Marshal(tx);if err!=nil{return err}
-	fmt.Printf("Transaction ID: %s\n",tx.ID())
-	return requestJSON(strings.TrimRight(*api,"/")+"/tx",http.MethodPost,body,os.Stdout)
+	var quote core.FeeQuote
+	if err=apiJSON(baseURL+"/fee-quote",http.MethodPost,body,&quote);err!=nil{return err}
+	if ^uint64(0)-*amount<quote.EstimatedFee || accountResponse.Account.Balance<*amount+quote.EstimatedFee {
+		return fmt.Errorf("insufficient balance: transfer plus estimated fee requires %d; account has %d",*amount+quote.EstimatedFee,accountResponse.Account.Balance)
+	}
+	fmt.Printf("Chain: %s\nNonce: %d\nTransfer: %d\nEstimated fee: %d\nTransaction ID: %s\n",*chainID,*nonce,*amount,quote.EstimatedFee,tx.ID())
+	return requestJSON(baseURL+"/tx",http.MethodPost,body,os.Stdout)
+}
+
+func apiJSON(url,method string,body []byte,out any) error {
+	ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
+	req,err:=http.NewRequestWithContext(ctx,method,url,bytes.NewReader(body));if err!=nil{return err}
+	if body!=nil{req.Header.Set("Content-Type","application/json")}
+	resp,err:=http.DefaultClient.Do(req);if err!=nil{return err}
+	defer resp.Body.Close()
+	data,err:=io.ReadAll(io.LimitReader(resp.Body,1<<20));if err!=nil{return err}
+	if resp.StatusCode<200 || resp.StatusCode>=300{return fmt.Errorf("node API returned %s: %s",resp.Status,strings.TrimSpace(string(data)))}
+	if out!=nil {if err=json.Unmarshal(data,out);err!=nil{return fmt.Errorf("invalid node API response: %w",err)}}
+	return nil
 }
 
 func requestJSON(url,method string,body []byte,out io.Writer) error {
