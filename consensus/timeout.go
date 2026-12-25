@@ -17,6 +17,8 @@ type TimeoutMessage struct {
 	ChainID string
 	Height uint64
 	Round uint64
+	LockedRound int64 // -1 means no lock.
+	LockedHash string
 	ValidatorPublicKey ed25519.PublicKey
 	Signature []byte
 }
@@ -27,6 +29,8 @@ func (m TimeoutMessage) signingBytes() []byte {
 	var n [8]byte
 	binary.BigEndian.PutUint64(n[:], m.Height); out = append(out, n[:]...)
 	binary.BigEndian.PutUint64(n[:], m.Round); out = append(out, n[:]...)
+	binary.BigEndian.PutUint64(n[:], uint64(m.LockedRound)); out = append(out, n[:]...)
+	out = appendField(out, []byte(m.LockedHash))
 	out = appendField(out, m.ValidatorPublicKey)
 	return out
 }
@@ -35,13 +39,17 @@ func SignTimeout(m *TimeoutMessage, privateKey ed25519.PrivateKey) error {
 	if m == nil || len(privateKey) != ed25519.PrivateKeySize { return ErrInvalidTimeout }
 	m.ValidatorPublicKey = append(ed25519.PublicKey(nil), privateKey.Public().(ed25519.PublicKey)...)
 	if m.ChainID == "" || m.Height == 0 || len(m.ValidatorPublicKey) != ed25519.PublicKeySize ||
-		uint64(len(m.ChainID)) > math.MaxUint32 { return ErrInvalidTimeout }
+		uint64(len(m.ChainID)) > math.MaxUint32 || m.LockedRound < -1 ||
+		(m.LockedRound == -1 && m.LockedHash != "") ||
+		(m.LockedRound >= 0 && (m.LockedHash == "" || uint64(m.LockedRound) > m.Round)) { return ErrInvalidTimeout }
 	m.Signature = ed25519.Sign(privateKey, m.signingBytes())
 	return nil
 }
 
 func (m TimeoutMessage) Verify(set *ValidatorSet, chainID string, height uint64) error {
 	if m.ChainID != chainID || m.Height != height || m.Height == 0 ||
+		m.LockedRound < -1 || (m.LockedRound == -1 && m.LockedHash != "") ||
+		(m.LockedRound >= 0 && (m.LockedHash == "" || uint64(m.LockedRound) > m.Round)) ||
 		len(m.ValidatorPublicKey) != ed25519.PublicKeySize ||
 		len(m.Signature) != ed25519.SignatureSize { return ErrInvalidTimeout }
 	if set == nil { return ErrEmptyValidatorSet }
@@ -78,6 +86,7 @@ func (c TimeoutCertificate) Verify(set *ValidatorSet, chainID string, height uin
 		power += v.Power
 	}
 	if power < set.QuorumPower() { return ErrInsufficientQuorum }
+	if _, _, err := c.HighestLock(); err != nil { return err }
 	return nil
 }
 
@@ -94,4 +103,20 @@ func BuildTimeoutCertificate(messages []TimeoutMessage, set *ValidatorSet, chain
 	})
 	if err := c.Verify(set, chainID, height); err != nil { return TimeoutCertificate{}, err }
 	return c, nil
+}
+
+
+// HighestLock returns the highest lock reported by any signer. Two different
+// values reported at the same highest round make the certificate unusable.
+func (c TimeoutCertificate) HighestLock() (string, int64, error) {
+	var hash string
+	var round int64 = -1
+	for _, m := range c.Messages {
+		if m.LockedRound > round {
+			round, hash = m.LockedRound, m.LockedHash
+		} else if m.LockedRound == round && round >= 0 && hash != m.LockedHash {
+			return "", -1, ErrInvalidTimeout
+		}
+	}
+	return hash, round, nil
 }
