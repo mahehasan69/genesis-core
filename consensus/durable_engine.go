@@ -38,6 +38,8 @@ type durableEngineState struct {
 	Precommits map[uint64][]Vote
 	Seen map[string]Vote
 	Evidence []EquivocationEvidence
+	Timeouts map[uint64][]TimeoutMessage
+	TimeoutCertificates map[uint64]TimeoutCertificate
 }
 
 type durableEnvelope struct {
@@ -63,6 +65,8 @@ func cloneProposal(p *Proposal) *Proposal {
 	return &out
 }
 
+func cloneTimeoutMessage(m TimeoutMessage) TimeoutMessage { m.ValidatorPublicKey = append([]byte(nil), m.ValidatorPublicKey...); m.Signature = append([]byte(nil), m.Signature...); return m }
+
 func cloneVoteMap(src map[uint64][]Vote) map[uint64][]Vote {
 	out := make(map[uint64][]Vote, len(src))
 	for round, votes := range src {
@@ -80,6 +84,11 @@ func cloneRoundEngine(e *RoundEngine) *RoundEngine {
 	out.seen = make(map[string]Vote, len(e.seen))
 	for k, v := range e.seen { out.seen[k] = cloneVote(v) }
 	out.evidence = make([]EquivocationEvidence, len(e.evidence))
+	for round, messages := range e.timeouts {
+		out.timeouts[round] = make([]TimeoutMessage, len(messages))
+		for i, m := range messages { out.timeouts[round][i] = cloneTimeoutMessage(m) }
+	}
+	for round, cert := range e.timeoutCertificates { out.timeoutCertificates[round] = cloneTimeoutCertificate(cert) }
 	for i, item := range e.evidence {
 		out.evidence[i] = EquivocationEvidence{First: cloneVote(item.First), Second: cloneVote(item.Second)}
 	}
@@ -93,8 +102,11 @@ func stateFromEngine(e *RoundEngine) durableEngineState {
 		LockedHash: e.lockedHash, LockedRound: e.lockedRound, CommittedHash: e.committedHash,
 		Prevotes: cloneVoteMap(e.prevotes), Precommits: cloneVoteMap(e.precommits),
 		Seen: make(map[string]Vote, len(e.seen)), Evidence: make([]EquivocationEvidence, len(e.evidence)),
+		Timeouts: make(map[uint64][]TimeoutMessage, len(e.timeouts)), TimeoutCertificates: make(map[uint64]TimeoutCertificate, len(e.timeoutCertificates)),
 	}
 	for k, v := range e.seen { state.Seen[k] = cloneVote(v) }
+	for round, messages := range e.timeouts { state.Timeouts[round] = make([]TimeoutMessage, len(messages)); for i, m := range messages { state.Timeouts[round][i] = cloneTimeoutMessage(m) } }
+	for round, cert := range e.timeoutCertificates { state.TimeoutCertificates[round] = cloneTimeoutCertificate(cert) }
 	for i, item := range e.evidence {
 		state.Evidence[i] = EquivocationEvidence{First: cloneVote(item.First), Second: cloneVote(item.Second)}
 	}
@@ -184,6 +196,21 @@ func recoverDurableState(path string, set *ValidatorSet) (*RoundEngine, error) {
 		if v.Step == Prevote && indexed[k] == "" { return nil, ErrDurableState }
 	}
 	e.prevotes, e.precommits = cloneVoteMap(s.Prevotes), cloneVoteMap(s.Precommits)
+	e.timeouts = make(map[uint64][]TimeoutMessage, len(s.Timeouts))
+	e.timeoutCertificates = make(map[uint64]TimeoutCertificate, len(s.TimeoutCertificates))
+	for round, messages := range s.Timeouts {
+		if round > s.Round { return nil, ErrDurableState }
+		seenTimeout := make(map[string]struct{})
+		for _, m := range messages {
+			if m.Round != round || m.Verify(set, s.ChainID, s.Height) != nil { return nil, ErrDurableState }
+			id := string(m.ValidatorPublicKey); if _, ok := seenTimeout[id]; ok { return nil, ErrDurableState }; seenTimeout[id] = struct{}{}
+		}
+		e.timeouts[round] = make([]TimeoutMessage, len(messages)); for i,m := range messages { e.timeouts[round][i] = cloneTimeoutMessage(m) }
+	}
+	for round, cert := range s.TimeoutCertificates {
+		if round != cert.Round || cert.Verify(set, s.ChainID, s.Height) != nil || round >= s.Round { return nil, ErrDurableState }
+		e.timeoutCertificates[round] = cloneTimeoutCertificate(cert)
+	}
 	for _, item := range s.Evidence {
 		a, b := item.First, item.Second
 		first, ok := e.seen[voteKey(a)]
@@ -285,4 +312,19 @@ func (d *DurableRoundEngine) ReconcileCommittedBlock(canonicalHeight uint64, can
 		return ErrCommitMismatch
 	}
 	return nil
+}
+
+
+// AddTimeout durably stores each timeout and, once a quorum certificate is
+// formed, the certificate and resulting round advancement before publication.
+func (d *DurableRoundEngine) AddTimeout(m TimeoutMessage) (TimeoutCertificate, bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	next := cloneRoundEngine(d.engine)
+	cert, advanced, transitionErr := next.AddTimeout(m)
+	if transitionErr != nil && !errors.Is(transitionErr, ErrDuplicateVote) { return TimeoutCertificate{}, false, transitionErr }
+	if errors.Is(transitionErr, ErrDuplicateVote) { return TimeoutCertificate{}, false, transitionErr }
+	if err := d.persistNext(next); err != nil { return TimeoutCertificate{}, false, err }
+	d.engine = next
+	return cert, advanced, nil
 }
