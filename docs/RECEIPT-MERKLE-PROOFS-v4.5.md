@@ -18,9 +18,9 @@ genesis receipt-proof --id <transaction-id> --block-hash <trusted-block-hash>
 
 ## Security boundary
 
-This first receipt proof version authenticates **transaction identity and execution code**, not every monetary/detail field in the full receipt JSON. The full receipt is deterministically reconstructed and validated by ledger replay, but its balance-before/after and fee fields are not yet part of the Merkle leaf. Do not treat those uncommitted fields as independently proven by this proof. A subsequent receipt-commitment upgrade must commit a canonical encoding of every receipt field before full receipt-field proofs can be claimed.
+This historical 4.5 limitation was addressed in 4.6. Current full receipt proofs authenticate all canonical receipt fields, relative to a trusted block header.
 
-The receipt root is included in the block-header hash. The block hash domain advanced to GENESIS-BLOCK-v5, genesis fingerprint domain to GENESIS-GENESIS-CONFIG-v6, JSON ledger schema to 6, and bbolt schema to 7. Existing experimental databases/configurations using the earlier header format are intentionally rejected; create a fresh local testnet database/config for this protocol version.
+The receipt root is included in the block-header hash. The block hash domain advanced to GENESIS-BLOCK-v6, genesis fingerprint domain to GENESIS-GENESIS-CONFIG-v7, JSON ledger schema to 8, and bbolt schema to 7. Existing experimental databases/configurations using the earlier header format are intentionally rejected; create a fresh local testnet database/config for this protocol version.
 
 ## Tests
 
