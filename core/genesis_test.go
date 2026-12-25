@@ -95,3 +95,16 @@ func TestGenesisHashCommitsFeePolicy(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if first == second { t.Fatal("fee policy change did not alter genesis fingerprint") }
 }
+
+ 
+func TestGenesisRejectsOverflowingInitialSupply(t *testing.T) {
+	address := make([]byte, 32)
+	allocations := map[string]uint64{
+		hex.EncodeToString(address): ^uint64(0),
+	}
+	address[0] = 1
+	allocations[hex.EncodeToString(address)] = 1
+	if _, err := CalculateGenesisHash("overflow-genesis", allocations); err == nil {
+		t.Fatal("overflowing genesis supply was accepted")
+	}
+}
