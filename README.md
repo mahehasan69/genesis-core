@@ -49,4 +49,4 @@ go run ./cmd/genesis
 4. Treat security review and independent audits as prerequisites for any public launch.
 5. Never describe experimental software as secure or production-ready without evidence.
 
-See [Recovery & Fork Analysis v0.8](docs/RECOVERY-v0.8.md), [Consensus Safety v0.8](docs/CONSENSUS-v0.8.md), [Network Integration v0.7](docs/P2P-v0.5.md), [Protocol v0.1](docs/PROTOCOL-v0.1.md), [Consensus Foundations v0.3](docs/CONSENSUS-v0.3.md), and [Consensus Engine v0.4](docs/CONSENSUS-v0.4.md).
+See [Network & Consensus Hardening v0.9](docs/NETWORK-SECURITY-v0.9.md), [Recovery & Fork Analysis v0.8](docs/RECOVERY-v0.8.md), [Consensus Safety v0.8](docs/CONSENSUS-v0.8.md), [Network Integration v0.7](docs/P2P-v0.5.md), [Protocol v0.1](docs/PROTOCOL-v0.1.md), [Consensus Foundations v0.3](docs/CONSENSUS-v0.3.md), and [Consensus Engine v0.4](docs/CONSENSUS-v0.4.md).
