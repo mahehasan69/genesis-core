@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/mahehasan69/genesis-core/core"
 )
 
 var ErrInvalidConfig = errors.New("invalid Genesis node configuration")
@@ -38,7 +37,6 @@ func Init(configPath string, cfg Config) error {
 	if cfg.APIAddress=="" { cfg.APIAddress="127.0.0.1:8545" }
 	if cfg.PoolCapacity<=0 { cfg.PoolCapacity=10000 }
 	if cfg.GenesisAllocations==nil { cfg.GenesisAllocations=map[string]uint64{} }
-	if cfg.DevMode==false { /* false is an explicit safe setting */ }
 	if err:=os.MkdirAll(cfg.DataDir,0700);err!=nil{return err}
 	keyPath:=filepath.Join(cfg.DataDir,"node.key")
 	if _,err:=os.Stat(keyPath);err==nil{return fmt.Errorf("node identity already exists at %s",keyPath)} else if !errors.Is(err,os.ErrNotExist){return err}
