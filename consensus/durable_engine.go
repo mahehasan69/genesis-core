@@ -47,7 +47,7 @@ type durableEnvelope struct {
 	SHA256 string
 }
 
-const durableEngineVersion = 2
+const durableEngineVersion = 3
 
 var (
 	ErrDurableState = errors.New("invalid durable consensus state")
@@ -60,6 +60,7 @@ func cloneProposal(p *Proposal) *Proposal {
 	out := *p
 	out.ProposerPublicKey = append([]byte(nil), p.ProposerPublicKey...)
 	out.Signature = append([]byte(nil), p.Signature...)
+	if p.TimeoutCertificate != nil { tc := cloneTimeoutCertificate(*p.TimeoutCertificate); out.TimeoutCertificate = &tc }
 	out.ValidRoundVotes = make([]Vote, len(p.ValidRoundVotes))
 	for i, v := range p.ValidRoundVotes { out.ValidRoundVotes[i] = cloneVote(v) }
 	return &out
@@ -330,4 +331,15 @@ func (d *DurableRoundEngine) AddTimeout(m TimeoutMessage) (TimeoutCertificate, b
 	if err := d.persistNext(next); err != nil { return TimeoutCertificate{}, false, err }
 	d.engine = next
 	return cert, advanced, nil
+}
+
+
+// TimeoutCertificate returns a defensive copy of the verified certificate
+// that advanced the engine from the specified round.
+func (d *DurableRoundEngine) TimeoutCertificate(round uint64) (TimeoutCertificate, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	cert, ok := d.engine.timeoutCertificates[round]
+	if !ok { return TimeoutCertificate{}, false }
+	return cloneTimeoutCertificate(cert), true
 }
