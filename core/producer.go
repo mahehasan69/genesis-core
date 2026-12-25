@@ -20,6 +20,7 @@ type BlockProductionLimits struct {
 
 type BlockProducer struct {
 	Ledger LedgerStore
+	ChainID string
 	FeePolicy FeePolicy
 	Limits BlockProductionLimits
 }
@@ -42,6 +43,9 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 	totalBytes:=0
 	for _,tx:=range transactions {
 		if err:=tx.Verify();err!=nil{return Block{},err}
+		if p.ChainID != "" && (tx.Version != TransactionVersionChainBound || tx.ChainID != p.ChainID) {
+			return Block{}, ErrTransactionChainMismatch
+		}
 		id:=tx.ID()
 		if seen[id] { return Block{},ErrDuplicateStoredTransaction }
 		seen[id]=true
