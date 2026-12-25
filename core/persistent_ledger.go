@@ -21,7 +21,7 @@ var (
 	ErrLedgerChainMismatch = errors.New("configured chain identifier does not match persisted ledger")
 )
 
-const persistentLedgerVersion = 3
+const persistentLedgerVersion = 4
 
 type persistentLedgerState struct {
 	Version int
@@ -208,4 +208,12 @@ func (p *PersistentLedger) SupplySummary() (SupplySummary,error) {
 	defer p.mu.Unlock()
 	if p.poisoned{return SupplySummary{},ErrPersistentLedgerUnavailable}
 	return p.ledger.SupplySummary()
+}
+
+ 
+func (p *PersistentLedger) AccountProof(id string) (AccountProof,error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.poisoned{return AccountProof{},ErrPersistentLedgerUnavailable}
+	return p.ledger.AccountProof(id)
 }
