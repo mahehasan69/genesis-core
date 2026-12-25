@@ -59,7 +59,7 @@ func CalculateGenesisHashWithValidatorsAndFeePolicy(chainID string, allocations 
 	for i := 1; i < len(validatorsCopy); i++ {
 		if string(validatorsCopy[i-1].PublicKey) == string(validatorsCopy[i].PublicKey) { return "", ErrInvalidGenesisConfig }
 	}
-	data := []byte("GENESIS-GENESIS-CONFIG-v5")
+	data := []byte("GENESIS-GENESIS-CONFIG-v6")
 	var size [4]byte
 	binary.BigEndian.PutUint32(size[:], uint32(len(chainID)))
 	data = append(data, size[:]...)
@@ -67,6 +67,8 @@ func CalculateGenesisHashWithValidatorsAndFeePolicy(chainID string, allocations 
 	data = append(data, []byte("GENESIS-ACCOUNT-MERKLE-v1")...)
 	data = append(data, 0)
 	data = append(data, []byte("GENESIS-TRANSACTION-MERKLE-v1")...)
+	data = append(data, 0)
+	data = append(data, []byte("GENESIS-RECEIPT-MERKLE-v1")...)
 	data = append(data, 0)
 	binary.BigEndian.PutUint32(size[:], uint32(len(items)))
 	data = append(data, size[:]...)
