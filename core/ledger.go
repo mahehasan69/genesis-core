@@ -78,9 +78,10 @@ func (l *Ledger) ApplyBlock(block Block) error {
 	if last.Height == ^uint64(0) || block.Height != last.Height+1 || block.PreviousHash != last.Hash {
 		return ErrInvalidBlock
 	}
-	if block.Timestamp < 0 || block.Timestamp < last.Timestamp || block.BaseFeePerUnit != l.feePolicy.BaseFeePerUnit {
+	if block.Timestamp < 0 || block.Timestamp < last.Timestamp {
 		return ErrInvalidBlockTimestamp
 	}
+	if block.BaseFeePerUnit != l.feePolicy.BaseFeePerUnit { return ErrInvalidBlock }
 
 	next := make(map[string]Account, len(l.accounts))
 	for id, account := range l.accounts {
