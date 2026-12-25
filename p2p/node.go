@@ -1,0 +1,227 @@
+package p2p
+
+import (
+	"bufio"
+	"crypto/ed25519"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"sync"
+	"time"
+)
+
+const (
+	protocolVersion = "genesis-p2p-v0.5"
+	maxFrameBytes = 1 << 20
+)
+
+var (
+	ErrInvalidMessage = errors.New("invalid p2p message")
+	ErrChainMismatch = errors.New("peer belongs to a different chain")
+	ErrPeerExists = errors.New("peer is already connected")
+)
+
+type Message struct {
+	Type string `json:"type"`
+	ChainID string `json:"chain_id"`
+	From string `json:"from"`
+	Payload json.RawMessage `json:"payload"`
+	Signature []byte `json:"signature"`
+}
+
+type peer struct {
+	conn net.Conn
+	writer *bufio.Writer
+	mu sync.Mutex
+	id string
+}
+
+type Handler func(Message)
+
+type Node struct {
+	chainID string
+	privateKey ed25519.PrivateKey
+	publicKey ed25519.PublicKey
+	listener net.Listener
+	handler Handler
+	mu sync.RWMutex
+	peers map[string]*peer
+	closeOnce sync.Once
+	closed chan struct{}
+	wg sync.WaitGroup
+}
+
+func NewNode(chainID string, privateKey ed25519.PrivateKey, handler Handler) (*Node,error) {
+	if chainID=="" || len(privateKey)!=ed25519.PrivateKeySize { return nil,ErrInvalidMessage }
+	pub:=append(ed25519.PublicKey(nil),privateKey.Public().(ed25519.PublicKey)...)
+	return &Node{chainID:chainID,privateKey:append(ed25519.PrivateKey(nil),privateKey...),publicKey:pub,handler:handler,peers:make(map[string]*peer),closed:make(chan struct{})},nil
+}
+
+func (n *Node) ID() string { return hex.EncodeToString(n.publicKey) }
+
+func (n *Node) Start(address string) error {
+	if n.listener!=nil { return errors.New("node already started") }
+	ln,err:=net.Listen("tcp",address); if err!=nil { return err }
+	n.listener=ln
+	n.wg.Add(1)
+	go n.acceptLoop()
+	return nil
+}
+
+func (n *Node) Addr() string {
+	if n.listener==nil { return "" }
+	return n.listener.Addr().String()
+}
+
+func messageBytes(m Message) []byte {
+	out:=[]byte("GENESIS-P2P-MESSAGE-v0.5")
+	var size [4]byte
+	binary.BigEndian.PutUint32(size[:],uint32(len(m.Type))); out=append(out,size[:]...); out=append(out,m.Type...)
+	binary.BigEndian.PutUint32(size[:],uint32(len(m.ChainID))); out=append(out,size[:]...); out=append(out,m.ChainID...)
+	binary.BigEndian.PutUint32(size[:],uint32(len(m.From))); out=append(out,size[:]...); out=append(out,m.From...)
+	binary.BigEndian.PutUint32(size[:],uint32(len(m.Payload))); out=append(out,size[:]...); out=append(out,m.Payload...)
+	return out
+}
+
+func (n *Node) signMessage(kind string,payload any) (Message,error) {
+	raw,err:=json.Marshal(payload); if err!=nil { return Message{},err }
+	m:=Message{Type:kind,ChainID:n.chainID,From:n.ID(),Payload:raw}
+	m.Signature=ed25519.Sign(n.privateKey,messageBytes(m))
+	return m,nil
+}
+
+func verifyMessage(m Message) error {
+	pubBytes,err:=hex.DecodeString(m.From)
+	if err!=nil || len(pubBytes)!=ed25519.PublicKeySize || m.Type=="" || m.ChainID=="" || len(m.Payload)>maxFrameBytes || len(m.Signature)!=ed25519.SignatureSize {
+		return ErrInvalidMessage
+	}
+	if !ed25519.Verify(ed25519.PublicKey(pubBytes),messageBytes(m),m.Signature) { return ErrInvalidMessage }
+	return nil
+}
+
+func writeMessage(p *peer,m Message) error {
+	data,err:=json.Marshal(m); if err!=nil { return err }
+	if len(data)>maxFrameBytes { return ErrInvalidMessage }
+	p.mu.Lock(); defer p.mu.Unlock()
+	if _,err=p.writer.Write(data);err!=nil{return err}
+	if err=p.writer.WriteByte('\n');err!=nil{return err}
+	return p.writer.Flush()
+}
+
+func readMessage(r *bufio.Reader) (Message,error) {
+	line,err:=r.ReadBytes('\n')
+	if err!=nil { return Message{},err }
+	if len(line)>maxFrameBytes { return Message{},ErrInvalidMessage }
+	var m Message
+	if err=json.Unmarshal(line,&m);err!=nil{return Message{},ErrInvalidMessage}
+	if err=verifyMessage(m);err!=nil{return Message{},err}
+	return m,nil
+}
+
+func (n *Node) hello() (Message,error) { return n.signMessage("hello",protocolVersion) }
+
+func (n *Node) acceptLoop() {
+	defer n.wg.Done()
+	for {
+		conn,err:=n.listener.Accept()
+		if err!=nil {
+			select {case <-n.closed:return;default:}
+			continue
+		}
+		n.wg.Add(1)
+		go n.handleInbound(conn)
+	}
+}
+
+func (n *Node) handleInbound(conn net.Conn) {
+	defer n.wg.Done()
+	_ = conn.SetDeadline(time.Now().Add(5*time.Second))
+	r:=bufio.NewReaderSize(conn,4096)
+	msg,err:=readMessage(r)
+	if err!=nil || msg.Type!="hello" { conn.Close();return }
+	if msg.ChainID!=n.chainID { conn.Close();return }
+	var version string
+	if json.Unmarshal(msg.Payload,&version)!=nil || version!=protocolVersion { conn.Close();return }
+	p:=&peer{conn:conn,writer:bufio.NewWriter(conn),id:msg.From}
+	if err=n.register(p);err!=nil {conn.Close();return}
+	hello,_:=n.hello()
+	if err=writeMessage(p,hello);err!=nil {n.remove(p);return}
+	_ = conn.SetDeadline(time.Time{})
+	n.readLoop(p,r)
+}
+
+func (n *Node) Connect(address string) error {
+	conn,err:=net.DialTimeout("tcp",address,5*time.Second);if err!=nil{return err}
+	_ = conn.SetDeadline(time.Now().Add(5*time.Second))
+	p:=&peer{conn:conn,writer:bufio.NewWriter(conn)}
+	hello,err:=n.hello();if err!=nil{conn.Close();return err}
+	if err=writeMessage(p,hello);err!=nil{conn.Close();return err}
+	r:=bufio.NewReaderSize(conn,4096)
+	response,err:=readMessage(r)
+	if err!=nil || response.Type!="hello" {conn.Close();if err!=nil{return err};return ErrInvalidMessage}
+	if response.ChainID!=n.chainID {conn.Close();return ErrChainMismatch}
+	var version string
+	if json.Unmarshal(response.Payload,&version)!=nil || version!=protocolVersion {conn.Close();return ErrInvalidMessage}
+	p.id=response.From
+	if err=n.register(p);err!=nil{conn.Close();return err}
+	_ = conn.SetDeadline(time.Time{})
+	n.wg.Add(1)
+	go func(){defer n.wg.Done();n.readLoop(p,r)}()
+	return nil
+}
+
+func (n *Node) register(p *peer) error {
+	n.mu.Lock();defer n.mu.Unlock()
+	if p.id=="" || p.id==n.ID() {return ErrInvalidMessage}
+	if _,ok:=n.peers[p.id];ok{return ErrPeerExists}
+	n.peers[p.id]=p
+	return nil
+}
+
+func (n *Node) remove(p *peer) {
+	n.mu.Lock()
+	if n.peers[p.id]==p {delete(n.peers,p.id)}
+	n.mu.Unlock()
+	_ = p.conn.Close()
+}
+
+func (n *Node) readLoop(p *peer,r *bufio.Reader) {
+	defer n.remove(p)
+	for {
+		msg,err:=readMessage(r)
+		if err!=nil {if !errors.Is(err,io.EOF){};return}
+		if msg.ChainID!=n.chainID || msg.From!=p.id || msg.Type=="hello" {return}
+		if n.handler!=nil {n.handler(msg)}
+	}
+}
+
+func (n *Node) Broadcast(kind string,payload any) error {
+	if kind=="" || kind=="hello" {return ErrInvalidMessage}
+	m,err:=n.signMessage(kind,payload);if err!=nil{return err}
+	n.mu.RLock()
+	peers:=make([]*peer,0,len(n.peers))
+	for _,p:=range n.peers {peers=append(peers,p)}
+	n.mu.RUnlock()
+	var first error
+	for _,p:=range peers {if err:=writeMessage(p,m);err!=nil{if first==nil{first=fmt.Errorf("send to peer %s: %w",p.id,err)};n.remove(p)}}
+	return first
+}
+
+func (n *Node) PeerCount() int {n.mu.RLock();defer n.mu.RUnlock();return len(n.peers)}
+
+func (n *Node) Close() error {
+	var closeErr error
+	n.closeOnce.Do(func(){
+		close(n.closed)
+		if n.listener!=nil {closeErr=n.listener.Close()}
+		n.mu.Lock()
+		for id,p:=range n.peers {delete(n.peers,id);_ = p.conn.Close()}
+		n.mu.Unlock()
+	})
+	n.wg.Wait()
+	return closeErr
+}
