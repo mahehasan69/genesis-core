@@ -46,8 +46,15 @@ func TestProposalSignatureBindsExactValidRoundCertificate(t *testing.T) {
 		if string(key.Public().(ed25519.PublicKey)) == string(proposer.PublicKey) { proposerKey = key; break }
 	}
 	if proposerKey == nil { t.Fatal("deterministic proposer key not found") }
+	timeoutMessages := make([]TimeoutMessage,3)
+	for i:=0;i<3;i++ {
+		timeoutMessages[i] = TimeoutMessage{ChainID:"proposal-signature-test",Height:7,Round:1,LockedRound:-1}
+		if err := SignTimeout(&timeoutMessages[i],keys[i]); err != nil { t.Fatal(err) }
+	}
+	timeoutCert, err := BuildTimeoutCertificate(timeoutMessages,set,"proposal-signature-test",7,1)
+	if err != nil { t.Fatal(err) }
 	p := Proposal{ChainID:"proposal-signature-test",Height:7,Round:2,BlockHash:"block-B",
-		ValidRound:1,ValidRoundVotes:first}
+		ValidRound:1,ValidRoundVotes:first,TimeoutCertificate:&timeoutCert}
 	if err := SignProposal(&p,proposerKey); err != nil { t.Fatal(err) }
 	if err := p.Verify(set,"proposal-signature-test",7); err != nil { t.Fatalf("valid proposal rejected: %v",err) }
 
@@ -70,7 +77,14 @@ func TestProposalRejectsNonCanonicalOrTamperedValidRoundVotes(t *testing.T) {
 	proposer := set.Proposer(7,2)
 	var proposerKey ed25519.PrivateKey
 	for _, key := range keys { if string(key.Public().(ed25519.PublicKey)) == string(proposer.PublicKey) { proposerKey = key; break } }
-	p := Proposal{ChainID:"proposal-signature-test",Height:7,Round:2,BlockHash:"block-B",ValidRound:1,ValidRoundVotes:votes}
+	timeoutMessages := make([]TimeoutMessage,3)
+	for i:=0;i<3;i++ {
+		timeoutMessages[i] = TimeoutMessage{ChainID:"proposal-signature-test",Height:7,Round:1,LockedRound:-1}
+		if err := SignTimeout(&timeoutMessages[i],keys[i]); err != nil { t.Fatal(err) }
+	}
+	timeoutCert, err := BuildTimeoutCertificate(timeoutMessages,set,"proposal-signature-test",7,1)
+	if err != nil { t.Fatal(err) }
+	p := Proposal{ChainID:"proposal-signature-test",Height:7,Round:2,BlockHash:"block-B",ValidRound:1,ValidRoundVotes:votes,TimeoutCertificate:&timeoutCert}
 	if err := SignProposal(&p,proposerKey); err != nil { t.Fatal(err) }
 	if err := p.Verify(set,"proposal-signature-test",7); err != nil { t.Fatal(err) }
 	p.ValidRoundVotes[0],p.ValidRoundVotes[1] = p.ValidRoundVotes[1],p.ValidRoundVotes[0]
