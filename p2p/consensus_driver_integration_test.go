@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"path/filepath"
 	"sync/atomic"
+	"fmt"
 	"testing"
 	"time"
 
@@ -29,6 +30,9 @@ func TestFourValidatorDriversReachCommitOverAuthenticatedTCP(t *testing.T) {
 	services := make([]*Service, count)
 	drivers := make([]*consensus.Driver, count)
 	commits := make([]atomic.Int32, count)
+	prevoteCounts := make([]atomic.Int32, count)
+	precommitCounts := make([]atomic.Int32, count)
+	processErrors := make(chan error, 128)
 	for i := 0; i < count; i++ {
 		dir := filepath.Join(t.TempDir(), "validator")
 		drivers[i], err = consensus.OpenDriver(consensus.DriverConfig{
@@ -57,7 +61,10 @@ func TestFourValidatorDriversReachCommitOverAuthenticatedTCP(t *testing.T) {
 				return &v, nil
 			},
 			ProcessVote: func(v consensus.Vote) (*consensus.Vote, consensus.Action, error) {
-				return driver.HandleVote(v)
+				if v.Step == consensus.Prevote { prevoteCounts[idx].Add(1) } else if v.Step == consensus.Precommit { precommitCounts[idx].Add(1) }
+				out, action, processErr := driver.HandleVote(v)
+				if processErr != nil { select { case processErrors <- fmt.Errorf("validator %d step %d: %w", idx, v.Step, processErr): default: } }
+				return out, action, processErr
 			},
 			OnConsensusCommit: func(action consensus.Action) error {
 				if action.Height != 1 || action.BlockHash != "network-block-1" {
@@ -103,12 +110,20 @@ func TestFourValidatorDriversReachCommitOverAuthenticatedTCP(t *testing.T) {
 	}
 	for i := range commits {
 		if commits[i].Load() == 0 {
-			t.Fatalf("validator %d did not observe a quorum commit (counts: %d %d %d %d)",
-				i, commits[0].Load(), commits[1].Load(), commits[2].Load(), commits[3].Load())
+			t.Fatalf("validator %d did not observe a quorum commit (commits=%d/%d/%d/%d prevotes=%d/%d/%d/%d precommits=%d/%d/%d/%d errors=%v)",
+				i, commits[0].Load(), commits[1].Load(), commits[2].Load(), commits[3].Load(),
+				prevoteCounts[0].Load(), prevoteCounts[1].Load(), prevoteCounts[2].Load(), prevoteCounts[3].Load(),
+				precommitCounts[0].Load(), precommitCounts[1].Load(), precommitCounts[2].Load(), precommitCounts[3].Load(),
+				drainConsensusErrors(processErrors))
 		}
 		snapshot := drivers[i].Snapshot()
 		if snapshot.CommittedHash != "network-block-1" {
 			t.Fatalf("validator %d durable state did not commit: %+v", i, snapshot)
 		}
 	}
+}
+
+func drainConsensusErrors(ch chan error) []error {
+	var out []error
+	for { select { case err := <-ch: out = append(out, err); default: return out } }
 }
