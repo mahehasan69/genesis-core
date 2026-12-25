@@ -16,8 +16,9 @@ All endpoints are served by the loopback-only operator API. They are not exposed
 | `/block-summary?height=<n>` | GET | Per-block transfer, resource and fee summary |
 | `/supply` | GET | Initial, circulating, burned and minted supply invariant |
 | `/fees` | GET | Active deterministic fee policy |
+| `/fee-quote` | POST | Validate a signed chain-bound transaction and return its deterministic fee quote |
 
-Address and transaction identifiers are validated as lowercase hexadecimal. Heights must parse as unsigned integers. Block ranges are bounded by the ledger query limit; unknown blocks, transactions and receipts return not-found responses.
+The runtime mempool validates the chain ID and fee policy at admission and recovery. `/fee-quote` accepts a signed transaction JSON body (maximum 1 MiB), validates its chain binding, and returns the estimated fee or a clear validation error. Address and transaction identifiers are validated as lowercase hexadecimal. Heights must parse as unsigned integers. Block ranges are bounded by the ledger query limit; unknown blocks, transactions and receipts return not-found responses.
 
 ## Tests
 
