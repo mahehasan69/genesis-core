@@ -64,6 +64,6 @@ func TestLedgerRejectsReplayAndNonceGap(t *testing.T) {
 	for _,candidate:=range []struct{nonce,amount uint64}{{1,2},{3,1}}{
 		tx:=makeTx(candidate.nonce,candidate.amount)
 		next:=NewBlock(2,ledger.Blocks()[1].Hash,[]Transaction{tx})
-		if err:=ledger.ApplyBlock(next);err!=ErrInvalidNonce{t.Fatalf("nonce %d: expected invalid nonce, got %v",nonce,err)}
+		if err:=ledger.ApplyBlock(next);err!=ErrInvalidNonce{t.Fatalf("nonce %d: expected invalid nonce, got %v",candidate.nonce,err)}
 	}
 }
