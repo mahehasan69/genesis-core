@@ -138,6 +138,14 @@ func (d *Driver) HandleVote(v Vote) (*Vote, Action, error) {
 	return nil, Action{}, nil
 }
 
+// CommitCertificate returns the durable signed precommit quorum for the
+// block this driver committed, suitable for independent light-client checks.
+func (d *Driver) CommitCertificate() (CommitCertificate,error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.engine.CommitCertificate()
+}
+
 // Snapshot exposes a copy of the durable consensus safety summary.
 func (d *Driver) Snapshot() RoundSnapshot { return d.engine.Snapshot() }
 
