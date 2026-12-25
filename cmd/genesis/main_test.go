@@ -104,4 +104,9 @@ func TestTransferAutomaticallyReadsChainNonceAndFeeQuote(t *testing.T) {
 	if err:=transfer(args);err!=nil { t.Fatal(err) }
 	if submitted.Nonce!=8 || submitted.ChainID!="wallet-transfer-test" || submitted.Amount!=100 { t.Fatalf("unexpected submitted transaction: %+v",submitted) }
 	if err:=transfer(append(args,"--nonce=7"));err==nil { t.Fatal("stale manually supplied nonce was accepted") }
+	selfArgs:=[]string{"--key-file",keyPath,"--to",hex.EncodeToString(walletPublic),"--amount","6000","--api",server.URL}
+	if err:=transfer(selfArgs);err!=nil { t.Fatalf("self-transfer incorrectly counted transfer amount against available balance: %v",err) }
+	if submitted.Recipient==nil || hex.EncodeToString(submitted.Recipient)!=hex.EncodeToString(walletPublic) { t.Fatal("self-transfer recipient was not preserved") }
+	insufficientArgs:=[]string{"--key-file",keyPath,"--to",hex.EncodeToString(recipient),"--amount","6000","--api",server.URL}
+	if err:=transfer(insufficientArgs);err==nil { t.Fatal("transfer exceeding balance plus fee was accepted") }
 }
