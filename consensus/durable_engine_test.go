@@ -80,6 +80,7 @@ func TestDurableEngineDoesNotPublishWhenPersistenceFails(t *testing.T) {
 	if _,err:=d.AddVote(makeVote(t,keys[0],0,Prevote,"block-A"));err==nil{t.Fatal("expected persistence failure")}
 	after:=d.Snapshot()
 	if before!=after{t.Fatalf("failed durable write changed live state: before=%+v after=%+v",before,after)}
+	if _,err:=d.AddVote(makeVote(t,keys[1],0,Prevote,"block-A"));!errors.Is(err,ErrDurableUnavailable){t.Fatalf("engine did not fail closed after storage error: %v",err)}
 }
 
 func TestDurableEnginePersistsRoundAdvanceAndRejectsWrongContext(t *testing.T) {
@@ -131,5 +132,31 @@ func TestDurableEngineConcurrentVotesAndRepeatedRecovery(t *testing.T) {
 		reopened, err := OpenDurableRoundEngine(path, "genesis-dev", 7, set)
 		if err != nil { t.Fatalf("recovery iteration %d: %v", i, err) }
 		if reopened.Snapshot().LockedHash != "block-concurrent" { t.Fatalf("iteration %d lost lock", i) }
+	}
+}
+
+
+func TestDurableEngineAmbiguousPostRenameFailureRequiresRecovery(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	d, keys, validators, set := durableFixture(t, path)
+	proposal := proposalForRound(t, keys, validators, 0, "block-post-rename")
+	if err := d.AcceptProposal(proposal, func(string) error { return nil }); err != nil { t.Fatal(err) }
+	before := d.Snapshot()
+	injected := errors.New("simulated directory sync failure after rename")
+	d.persist = func(path string, state durableEngineState) error {
+		if err := persistDurableState(path, state); err != nil { return err }
+		return injected
+	}
+	if _, err := d.AddVote(makeVote(t, keys[0], 0, Prevote, "block-post-rename")); !errors.Is(err, injected) {
+		t.Fatalf("expected injected post-rename error, got %v", err)
+	}
+	if d.Snapshot() != before { t.Fatal("failed operation was published in memory") }
+	if _, err := d.AddVote(makeVote(t, keys[1], 0, Prevote, "block-post-rename")); !errors.Is(err, ErrDurableUnavailable) {
+		t.Fatalf("engine allowed transition after ambiguous write: %v", err)
+	}
+	recovered, err := OpenDurableRoundEngine(path, "genesis-dev", 7, set)
+	if err != nil { t.Fatalf("recovery from renamed state failed: %v", err) }
+	if got := recovered.Snapshot(); got.LockedHash != "" {
+		t.Fatalf("single persisted prevote unexpectedly formed lock: %+v", got)
 	}
 }
