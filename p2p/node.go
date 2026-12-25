@@ -208,9 +208,9 @@ func (n *Node) Connect(address string) error {
 	response,err:=readMessage(r)
 	if err!=nil || response.Type!="hello" {conn.Close();if err!=nil{return err};return ErrInvalidMessage}
 	if response.ChainID!=n.chainID {conn.Close();return ErrChainMismatch}
-	var hello helloPayload
-	if json.Unmarshal(response.Payload,&hello)!=nil || hello.Version!=protocolVersion {conn.Close();return ErrInvalidMessage}
-	if hello.GenesisHash != n.genesisHash {conn.Close();return ErrGenesisMismatch}
+	var remoteHello helloPayload
+	if json.Unmarshal(response.Payload,&remoteHello)!=nil || remoteHello.Version!=protocolVersion {conn.Close();return ErrInvalidMessage}
+	if remoteHello.GenesisHash != n.genesisHash {conn.Close();return ErrGenesisMismatch}
 	p.id=response.From
 	p.lastSeen=time.Now()
 	if err=n.register(p);err!=nil{conn.Close();return err}
