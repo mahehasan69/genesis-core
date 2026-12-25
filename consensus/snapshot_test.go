@@ -7,9 +7,15 @@ import (
 )
 
 func TestRoundSnapshotRestoresSafetyBoundary(t *testing.T) {
-	engine,_,validators:=makeEngine(t)
+	engine,keys,validators:=makeEngine(t)
 	engine.lockedHash="block-A"
-	if err:=engine.AdvanceRound(3,true);err!=nil{t.Fatal(err)}
+	for round:=uint64(0);round<3;round++ {
+		for i:=0;i<3;i++ {
+			_,advanced,err:=engine.AddTimeout(makeTimeout(t,keys[i],round))
+			if err!=nil { t.Fatal(err) }
+			if advanced != (i==2) { t.Fatalf("round %d timeout advancement at signer %d: %v",round,i,advanced) }
+		}
+	}
 	path:=filepath.Join(t.TempDir(),"round.json")
 	if err:=engine.SaveSnapshot(path);err!=nil{t.Fatal(err)}
 	set,err:=NewValidatorSet(validators);if err!=nil{t.Fatal(err)}
