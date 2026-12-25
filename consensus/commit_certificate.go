@@ -3,6 +3,7 @@ package consensus
 import (
 	"bytes"
 	"crypto/sha256"
+	"crypto/ed25519"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
