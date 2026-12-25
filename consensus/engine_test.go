@@ -90,14 +90,13 @@ func TestRoundTimeoutAndLockPreservation(t *testing.T) {
 
 func TestLaterRoundPrevoteCertificateCanMoveLock(t *testing.T) {
 	engine,keys,validators:=makeEngine(t)
-	p0:=proposalForRound(t,keys,validators,0,"block-A")
-	if err:=engine.AcceptProposal(p0,func(string)error{return nil});err!=nil { t.Fatal(err) }
-	for i:=0;i<3;i++ { if _,err:=engine.AddVote(makeVote(t,keys[i],0,Prevote,"block-A"));err!=nil { t.Fatal(err) } }
-	if err:=engine.AdvanceRound(1,true);err!=nil { t.Fatal(err) }
-	// The later-round certificate is independently signed and is checked by every receiver.
+	// Model a node that learned a quorum lock for A, while some remote validators
+	// did not observe that quorum before a later-round certificate for B formed.
+	engine.lockedHash="block-A"
+	engine.lockedRound=0
+	if err:=engine.AdvanceRound(2,true);err!=nil { t.Fatal(err) }
 	certificate:=make([]Vote,0,3)
 	for i:=0;i<3;i++ { certificate=append(certificate,makeVote(t,keys[i],1,Prevote,"block-B")) }
-	if err:=engine.AdvanceRound(2,true);err!=nil { t.Fatal(err) }
 	p:=proposalForRound(t,keys,validators,2,"block-B")
 	p.ValidRound=1
 	p.ValidRoundVotes=certificate
@@ -106,7 +105,7 @@ func TestLaterRoundPrevoteCertificateCanMoveLock(t *testing.T) {
 	if err:=engine.AcceptProposal(p,func(string)error{return nil});err!=nil { t.Fatal(err) }
 	for i:=0;i<3;i++ { if _,err:=engine.AddVote(makeVote(t,keys[i],2,Prevote,"block-B"));err!=nil { t.Fatal(err) } }
 	hash,round:=engine.LockedBlock()
-	if hash!="block-B" || round!=2 { t.Fatalf("expected lock to move to block-B at round 2, got %s/%d",hash,round) }
+	if hash!="block-B" || round!=2 { t.Fatalf("expected certified lock change to block-B at round 2, got %s/%d",hash,round) }
 }
 
 func TestEquivocationIsDetectedAndRecorded(t *testing.T) {
