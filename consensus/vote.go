@@ -31,19 +31,22 @@ type Vote struct {
 	Signature []byte
 }
 
+func appendField(dst []byte, value []byte) []byte {
+	var n [4]byte
+	binary.BigEndian.PutUint32(n[:], uint32(len(value)))
+	dst = append(dst, n[:]...)
+	return append(dst, value...)
+}
+
 func (v Vote) signingBytes() []byte {
 	out := []byte("GENESIS-CONSENSUS-VOTE-v0.3")
-	out = append(out, 0)
-	out = append(out, v.ChainID...)
-	out = append(out, 0)
+	out = appendField(out, []byte(v.ChainID))
 	var n [8]byte
 	binary.BigEndian.PutUint64(n[:], v.Height); out = append(out, n[:]...)
 	binary.BigEndian.PutUint64(n[:], v.Round); out = append(out, n[:]...)
 	out = append(out, byte(v.Step))
-	out = append(out, 0)
-	out = append(out, v.BlockHash...)
-	out = append(out, 0)
-	out = append(out, v.ValidatorPublicKey...)
+	out = appendField(out, []byte(v.BlockHash))
+	out = appendField(out, v.ValidatorPublicKey)
 	return out
 }
 
@@ -59,6 +62,7 @@ func (v Vote) validateFields() error {
 	if v.ChainID == "" || v.Height == 0 || (v.Step != Prevote && v.Step != Precommit) || v.BlockHash == "" || len(v.ValidatorPublicKey) != ed25519.PublicKeySize {
 		return ErrInvalidVote
 	}
+	if len(v.ChainID) > math.MaxUint32 || len(v.BlockHash) > math.MaxUint32 { return ErrInvalidVote }
 	return nil
 }
 
