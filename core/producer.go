@@ -68,7 +68,11 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 		producerID:=AccountID(p.ProducerPublicKey)
 		if quote.PriorityFee>0 && len(p.ProducerPublicKey)!=32{return Block{},ErrInvalidBlock}
 		producer:=accounts[producerID]
-		if quote.PriorityFee>0 && math.MaxUint64-producer.Balance<quote.PriorityFee{return Block{},ErrFeeOverflow}
+		if quote.PriorityFee>0 {
+			if producerID==recipientID && !self {
+				if math.MaxUint64-recipient.Balance<tx.Amount || math.MaxUint64-(recipient.Balance+tx.Amount)<quote.PriorityFee{return Block{},ErrFeeOverflow}
+			} else if producerID!=senderID && math.MaxUint64-producer.Balance<quote.PriorityFee{return Block{},ErrFeeOverflow}
+		}
 		if math.MaxUint64-totalUnits<units{return Block{},ErrBlockProductionLimit}
 		totalUnits+=units
 		encoded,err:=json.Marshal(tx);if err!=nil{return Block{},err}
