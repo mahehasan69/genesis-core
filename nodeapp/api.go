@@ -3,10 +3,12 @@ package nodeapp
 import (
 	"context"
 	"encoding/json"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/mahehasan69/genesis-core/core"
@@ -39,6 +41,47 @@ func (a *APIServer) handler() http.Handler {
 		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
 		height:=a.runtime.Ledger.Height();tip,err:=a.runtime.Ledger.BlockByHeight(height);if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
 		writeJSON(w,Status{ChainID:a.runtime.Config.ChainID,NodeID:a.runtime.Node.ID(),Height:height,TipHash:tip.Hash,StateRoot:a.runtime.Ledger.StateRoot(),Peers:a.runtime.Node.PeerCount(),PendingTransactions:a.runtime.Pool.Len(),DevMode:a.runtime.Config.DevMode})
+	})
+	mux.HandleFunc("/account",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		address:=r.URL.Query().Get("address")
+		raw,err:=hex.DecodeString(address)
+		if err!=nil || len(raw)!=32 || hex.EncodeToString(raw)!=address {http.Error(w,"address must be a 32-byte lowercase hex public key",http.StatusBadRequest);return}
+		writeJSON(w,map[string]any{"address":address,"account":a.runtime.Ledger.Account(address)})
+	})
+	mux.HandleFunc("/block",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		height,err:=strconv.ParseUint(r.URL.Query().Get("height"),10,64)
+		if err!=nil{http.Error(w,"invalid block height",http.StatusBadRequest);return}
+		block,err:=a.runtime.Ledger.BlockByHeight(height)
+		if err!=nil{http.Error(w,err.Error(),http.StatusNotFound);return}
+		writeJSON(w,block)
+	})
+	mux.HandleFunc("/transaction",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		id:=r.URL.Query().Get("id")
+		if len(id)!=64 {http.Error(w,"transaction ID must be 32-byte lowercase hex",http.StatusBadRequest);return}
+		if raw,err:=hex.DecodeString(id);err!=nil || hex.EncodeToString(raw)!=id {http.Error(w,"transaction ID must be 32-byte lowercase hex",http.StatusBadRequest);return}
+		tx,location,err:=a.runtime.Ledger.TransactionByID(id)
+		if err!=nil{http.Error(w,err.Error(),http.StatusNotFound);return}
+		writeJSON(w,map[string]any{"transaction":tx,"location":location})
+	})
+	mux.HandleFunc("/receipt",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		id:=r.URL.Query().Get("id")
+		if len(id)!=64 {http.Error(w,"transaction ID must be 32-byte lowercase hex",http.StatusBadRequest);return}
+		if raw,err:=hex.DecodeString(id);err!=nil || hex.EncodeToString(raw)!=id {http.Error(w,"transaction ID must be 32-byte lowercase hex",http.StatusBadRequest);return}
+		receipt,err:=a.runtime.Ledger.ReceiptByTxID(id)
+		if err!=nil{http.Error(w,err.Error(),http.StatusNotFound);return}
+		writeJSON(w,receipt)
+	})
+	mux.HandleFunc("/block-summary",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		height,err:=strconv.ParseUint(r.URL.Query().Get("height"),10,64)
+		if err!=nil{http.Error(w,"invalid block height",http.StatusBadRequest);return}
+		summary,err:=a.runtime.Ledger.ExecutionSummary(height)
+		if err!=nil{http.Error(w,err.Error(),http.StatusNotFound);return}
+		writeJSON(w,summary)
 	})
 	mux.HandleFunc("/supply",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
