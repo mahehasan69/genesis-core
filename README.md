@@ -9,10 +9,11 @@ Genesis Core is an experimental, original Layer-1 blockchain implementation buil
 - Ed25519 transaction signatures and SHA-256 transaction/block identifiers
 - Basic account balances, nonces, sequential block linking, and validation
 - Append-only local block archive with reload and chain-integrity checks
-- Experimental validator sets with deterministic weighted proposer selection
-- Ed25519-signed prevote/precommit messages and duplicate-safe >2/3 quorum accounting
+- Deterministic validator sets and weighted proposer selection
+- Signed proposals and prevote/precommit messages
+- Experimental in-memory consensus rounds, lock tracking, quorum checks, and equivocation evidence
 
-The consensus package contains primitives only. It does not implement the complete BFT state machine, locking, round changes, networking, validator-set transitions, or production finality. Persistent account-state recovery, validator economics, wallet software, RPC APIs, and an explorer are also not implemented.
+The consensus engine is a simplified research prototype. It is not a complete proven BFT protocol: it lacks nil votes, valid-round certificates, a durable consensus WAL, networking, validator-set transitions, and formal safety/liveness guarantees. It must not secure real assets.
 
 ## Requirements
 
@@ -38,4 +39,4 @@ go run ./cmd/genesis
 4. Treat security review and independent audits as prerequisites for any public launch.
 5. Never describe experimental software as secure or production-ready without evidence.
 
-See [Protocol v0.1](docs/PROTOCOL-v0.1.md) and [Consensus Foundations v0.3](docs/CONSENSUS-v0.3.md).
+See [Protocol v0.1](docs/PROTOCOL-v0.1.md), [Consensus Foundations v0.3](docs/CONSENSUS-v0.3.md), and [Consensus Engine v0.4](docs/CONSENSUS-v0.4.md).
