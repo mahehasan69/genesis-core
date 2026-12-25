@@ -11,8 +11,10 @@ All endpoints are served by the loopback-only operator API. They are not exposed
 | `/account?address=<hex>` | GET | Account balance and nonce |
 | `/account-proof?address=<hex>` | GET | Merkle membership proof against the current account-state root |
 | `/block?height=<n>` | GET | One canonical block |
+| `/block-header?height=<n>` | GET | Compact block header including transaction root |
 | `/blocks?from=<n>&to=<n>` | GET | Inclusive block range, bounded by `MaxLedgerQueryRange` |
 | `/transaction?id=<hex>` | GET | Canonical transaction and block/index location |
+| `/transaction-proof?id=<hex>` | GET | Transaction inclusion proof and committing block header |
 | `/receipt?id=<hex>` | GET | Execution and fee settlement receipt |
 | `/block-summary?height=<n>` | GET | Per-block transfer, resource and fee summary |
 | `/supply` | GET | Initial, circulating, burned and minted supply invariant |
