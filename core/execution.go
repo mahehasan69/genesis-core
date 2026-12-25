@@ -53,6 +53,41 @@ type ExecutionSummary struct {
 	ReceiptRoot string `json:"receipt_root"`
 }
 
+var (
+	ErrSupplyOverflow = errors.New("token supply arithmetic overflow")
+	ErrSupplyInvariant = errors.New("token supply invariant violated")
+)
+
+// SupplySummary describes balances and fee burns. No issuance or minting is
+// implemented yet, so circulating plus burned must equal initial supply.
+type SupplySummary struct {
+	InitialSupply uint64 `json:"initial_supply"`
+	CirculatingSupply uint64 `json:"circulating_supply"`
+	BurnedSupply uint64 `json:"burned_supply"`
+	MintedSupply uint64 `json:"minted_supply"`
+	InvariantValid bool `json:"invariant_valid"`
+}
+
+func (l *Ledger) SupplySummary() (SupplySummary, error) {
+	var summary SupplySummary
+	for _, balance := range l.genesisAllocations {
+		if math.MaxUint64-summary.InitialSupply < balance { return SupplySummary{}, ErrSupplyOverflow }
+		summary.InitialSupply += balance
+	}
+	for _, account := range l.accounts {
+		if math.MaxUint64-summary.CirculatingSupply < account.Balance { return SupplySummary{}, ErrSupplyOverflow }
+		summary.CirculatingSupply += account.Balance
+	}
+	for _, receipt := range l.receipts {
+		if math.MaxUint64-summary.BurnedSupply < receipt.BaseFeeBurned { return SupplySummary{}, ErrSupplyOverflow }
+		summary.BurnedSupply += receipt.BaseFeeBurned
+	}
+	if math.MaxUint64-summary.CirculatingSupply < summary.BurnedSupply { return SupplySummary{}, ErrSupplyOverflow }
+	summary.InvariantValid = summary.CirculatingSupply+summary.BurnedSupply == summary.InitialSupply+summary.MintedSupply
+	if !summary.InvariantValid { return summary, ErrSupplyInvariant }
+	return summary, nil
+}
+
 func executionUnits(selfTransfer bool) uint64 {
 	units:=ExecutionBaseUnits+ExecutionSignatureUnits
 	if selfTransfer { return units+ExecutionSelfTransferUnits }
