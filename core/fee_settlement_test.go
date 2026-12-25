@@ -51,7 +51,7 @@ func TestFeeSettlementRejectsUnderfundedAndWrongBaseFeeAtomically(t *testing.T) 
 	if err != nil { t.Fatal(err) }
 	proposer, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil { t.Fatal(err) }
-	ledger, err := NewLedgerForChain("fee-atomic-test", map[string]uint64{AccountID(alice):100})
+	ledger, err := NewLedgerForChain("fee-atomic-test", map[string]uint64{AccountID(alice):1000})
 	if err != nil { t.Fatal(err) }
 	tx := Transaction{Recipient:bob, Amount:50, Nonce:1}
 	if err := tx.SignForChain(key, "fee-atomic-test", 100, 2); err != nil { t.Fatal(err) }
