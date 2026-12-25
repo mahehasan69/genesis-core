@@ -14,6 +14,7 @@ type Block struct {
 	GenesisStateRoot string
 	ProducerPublicKey []byte
 	BaseFeePerUnit uint64
+	Receipts []TransactionReceipt
 }
 
 func NewBlock(height uint64, previousHash string, txs []Transaction) Block {
@@ -45,7 +46,7 @@ type BlockHeader struct {
 
 func (b Block) Header() BlockHeader {
 	return BlockHeader{Height:b.Height,PreviousHash:b.PreviousHash,Timestamp:b.Timestamp,
-		TransactionCount:uint32(len(b.Transactions)),TransactionRoot:transactionMerkleRoot(b.Transactions),ReceiptRoot:receiptRootForTransactions(b.Transactions),
+		TransactionCount:uint32(len(b.Transactions)),TransactionRoot:transactionMerkleRoot(b.Transactions),ReceiptRoot:blockReceiptRoot(b),
 		Hash:b.Hash,GenesisStateRoot:b.GenesisStateRoot,ProducerPublicKey:append([]byte(nil),b.ProducerPublicKey...),
 		BaseFeePerUnit:b.BaseFeePerUnit}
 }
@@ -56,7 +57,7 @@ func (h BlockHeader) CalculateHash() string {
 	data = append(data, []byte(h.PreviousHash)...)
 	data = append(data, 0)
 	data = appendUint64(data, uint64(h.Timestamp))
-	data = append(data, []byte("GENESIS-BLOCK-v5")...)
+	data = append(data, []byte("GENESIS-BLOCK-v6")...)
 	data = append(data, 0)
 	data = append(data, h.ProducerPublicKey...)
 	data = append(data, 0)
