@@ -1,0 +1,158 @@
+package p2p
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+
+	"github.com/mahehasan69/genesis-core/consensus"
+	"github.com/mahehasan69/genesis-core/core"
+)
+
+const (
+	MessageBlockRequest = "block_request"
+	MessageBlockBatch = "block_batch"
+	maxSyncBatch = 100
+	defaultSeenLimit = 10000
+)
+
+var (
+	ErrDuplicateMessage = errors.New("duplicate network message")
+	ErrInvalidPayload = errors.New("invalid network payload")
+)
+
+// ServiceConfig connects authenticated transport messages to application validation.
+// Callbacks must validate state transitions; transport signatures alone do not make data valid.
+type ServiceConfig struct {
+	Node *Node
+	Validators *consensus.ValidatorSet
+	ValidateTransaction func(core.Transaction) error
+	AcceptBlock func(core.Block) error
+	HandleVote func(consensus.Vote) error
+	BlocksFrom func(uint64, int) ([]core.Block, error)
+	ApplySyncedBlock func(core.Block) error
+	SeenLimit int
+}
+
+type Service struct {
+	cfg ServiceConfig
+	mu sync.Mutex
+	seen map[string]struct{}
+	order []string
+}
+
+func NewService(cfg ServiceConfig) (*Service, error) {
+	if cfg.Node == nil { return nil, errors.New("p2p node is required") }
+	if cfg.SeenLimit <= 0 { cfg.SeenLimit = defaultSeenLimit }
+	s := &Service{cfg:cfg, seen:make(map[string]struct{}), order:make([]string,0,cfg.SeenLimit)}
+	// Replace the node's application handler before it is started or connected.
+	cfg.Node.mu.Lock()
+	if cfg.Node.listener != nil || len(cfg.Node.peers) != 0 {
+		cfg.Node.mu.Unlock()
+		return nil, errors.New("service must be attached before node starts or connects")
+	}
+	cfg.Node.handler = s.handle
+	cfg.Node.mu.Unlock()
+	return s,nil
+}
+
+// Bootstrap connects to configured seed addresses. At least one successful connection is
+// required when addresses are supplied; individual failures are returned to the caller.
+func (s *Service) Bootstrap(addresses []string) error {
+	var failures []error
+	connected := 0
+	for _, address := range addresses {
+		if address == "" { continue }
+		if err := s.cfg.Node.Connect(address); err != nil { failures = append(failures, fmt.Errorf("%s: %w",address,err)); continue }
+		connected++
+	}
+	if len(addresses)>0 && connected==0 { return errors.Join(failures...) }
+	return errors.Join(failures...)
+}
+
+func (s *Service) remember(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _,ok:=s.seen[id];ok{return false}
+	s.seen[id]=struct{}{}
+	s.order=append(s.order,id)
+	if len(s.order)>s.cfg.SeenLimit {
+		oldest:=s.order[0]
+		s.order=s.order[1:]
+		delete(s.seen,oldest)
+	}
+	return true
+}
+
+func payloadID(kind string, raw json.RawMessage) string {
+	// Include message kind so identical JSON for different message classes cannot collide.
+	return core.HashBytes(append(append([]byte(kind),0),raw...))
+}
+
+func (s *Service) handle(m Message) {
+	id:=payloadID(m.Type,m.Payload)
+	if !s.remember(id) { return }
+	switch m.Type {
+	case MessageTransaction:
+		var tx core.Transaction
+		if json.Unmarshal(m.Payload,&tx)!=nil || tx.Verify()!=nil { return }
+		if s.cfg.ValidateTransaction!=nil && s.cfg.ValidateTransaction(tx)!=nil { return }
+		_ = s.cfg.Node.Broadcast(m.Type,tx)
+	case MessageBlock:
+		var block core.Block
+		if json.Unmarshal(m.Payload,&block)!=nil || !block.VerifyHash() { return }
+		if s.cfg.AcceptBlock!=nil && s.cfg.AcceptBlock(block)!=nil { return }
+		_ = s.cfg.Node.Broadcast(m.Type,block)
+	case MessageVote:
+		var vote consensus.Vote
+		if json.Unmarshal(m.Payload,&vote)!=nil || vote.Verify(s.cfg.Validators)!=nil { return }
+		if s.cfg.HandleVote!=nil && s.cfg.HandleVote(vote)!=nil { return }
+		_ = s.cfg.Node.Broadcast(m.Type,vote)
+	case MessageBlockRequest:
+		var request struct { FromHeight uint64 }
+		if json.Unmarshal(m.Payload,&request)!=nil || s.cfg.BlocksFrom==nil { return }
+		blocks,err:=s.cfg.BlocksFrom(request.FromHeight,maxSyncBatch)
+		if err!=nil || len(blocks)>maxSyncBatch { return }
+		_ = s.cfg.Node.Broadcast(MessageBlockBatch,blocks)
+	case MessageBlockBatch:
+		var blocks []core.Block
+		if json.Unmarshal(m.Payload,&blocks)!=nil || len(blocks)>maxSyncBatch || s.cfg.ApplySyncedBlock==nil { return }
+		for _,block:=range blocks {
+			if !block.VerifyHash() || s.cfg.ApplySyncedBlock(block)!=nil { return }
+		}
+	}
+}
+
+// RequestBlocks asks connected peers for blocks starting at the given height.
+// Responses are broadcast to all connected peers; applications must still verify linkage and state.
+func (s *Service) RequestBlocks(fromHeight uint64) error {
+	return s.cfg.Node.Broadcast(MessageBlockRequest,struct { FromHeight uint64 }{FromHeight:fromHeight})
+}
+
+func (s *Service) BroadcastTransaction(tx core.Transaction) error {
+	if err:=tx.Verify();err!=nil{return err}
+	id:=payloadID(MessageTransaction,mustJSON(tx))
+	if !s.remember(id){return ErrDuplicateMessage}
+	return s.cfg.Node.BroadcastTransaction(tx)
+}
+
+func (s *Service) BroadcastBlock(block core.Block) error {
+	if !block.VerifyHash(){return core.ErrInvalidBlock}
+	id:=payloadID(MessageBlock,mustJSON(block))
+	if !s.remember(id){return ErrDuplicateMessage}
+	return s.cfg.Node.BroadcastBlock(block)
+}
+
+func (s *Service) BroadcastVote(vote consensus.Vote) error {
+	if err:=vote.Verify(s.cfg.Validators);err!=nil{return err}
+	id:=payloadID(MessageVote,mustJSON(vote))
+	if !s.remember(id){return ErrDuplicateMessage}
+	return s.cfg.Node.BroadcastVote(vote)
+}
+
+func mustJSON(value any) json.RawMessage {
+	raw,err:=json.Marshal(value)
+	if err!=nil{return nil}
+	return raw
+}
