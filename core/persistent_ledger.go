@@ -201,3 +201,11 @@ func (p *PersistentLedger) ApplyBlocks(blocks []Block) error {
 	p.rebuildIndexesLocked()
 	return nil
 }
+
+ 
+func (p *PersistentLedger) SupplySummary() (SupplySummary,error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.poisoned{return SupplySummary{},ErrPersistentLedgerUnavailable}
+	return p.ledger.SupplySummary()
+}
