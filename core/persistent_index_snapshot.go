@@ -91,12 +91,18 @@ func (p *PersistentLedger) ExportSnapshot(path string) error {
 // ImportSnapshot validates the complete history and state root before creating
 // a new persistent ledger at destination. It refuses to overwrite an existing file.
 func ImportSnapshot(snapshotPath,destination string,genesis map[string]uint64) (*PersistentLedger,error) {
+	return ImportSnapshotForChain(snapshotPath, destination, "", genesis)
+}
+
+// ImportSnapshotForChain imports only a snapshot whose persisted chain ID and
+// genesis allocations match the requested destination network.
+func ImportSnapshotForChain(snapshotPath,destination,chainID string,genesis map[string]uint64) (*PersistentLedger,error) {
 	if snapshotPath=="" || destination=="" || snapshotPath==destination { return nil,ErrSnapshotPath }
 	if _,err:=os.Stat(destination); err==nil { return nil,fmt.Errorf("destination already exists") } else if !errors.Is(err,os.ErrNotExist) { return nil,err }
-	ledger,err:=recoverPersistentLedger(snapshotPath,cloneAllocations(genesis))
+	ledger,err:=recoverPersistentLedger(snapshotPath,chainID,cloneAllocations(genesis))
 	if err!=nil { return nil,err }
 	if err=persistLedgerState(destination,persistentState(genesis,ledger));err!=nil{return nil,err}
-	return OpenPersistentLedger(destination,genesis)
+	return OpenPersistentLedgerForChain(destination,chainID,genesis)
 }
 
 func (p *PersistentLedger) ReceiptByTxID(id string) (TransactionReceipt,error) {
