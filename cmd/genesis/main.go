@@ -1,16 +1,144 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
 	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
 
 	"github.com/mahehasan69/genesis-core/core"
+	"github.com/mahehasan69/genesis-core/nodeapp"
 )
 
 func main() {
-	ledger := core.NewLedger(nil)
-	genesis := ledger.Blocks()[0]
-	fmt.Println("Genesis Core experimental node")
-	fmt.Printf("Height: %d\n", genesis.Height)
-	fmt.Printf("Genesis hash: %s\n", genesis.Hash)
-	fmt.Println("This prototype is local-only; networking and consensus are not implemented.")
+	if err:=run(os.Args[1:]);err!=nil {fmt.Fprintln(os.Stderr,"genesis:",err);os.Exit(1)}
 }
+
+func run(args []string) error {
+	if len(args)==0 {usage();return nil}
+	switch args[0] {
+	case "init": return initNode(args[1:])
+	case "start": return startNode(args[1:])
+	case "status": return apiCommand(args[1:],"GET","/status")
+	case "peers": return apiCommand(args[1:],"GET","/peers")
+	case "sync": return apiCommand(args[1:],"POST","/sync")
+	case "produce": return apiCommand(args[1:],"POST","/produce")
+	case "wallet": return createWallet(args[1:])
+	case "transfer": return transfer(args[1:])
+	case "help","-h","--help": usage();return nil
+	default: usage();return fmt.Errorf("unknown command %q",args[0])
+	}
+}
+
+func usage() {
+	fmt.Println("Genesis Core — experimental local node")
+	fmt.Println("Commands: init, start, status, peers, sync, produce, wallet, transfer")
+	fmt.Println("Use 'genesis <command> -h' for command flags.")
+}
+
+func initNode(args []string) error {
+	fs:=flag.NewFlagSet("init",flag.ContinueOnError)
+	configPath:=fs.String("config","genesis.json","configuration file path")
+	dataDir:=fs.String("data-dir","./genesis-data","node data directory")
+	chainID:=fs.String("chain-id","genesis-local-v2","network chain identifier")
+	listen:=fs.String("listen","127.0.0.1:26656","P2P listen address")
+	api:=fs.String("api","127.0.0.1:8545","local HTTP API listen address")
+	genesisAccount:=fs.String("genesis-account","","hex Ed25519 public key funded at genesis")
+	genesisBalance:=fs.Uint64("genesis-balance",1000000,"genesis balance assigned to genesis-account")
+	devMode:=fs.Bool("dev-mode",true,"enable unsafe local manual block production")
+	if err:=fs.Parse(args);err!=nil{return err}
+	allocations:=map[string]uint64{}
+	if *genesisAccount!="" {
+		raw,err:=hex.DecodeString(*genesisAccount);if err!=nil || len(raw)!=ed25519.PublicKeySize{return errors.New("genesis-account must be a 32-byte hex public key")}
+		if *genesisBalance==0{return errors.New("genesis-balance must be positive")}
+		allocations[strings.ToLower(*genesisAccount)]=*genesisBalance
+	}
+	cfg:=nodeapp.Config{ChainID:*chainID,DataDir:*dataDir,ListenAddress:*listen,APIAddress:*api,PoolCapacity:10000,GenesisAllocations:allocations,DevMode:*devMode}
+	if err:=nodeapp.Init(*configPath,cfg);err!=nil{return err}
+	fmt.Printf("Initialized node configuration: %s\nData directory: %s\nChain ID: %s\n",*configPath,*dataDir,*chainID)
+	fmt.Println("Keep this node's node.key private. All nodes on the same network must use the same chain ID and genesis allocations.")
+	return nil
+}
+
+func startNode(args []string) error {
+	fs:=flag.NewFlagSet("start",flag.ContinueOnError)
+	configPath:=fs.String("config","genesis.json","configuration file")
+	if err:=fs.Parse(args);err!=nil{return err}
+	cfg,err:=nodeapp.Load(*configPath);if err!=nil{return err}
+	runtime,err:=nodeapp.Open(cfg);if err!=nil{return err}
+	ctx,cancel:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM)
+	defer cancel()
+	if err=runtime.Start(ctx);err!=nil{_ = runtime.Close();return err}
+	tip,_:=runtime.Ledger.BlockByHeight(runtime.Ledger.Height())
+	fmt.Printf("Genesis node running\nNode ID: %s\nP2P: %s\nHTTP API: http://%s\nHeight: %d\nTip: %s\n",runtime.Node.ID(),runtime.Node.Addr(),cfg.APIAddress,runtime.Ledger.Height(),tip.Hash)
+	fmt.Println("Press Ctrl+C to stop.")
+	<-ctx.Done()
+	return runtime.Close()
+}
+
+func apiCommand(args []string,method,path string) error {
+	fs:=flag.NewFlagSet(strings.TrimPrefix(path,"/"),flag.ContinueOnError)
+	api:=fs.String("api","http://127.0.0.1:8545","node HTTP API base URL")
+	if err:=fs.Parse(args);err!=nil{return err}
+	return requestJSON(strings.TrimRight(*api,"/")+path,method,nil,os.Stdout)
+}
+
+func createWallet(args []string) error {
+	fs:=flag.NewFlagSet("wallet",flag.ContinueOnError)
+	keyPath:=fs.String("key-file","wallet.key","private key file to create")
+	if err:=fs.Parse(args);err!=nil{return err}
+	if _,err:=os.Stat(*keyPath);err==nil{return fmt.Errorf("refusing to overwrite existing key file %s",*keyPath)} else if !errors.Is(err,os.ErrNotExist){return err}
+	pub,priv,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{return err}
+	if err=os.MkdirAll(filepath.Dir(*keyPath),0700);err!=nil{return err}
+	if err=os.WriteFile(*keyPath,[]byte(hex.EncodeToString(priv)),0600);err!=nil{return err}
+	fmt.Printf("Wallet address: %s\nPrivate key saved to: %s\nKeep the key file secret and back it up securely.\n",hex.EncodeToString(pub),*keyPath)
+	return nil
+}
+
+func transfer(args []string) error {
+	fs:=flag.NewFlagSet("transfer",flag.ContinueOnError)
+	keyPath:=fs.String("key-file","wallet.key","Ed25519 private key file")
+	to:=fs.String("to","","recipient public key in hex")
+	amount:=fs.Uint64("amount",0,"transfer amount")
+	nonce:=fs.Uint64("nonce",0,"next sender nonce")
+	api:=fs.String("api","http://127.0.0.1:8545","node HTTP API base URL")
+	if err:=fs.Parse(args);err!=nil{return err}
+	if *to=="" || *amount==0 || *nonce==0{return errors.New("to, positive amount, and positive nonce are required")}
+	recipient,err:=hex.DecodeString(*to);if err!=nil || len(recipient)!=ed25519.PublicKeySize{return errors.New("to must be a 32-byte hex public key")}
+	keyText,err:=os.ReadFile(*keyPath);if err!=nil{return err}
+	privateKey,err:=hex.DecodeString(strings.TrimSpace(string(keyText)));if err!=nil || len(privateKey)!=ed25519.PrivateKeySize{return errors.New("wallet key file must contain a hex Ed25519 private key")}
+	tx:=core.Transaction{Recipient:recipient,Amount:*amount,Nonce:*nonce}
+	if err=tx.Sign(ed25519.PrivateKey(privateKey));err!=nil{return err}
+	body,err:=json.Marshal(tx);if err!=nil{return err}
+	fmt.Printf("Transaction ID: %s\n",tx.ID())
+	return requestJSON(strings.TrimRight(*api,"/")+"/tx",http.MethodPost,body,os.Stdout)
+}
+
+func requestJSON(url,method string,body []byte,out io.Writer) error {
+	ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
+	req,err:=http.NewRequestWithContext(ctx,method,url,bytes.NewReader(body));if err!=nil{return err}
+	if body!=nil{req.Header.Set("Content-Type","application/json")}
+	resp,err:=http.DefaultClient.Do(req);if err!=nil{return err}
+	defer resp.Body.Close()
+	data,err:=io.ReadAll(io.LimitReader(resp.Body,2<<20));if err!=nil{return err}
+	if resp.StatusCode<200 || resp.StatusCode>=300{return fmt.Errorf("node API returned %s: %s",resp.Status,strings.TrimSpace(string(data)))}
+	if len(data)>0 {var pretty bytes.Buffer;if json.Indent(&pretty,data,"","  ")==nil{_,err=pretty.WriteTo(out)}else{_,err=out.Write(data)};if err!=nil{return err}}
+	_,err=fmt.Fprintln(out)
+	return err
+}
+
+var _ = strconv.IntSize
