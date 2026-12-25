@@ -14,6 +14,8 @@ type Proposal struct {
 	Height uint64
 	Round uint64
 	BlockHash string
+	ValidRound int64
+	ValidRoundVotes []Vote
 	ProposerPublicKey ed25519.PublicKey
 	Signature []byte
 }
@@ -24,6 +26,7 @@ func (p Proposal) signingBytes() []byte {
 	var n [8]byte
 	binary.BigEndian.PutUint64(n[:], p.Height); out = append(out, n[:]...)
 	binary.BigEndian.PutUint64(n[:], p.Round); out = append(out, n[:]...)
+	binary.BigEndian.PutUint64(n[:], uint64(p.ValidRound)); out = append(out, n[:]...)
 	out = appendField(out, []byte(p.BlockHash))
 	out = appendField(out, p.ProposerPublicKey)
 	return out
@@ -32,7 +35,9 @@ func (p Proposal) signingBytes() []byte {
 func (p Proposal) validateFields() error {
 	if p.ChainID == "" || p.Height == 0 || p.BlockHash == "" ||
 		len(p.ProposerPublicKey) != ed25519.PublicKeySize ||
-		len(p.ChainID) > math.MaxUint32 || len(p.BlockHash) > math.MaxUint32 {
+		len(p.ChainID) > math.MaxUint32 || len(p.BlockHash) > math.MaxUint32 ||
+		p.ValidRound < -1 || (p.ValidRound >= 0 && uint64(p.ValidRound) >= p.Round) ||
+		(p.ValidRound == -1 && len(p.ValidRoundVotes) != 0) {
 		return ErrInvalidProposal
 	}
 	return nil
@@ -54,6 +59,10 @@ func (p Proposal) Verify(set *ValidatorSet, chainID string, height uint64) error
 	if len(p.Signature) != ed25519.SignatureSize ||
 		!ed25519.Verify(p.ProposerPublicKey, p.signingBytes(), p.Signature) {
 		return ErrInvalidProposal
+	}
+	if p.ValidRound >= 0 {
+		ok, err := set.HasQuorum(p.ValidRoundVotes, p.ChainID, p.Height, uint64(p.ValidRound), Prevote, p.BlockHash)
+		if err != nil || !ok { return ErrInvalidProposal }
 	}
 	return nil
 }
