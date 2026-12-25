@@ -9,6 +9,8 @@ type Block struct {
 	Transactions []Transaction
 	Hash         string
 	GenesisStateRoot string
+	ProducerPublicKey []byte
+	BaseFeePerUnit uint64
 }
 
 func NewBlock(height uint64, previousHash string, txs []Transaction) Block {
@@ -29,6 +31,11 @@ func (b Block) CalculateHash() string {
 	data = append(data, []byte(b.PreviousHash)...)
 	data = append(data, 0)
 	data = appendUint64(data, uint64(b.Timestamp))
+	data = append(data, []byte("GENESIS-BLOCK-v2")...)
+	data = append(data, 0)
+	data = append(data, b.ProducerPublicKey...)
+	data = append(data, 0)
+	data = appendUint64(data, b.BaseFeePerUnit)
 	if b.Height == 0 {
 		data = append(data, []byte("GENESIS-STATE-ROOT-v1")...)
 		data = append(data, 0)
