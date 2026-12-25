@@ -34,6 +34,14 @@ func NewLedger(genesisAllocations map[string]uint64) *Ledger {
 	return l
 }
 
+// Height returns the current canonical block height. A fresh ledger is at genesis height 0.
+func (l *Ledger) Height() uint64 {
+	if l == nil || len(l.blocks) == 0 {
+		return 0
+	}
+	return l.blocks[len(l.blocks)-1].Height
+}
+
 func (l *Ledger) Account(id string) Account {
 	return l.accounts[id]
 }
