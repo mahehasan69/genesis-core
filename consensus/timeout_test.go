@@ -124,3 +124,20 @@ func TestTimeoutCertificateReportsHighestLockAndRejectsConflicts(t *testing.T) {
 		t.Fatal("conflicting highest locks accepted")
 	}
 }
+
+
+func TestSignerGuardRefusesDifferentLockInSameTimeoutDecision(t *testing.T) {
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil { t.Fatal(err) }
+	path := filepath.Join(t.TempDir(),"signer-lock.jsonl")
+	g, err := OpenSignerGuard(path,"timeout-test",key)
+	if err != nil { t.Fatal(err) }
+	if _, err := g.SignTimeout(7,3,"block-A",0); err != nil { t.Fatal(err) }
+	if err := g.Close(); err != nil { t.Fatal(err) }
+	g, err = OpenSignerGuard(path,"timeout-test",key)
+	if err != nil { t.Fatal(err) }
+	defer g.Close()
+	if _, err := g.SignTimeout(7,3,"block-B",0); err != ErrDoubleSign {
+		t.Fatalf("signer changed its timeout lock after restart: %v",err)
+	}
+}
