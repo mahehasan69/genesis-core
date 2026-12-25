@@ -45,3 +45,39 @@ func TestEmptyReceiptRootIsCommittedInGenesisHeader(t *testing.T) {
 	header:=genesis.Header()
 	if !header.VerifyHash() || header.ReceiptRoot!=receiptRootForReceipts(nil){t.Fatal("genesis header does not commit the canonical empty receipt root")}
 }
+
+func TestLedgerRejectsForgedFullReceiptCommitment(t *testing.T) {
+	sender,privateKey,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	recipient,_,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	ledger:=NewLedger(map[string]uint64{AccountID(sender):100})
+	tx:=Transaction{Recipient:recipient,Amount:10,Nonce:1}
+	if err:=tx.Sign(privateKey);err!=nil{t.Fatal(err)}
+	block,err:=(BlockProducer{Ledger:ledger}).Produce([]Transaction{tx},1);if err!=nil{t.Fatal(err)}
+	block.Receipts[0].Amount++
+	block.Hash=block.CalculateHash()
+	if err:=ledger.ApplyBlock(block);err==nil{t.Fatal("ledger accepted a forged receipt commitment")}
+	if ledger.Height()!=0{t.Fatal("forged receipt changed canonical state")}
+}
+
+func TestFullReceiptProofBindsAllMonetaryAndIdentityFields(t *testing.T) {
+	receipt:=TransactionReceipt{TransactionID:string(make([]byte,0)),BlockHeight:4,TransactionIndex:0,Status:ReceiptStatusSuccess,Code:ReceiptCodeApplied,Sender:"sender",Recipient:"recipient",Amount:10,ResourceUnits:80,SenderBalanceBefore:100,SenderBalanceAfter:20,RecipientBalanceBefore:0,RecipientBalanceAfter:10,FeeCharged:5,BaseFeeBurned:3,PriorityFeePaid:2}
+	original:=receiptLeafHash(receipt)
+	mutations:=[]func(*TransactionReceipt){
+		func(r *TransactionReceipt){r.Sender="other"},
+		func(r *TransactionReceipt){r.Recipient="other"},
+		func(r *TransactionReceipt){r.Amount++},
+		func(r *TransactionReceipt){r.ResourceUnits++},
+		func(r *TransactionReceipt){r.SenderBalanceBefore++},
+		func(r *TransactionReceipt){r.SenderBalanceAfter++},
+		func(r *TransactionReceipt){r.RecipientBalanceBefore++},
+		func(r *TransactionReceipt){r.RecipientBalanceAfter++},
+		func(r *TransactionReceipt){r.FeeCharged++},
+		func(r *TransactionReceipt){r.BaseFeeBurned++},
+		func(r *TransactionReceipt){r.PriorityFeePaid++},
+		func(r *TransactionReceipt){r.BlockHeight++},
+		func(r *TransactionReceipt){r.TransactionIndex++},
+		func(r *TransactionReceipt){r.Status="failed"},
+		func(r *TransactionReceipt){r.Code=ReceiptCodeSelfTransfer},
+	}
+	for i,mutate:=range mutations { changed:=receipt;mutate(&changed);if receiptLeafHash(changed)==original{t.Fatalf("receipt field mutation %d did not change leaf",i)} }
+}
