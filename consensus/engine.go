@@ -3,6 +3,7 @@ package consensus
 import (
 	"errors"
 	"fmt"
+	"math"
 )
 
 var (
@@ -48,6 +49,8 @@ type RoundEngine struct {
 	precommits map[uint64][]Vote
 	seen map[string]Vote
 	evidence []EquivocationEvidence
+	timeouts map[uint64][]TimeoutMessage
+	timeoutCertificates map[uint64]TimeoutCertificate
 }
 
 func NewRoundEngine(chainID string, height uint64, set *ValidatorSet) (*RoundEngine, error) {
@@ -57,7 +60,7 @@ func NewRoundEngine(chainID string, height uint64, set *ValidatorSet) (*RoundEng
 	return &RoundEngine{
 		chainID: chainID, height: height, set: set,
 		prevotes: make(map[uint64][]Vote), precommits: make(map[uint64][]Vote),
-		seen: make(map[string]Vote),
+		seen: make(map[string]Vote), timeouts: make(map[uint64][]TimeoutMessage), timeoutCertificates: make(map[uint64]TimeoutCertificate),
 	}, nil
 }
 
@@ -165,4 +168,47 @@ func (e *RoundEngine) AdvanceRound(nextRound uint64, timeoutElapsed bool) error 
 	e.round = nextRound
 	e.proposal = nil
 	return nil
+}
+
+
+// AddTimeout records one authenticated validator timeout. Once strictly more
+// than two-thirds voting power has timed out in this round, it constructs and
+// stores a canonical certificate and advances exactly one round.
+func (e *RoundEngine) AddTimeout(m TimeoutMessage) (TimeoutCertificate, bool, error) {
+	if e.committedHash != "" { return TimeoutCertificate{}, false, ErrAlreadyCommitted }
+	if m.Round < e.round {
+		if cert, ok := e.timeoutCertificates[m.Round]; ok { return cloneTimeoutCertificate(cert), true, nil }
+		return TimeoutCertificate{}, false, ErrWrongRound
+	}
+	if m.Round != e.round { return TimeoutCertificate{}, false, ErrWrongRound }
+	if err := m.Verify(e.set, e.chainID, e.height); err != nil { return TimeoutCertificate{}, false, err }
+	if cert, ok := e.timeoutCertificates[m.Round]; ok { return cloneTimeoutCertificate(cert), true, nil }
+	for _, old := range e.timeouts[m.Round] {
+		if string(old.ValidatorPublicKey) == string(m.ValidatorPublicKey) {
+			if string(old.Signature) == string(m.Signature) { return TimeoutCertificate{}, false, ErrDuplicateVote }
+			return TimeoutCertificate{}, false, ErrEquivocation
+		}
+	}
+	m.ValidatorPublicKey = append([]byte(nil), m.ValidatorPublicKey...)
+	m.Signature = append([]byte(nil), m.Signature...)
+	e.timeouts[m.Round] = append(e.timeouts[m.Round], m)
+	cert, err := BuildTimeoutCertificate(e.timeouts[m.Round], e.set, e.chainID, e.height, m.Round)
+	if err != nil {
+		if errors.Is(err, ErrInsufficientQuorum) { return TimeoutCertificate{}, false, nil }
+		return TimeoutCertificate{}, false, err
+	}
+	if e.round == math.MaxUint64 { return TimeoutCertificate{}, false, ErrRoundNotIncreasing }
+	e.timeoutCertificates[m.Round] = cloneTimeoutCertificate(cert)
+	if err := e.AdvanceRound(e.round+1, true); err != nil { return TimeoutCertificate{}, false, err }
+	return cloneTimeoutCertificate(cert), true, nil
+}
+
+func cloneTimeoutCertificate(c TimeoutCertificate) TimeoutCertificate {
+	out := TimeoutCertificate{ChainID:c.ChainID, Height:c.Height, Round:c.Round, Messages:make([]TimeoutMessage,len(c.Messages))}
+	for i,m := range c.Messages {
+		out.Messages[i] = m
+		out.Messages[i].ValidatorPublicKey = append([]byte(nil),m.ValidatorPublicKey...)
+		out.Messages[i].Signature = append([]byte(nil),m.Signature...)
+	}
+	return out
 }
