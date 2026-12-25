@@ -21,6 +21,7 @@ const (
 	MessageSyncStatusRequest = "sync_status_request"
 	MessageSyncStatus = "sync_status"
 	MessageTimeoutEvidence = "consensus_timeout_evidence"
+	MessageValidatorSetTransition = "validator_set_transition"
 	maxSyncBatch = 100
 	defaultSeenLimit = 10000
 )
@@ -47,6 +48,7 @@ type ServiceConfig struct {
 	OnConsensusCommit func(consensus.Action) error
 	ProcessTimeout func(consensus.TimeoutMessage) error
 	ProcessTimeoutEvidence func(consensus.TimeoutEquivocationEvidence) error
+	ProcessValidatorSetTransition func(*consensus.ValidatorSet, core.BlockHeader, consensus.CommitCertificate, consensus.ValidatorSetTransition) error
 	BlocksFrom func(uint64, int) ([]core.Block, error)
 	ApplySyncedBlock func(core.Block) error
 	// SyncAnchor returns the next expected height and its parent hash before a batch is applied.
@@ -62,9 +64,19 @@ type SyncStatus struct {
 	StateRoot string `json:"state_root"`
 }
 
+type validatorSetTransitionMessage struct {
+	Header core.BlockHeader `json:"header"`
+	Certificate consensus.CommitCertificate `json:"certificate"`
+	Transition consensus.ValidatorSetTransition `json:"transition"`
+}
+
 type Service struct {
 	cfg ServiceConfig
 	mu sync.Mutex
+	validatorsMu sync.RWMutex
+	transitionMu sync.Mutex
+	activeValidators *consensus.ValidatorSet
+	lastTransitionHeight uint64
 	seen map[string]struct{}
 	order []string
 }
@@ -72,7 +84,7 @@ type Service struct {
 func NewService(cfg ServiceConfig) (*Service, error) {
 	if cfg.Node == nil { return nil, errors.New("p2p node is required") }
 	if cfg.SeenLimit <= 0 { cfg.SeenLimit = defaultSeenLimit }
-	s := &Service{cfg:cfg, seen:make(map[string]struct{}), order:make([]string,0,cfg.SeenLimit)}
+	s := &Service{cfg:cfg, seen:make(map[string]struct{}), order:make([]string,0,cfg.SeenLimit), activeValidators:cfg.Validators}
 	// Replace the node's application handler before it is started or connected.
 	cfg.Node.mu.Lock()
 	if cfg.Node.listener != nil || len(cfg.Node.peers) != 0 {
@@ -97,6 +109,8 @@ func (s *Service) Bootstrap(addresses []string) error {
 	if len(addresses)>0 && connected==0 { return errors.Join(failures...) }
 	return errors.Join(failures...)
 }
+
+func (s *Service) validatorSet() *consensus.ValidatorSet { s.validatorsMu.RLock(); defer s.validatorsMu.RUnlock(); return s.activeValidators }
 
 func (s *Service) remember(id string) bool {
 	s.mu.Lock()
@@ -136,7 +150,7 @@ func (s *Service) handle(m Message) {
 		_ = s.cfg.Node.Broadcast(m.Type,block)
 	case MessageProposal:
 		var proposal consensus.Proposal
-		if json.Unmarshal(m.Payload,&proposal)!=nil || proposal.Verify(s.cfg.Validators,s.cfg.Node.chainID,proposal.Height)!=nil { return }
+		if json.Unmarshal(m.Payload,&proposal)!=nil || proposal.Verify(s.validatorSet(),s.cfg.Node.chainID,proposal.Height)!=nil { return }
  		// The envelope's From is the immediate relay peer. The signed
 		// consensus payload independently authenticates its original author.
 		if s.cfg.ProcessProposal != nil {
@@ -152,6 +166,19 @@ func (s *Service) handle(m Message) {
 		}
 		if s.cfg.HandleProposal!=nil && s.cfg.HandleProposal(proposal)!=nil { return }
 		_ = s.cfg.Node.Broadcast(m.Type,proposal)
+	case MessageValidatorSetTransition:
+		var message validatorSetTransitionMessage
+		if json.Unmarshal(m.Payload,&message)!=nil || s.cfg.ProcessValidatorSetTransition==nil { return }
+		s.transitionMu.Lock()
+		current:=s.validatorSet()
+		if current==nil || message.Header.Height<=s.lastTransitionHeight { s.transitionMu.Unlock(); return }
+		next,err:=message.Transition.Verify(message.Header,message.Certificate,s.cfg.Node.chainID,current)
+		if err!=nil { s.transitionMu.Unlock(); return }
+		if err=s.cfg.ProcessValidatorSetTransition(next,message.Header,message.Certificate,message.Transition);err!=nil { s.transitionMu.Unlock(); return }
+		s.validatorsMu.Lock(); s.activeValidators=next; s.validatorsMu.Unlock()
+		s.lastTransitionHeight=message.Header.Height
+		s.transitionMu.Unlock()
+		go func(){ _ = s.cfg.Node.Broadcast(m.Type,message) }()
 	case MessageTimeoutEvidence:
 		var evidence consensus.TimeoutEquivocationEvidence
 		if json.Unmarshal(m.Payload, &evidence) != nil ||
@@ -353,4 +380,23 @@ func (s *Service) BroadcastTimeoutEvidence(evidence consensus.TimeoutEquivocatio
 	id := payloadID(MessageTimeoutEvidence, mustJSON(evidence))
 	if !s.remember(id) { return ErrDuplicateMessage }
 	return s.cfg.Node.Broadcast(MessageTimeoutEvidence, evidence)
+}
+
+// BroadcastValidatorSetTransition announces a committed validator-set change.
+// The receiving application callback must reconcile its canonical ledger and
+// durable validator driver before the service activates the new set.
+func (s *Service) BroadcastValidatorSetTransition(header core.BlockHeader,certificate consensus.CommitCertificate,transition consensus.ValidatorSetTransition) error {
+	current:=s.validatorSet()
+	next,err:=transition.Verify(header,certificate,s.cfg.Node.chainID,current)
+	if err!=nil{return err}
+	if s.cfg.ProcessValidatorSetTransition==nil{return errors.New("validator transition activation callback is required")}
+	id:=payloadID(MessageValidatorSetTransition,mustJSON(validatorSetTransitionMessage{Header:header,Certificate:certificate,Transition:transition}))
+	if !s.remember(id){return ErrDuplicateMessage}
+	if err=s.cfg.ProcessValidatorSetTransition(next,header,certificate,transition);err!=nil{return err}
+	s.transitionMu.Lock()
+	defer s.transitionMu.Unlock()
+	if header.Height<=s.lastTransitionHeight{return ErrInvalidPayload}
+	s.validatorsMu.Lock();s.activeValidators=next;s.validatorsMu.Unlock()
+	s.lastTransitionHeight=header.Height
+	return s.cfg.Node.Broadcast(MessageValidatorSetTransition,validatorSetTransitionMessage{Header:header,Certificate:certificate,Transition:transition})
 }
