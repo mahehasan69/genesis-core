@@ -15,7 +15,7 @@ Genesis Core is an experimental, original Layer-1 blockchain implementation buil
 - Experimental TCP peer transport with signed handshakes, chain-ID separation, and signed message broadcast
 - Experimental network service with static bootstrap, validated transaction/block/vote routing, bounded duplicate suppression, gossip relay, and bounded block request/response
 
-The P2P integration now includes experimental static bootstrap, gossip relay, and bounded block request/response. It still lacks dynamic peer discovery, authenticated validator roles, fork choice, robust reorganization handling, and production network protections. The consensus engine is a simplified research prototype. It is not a complete proven BFT protocol: it lacks nil votes, valid-round certificates, a durable consensus WAL, networking, validator-set transitions, and formal safety/liveness guarantees. It must not secure real assets.
+The P2P integration now includes experimental static bootstrap, gossip relay, and bounded block request/response. It still lacks dynamic peer discovery, authenticated validator roles, fork choice, robust reorganization handling, and production network protections. The consensus engine is a simplified research prototype. It is not a complete proven BFT protocol: it lacks nil votes, complete timeout certificates, a durable consensus WAL, validator-set transitions, and formal safety/liveness guarantees. It must not secure real assets.
 
 ## Requirements
 
