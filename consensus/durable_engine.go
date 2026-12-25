@@ -40,6 +40,7 @@ type durableEngineState struct {
 	Evidence []EquivocationEvidence
 	Timeouts map[uint64][]TimeoutMessage
 	TimeoutCertificates map[uint64]TimeoutCertificate
+	TimeoutEvidence []TimeoutEquivocationEvidence
 }
 
 type durableEnvelope struct {
@@ -47,7 +48,7 @@ type durableEnvelope struct {
 	SHA256 string
 }
 
-const durableEngineVersion = 3
+const durableEngineVersion = 4
 
 var (
 	ErrDurableState = errors.New("invalid durable consensus state")
@@ -92,6 +93,7 @@ func cloneRoundEngine(e *RoundEngine) *RoundEngine {
 		for i, m := range messages { out.timeouts[round][i] = cloneTimeoutMessage(m) }
 	}
 	for round, cert := range e.timeoutCertificates { out.timeoutCertificates[round] = cloneTimeoutCertificate(cert) }
+	out.timeoutEvidence = e.TimeoutEvidence()
 	for i, item := range e.evidence {
 		out.evidence[i] = EquivocationEvidence{First: cloneVote(item.First), Second: cloneVote(item.Second)}
 	}
@@ -106,6 +108,7 @@ func stateFromEngine(e *RoundEngine) durableEngineState {
 		Prevotes: cloneVoteMap(e.prevotes), Precommits: cloneVoteMap(e.precommits),
 		Seen: make(map[string]Vote, len(e.seen)), Evidence: make([]EquivocationEvidence, len(e.evidence)),
 		Timeouts: make(map[uint64][]TimeoutMessage, len(e.timeouts)), TimeoutCertificates: make(map[uint64]TimeoutCertificate, len(e.timeoutCertificates)),
+		TimeoutEvidence: e.TimeoutEvidence(),
 	}
 	for k, v := range e.seen { state.Seen[k] = cloneVote(v) }
 	for round, messages := range e.timeouts { state.Timeouts[round] = make([]TimeoutMessage, len(messages)); for i, m := range messages { state.Timeouts[round][i] = cloneTimeoutMessage(m) } }
@@ -228,6 +231,29 @@ func recoverDurableState(path string, set *ValidatorSet) (*RoundEngine, error) {
 			}
 		}
 		e.timeoutCertificates[round] = cloneTimeoutCertificate(cert)
+	}
+	// Validate and restore timeout equivocation evidence. The first decision
+	// must be the one retained in the timeout journal; the second is preserved
+	// as signed evidence but is never admitted into the certificate set.
+	for _, item := range s.TimeoutEvidence {
+		a, b := item.First, item.Second
+		if a.Verify(set, s.ChainID, s.Height) != nil || b.Verify(set, s.ChainID, s.Height) != nil ||
+			a.Round != b.Round || string(a.ValidatorPublicKey) != string(b.ValidatorPublicKey) ||
+			a.LockedRound == b.LockedRound && a.LockedHash == b.LockedHash {
+			return nil, ErrDurableState
+		}
+		found := false
+		for _, stored := range e.timeouts[a.Round] {
+			if string(stored.ValidatorPublicKey) == string(a.ValidatorPublicKey) &&
+				bytes.Equal(stored.signingBytes(), a.signingBytes()) && bytes.Equal(stored.Signature, a.Signature) {
+				found = true
+				break
+			}
+		}
+		if !found { return nil, ErrDurableState }
+		e.timeoutEvidence = append(e.timeoutEvidence, TimeoutEquivocationEvidence{
+			First: cloneTimeoutMessage(a), Second: cloneTimeoutMessage(b),
+		})
 	}
 	// Round advancement is strictly one step per verified timeout certificate.
 	// Therefore every completed round below the recovered current round must
@@ -353,13 +379,20 @@ func (d *DurableRoundEngine) AddTimeout(m TimeoutMessage) (TimeoutCertificate, b
 	defer d.mu.Unlock()
 	next := cloneRoundEngine(d.engine)
 	cert, advanced, transitionErr := next.AddTimeout(m)
-	if transitionErr != nil && !errors.Is(transitionErr, ErrDuplicateVote) { return TimeoutCertificate{}, false, transitionErr }
-	if errors.Is(transitionErr, ErrDuplicateVote) { return TimeoutCertificate{}, false, transitionErr }
+	if transitionErr != nil && !errors.Is(transitionErr, ErrEquivocation) { return TimeoutCertificate{}, false, transitionErr }
 	if err := d.persistNext(next); err != nil { return TimeoutCertificate{}, false, err }
 	d.engine = next
+	if transitionErr != nil { return TimeoutCertificate{}, false, transitionErr }
 	return cert, advanced, nil
 }
 
+
+// TimeoutEvidence returns defensive copies of persisted timeout equivocation evidence.
+func (d *DurableRoundEngine) TimeoutEvidence() []TimeoutEquivocationEvidence {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.engine.TimeoutEvidence()
+}
 
 // TimeoutCertificate returns a defensive copy of the verified certificate
 // that advanced the engine from the specified round.
