@@ -19,20 +19,23 @@ type ReceiptMerkleProof struct {
 	Siblings []MerkleSibling `json:"siblings"`
 }
 
-func receiptLeafHash(id, code string) [32]byte {
-	data:=append([]byte("GENESIS-RECEIPT-LEAF-v1"),[]byte(id)...)
-	data=append(data,0)
-	data=append(data,[]byte(code)...)
-	return sha256.Sum256(data)
+func receiptLeafHash(receipt TransactionReceipt) [32]byte {
+ data:=append([]byte("GENESIS-RECEIPT-LEAF-v2"),0)
+ appendString:=func(value string){var size [4]byte;binary.BigEndian.PutUint32(size[:],uint32(len(value)));data=append(data,size[:]...);data=append(data,[]byte(value)...)}
+ appendUint:=func(value uint64){var raw [8]byte;binary.BigEndian.PutUint64(raw[:],value);data=append(data,raw[:]...)}
+ appendString(receipt.TransactionID);appendUint(receipt.BlockHeight);appendUint(uint64(receipt.TransactionIndex))
+ appendString(receipt.Status);appendString(receipt.Code);appendString(receipt.Sender);appendString(receipt.Recipient)
+ appendUint(receipt.Amount);appendUint(receipt.ResourceUnits);appendUint(receipt.SenderBalanceBefore);appendUint(receipt.SenderBalanceAfter)
+ appendUint(receipt.RecipientBalanceBefore);appendUint(receipt.RecipientBalanceAfter);appendUint(receipt.FeeCharged);appendUint(receipt.BaseFeeBurned);appendUint(receipt.PriorityFeePaid)
+ return sha256.Sum256(data)
 }
-
 func receiptNodeHash(left,right [32]byte) [32]byte {
 	data:=append([]byte("GENESIS-RECEIPT-NODE-v2"),left[:]...)
 	data=append(data,right[:]...)
 	return sha256.Sum256(data)
 }
 
-func emptyReceiptRoot() [32]byte { return sha256.Sum256([]byte("GENESIS-RECEIPT-EMPTY-v1")) }
+func emptyReceiptRoot() [32]byte { return sha256.Sum256([]byte("GENESIS-RECEIPT-EMPTY-v2")) }
 
 func receiptRootForReceipts(receipts []TransactionReceipt) string {
 	if len(receipts)==0 { root:=emptyReceiptRoot();return hex.EncodeToString(root[:]) }
@@ -76,7 +79,7 @@ func (b Block) ReceiptProof(id string) (ReceiptMerkleProof,error) {
 	for i,r:=range receipts { if r.TransactionID==id { index=i } }
 	if index<0 { return ReceiptMerkleProof{},ErrReceiptProofNotFound }
 	level:=make([][32]byte,len(receipts))
-	for i,r:=range receipts { level[i]=receiptLeafHash(r.TransactionID,r.Code) }
+	for i,r:=range receipts { level[i]=receiptLeafHash(r) }
 	proof:=ReceiptMerkleProof{TransactionID:id,Code:receipts[index].Code,Receipt:receipts[index],Index:uint64(index),TotalLeaves:uint64(len(receipts)),Siblings:make([]MerkleSibling,0)}
 	position:=index
 	for len(level)>1 {
