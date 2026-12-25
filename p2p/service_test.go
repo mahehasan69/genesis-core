@@ -137,6 +137,73 @@ func TestSixNodeGossipAndHeartbeatHealth(t *testing.T) {
 	if pruned:=nodes[0].PruneIdlePeers(time.Hour);pruned!=0{t.Fatalf("healthy peer was pruned: %d",pruned)}
 }
 
+func TestEightNodeGossipAndHeartbeatHealth(t *testing.T) {
+	const count=8
+	nodes:=make([]*Node,count)
+	services:=make([]*Service,count)
+	var received [count]atomic.Int32
+	for i:=0;i<count;i++ {
+		_,key:=keyPair(t)
+		n,err:=NewNode("genesis-eight-node",key,nil);if err!=nil{t.Fatal(err)}
+		nodes[i]=n;idx:=i
+		s,err:=NewService(ServiceConfig{Node:n,ValidateTransaction:func(core.Transaction)error{received[idx].Add(1);return nil}})
+		if err!=nil{t.Fatal(err)}
+		services[i]=s
+		if err=n.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	}
+	defer func(){for _,n:=range nodes{_ = n.Close()}}()
+	for i:=1;i<count;i++ {if err:=nodes[i-1].Connect(nodes[i].Addr());err!=nil{t.Fatal(err)}}
+	_,sender:=keyPair(t);recipient,_:=keyPair(t)
+	tx:=core.Transaction{Recipient:recipient,Amount:11,Nonce:1}
+	if err:=tx.Sign(sender);err!=nil{t.Fatal(err)}
+	if err:=services[0].BroadcastTransaction(tx);err!=nil{t.Fatal(err)}
+	deadline:=time.After(5*time.Second)
+	for {
+		all:=true
+		for i:=range received {if received[i].Load()!=1{all=false}}
+		if all{break}
+		select{case <-deadline:t.Fatalf("eight-node gossip incomplete: %d %d %d %d %d %d %d %d",received[0].Load(),received[1].Load(),received[2].Load(),received[3].Load(),received[4].Load(),received[5].Load(),received[6].Load(),received[7].Load());case <-time.After(10*time.Millisecond):}
+	}
+	if err:=nodes[0].PingPeers();err!=nil{t.Fatal(err)}
+	time.Sleep(30*time.Millisecond)
+	if len(nodes[0].PeerStatuses())!=1{t.Fatal("peer health snapshot missing connected peer")}
+}
+
+func TestNetworkPartitionAndRejoin(t *testing.T) {
+	nodes:=make([]*Node,4)
+	services:=make([]*Service,4)
+	var received [4]atomic.Int32
+	for i:=range nodes {
+		_,key:=keyPair(t)
+		n,err:=NewNode("genesis-partition",key,nil);if err!=nil{t.Fatal(err)}
+		nodes[i]=n;idx:=i
+		s,err:=NewService(ServiceConfig{Node:n,ValidateTransaction:func(core.Transaction)error{received[idx].Add(1);return nil}})
+		if err!=nil{t.Fatal(err)}
+		services[i]=s
+		if err=n.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	}
+	defer func(){for _,n:=range nodes{_ = n.Close()}}()
+	if err:=nodes[0].Connect(nodes[1].Addr());err!=nil{t.Fatal(err)}
+	if err:=nodes[2].Connect(nodes[3].Addr());err!=nil{t.Fatal(err)}
+	_,sender:=keyPair(t);recipient,_:=keyPair(t)
+	first:=core.Transaction{Recipient:recipient,Amount:3,Nonce:1}
+	if err:=first.Sign(sender);err!=nil{t.Fatal(err)}
+	if err:=services[0].BroadcastTransaction(first);err!=nil{t.Fatal(err)}
+	time.Sleep(150*time.Millisecond)
+	if received[2].Load()!=0||received[3].Load()!=0{t.Fatal("transaction crossed an isolated network partition")}
+	if err:=nodes[1].Connect(nodes[2].Addr());err!=nil{t.Fatal(err)}
+	second:=core.Transaction{Recipient:recipient,Amount:4,Nonce:2}
+	if err:=second.Sign(sender);err!=nil{t.Fatal(err)}
+	if err:=services[0].BroadcastTransaction(second);err!=nil{t.Fatal(err)}
+	deadline:=time.After(3*time.Second)
+	for {
+		all:=true
+		for i:=range received{if received[i].Load()!=1{all=false}}
+		if all{break}
+		select{case <-deadline:t.Fatalf("rejoined network did not converge on new gossip: %d %d %d %d",received[0].Load(),received[1].Load(),received[2].Load(),received[3].Load());case <-time.After(10*time.Millisecond):}
+	}
+}
+
 func TestPruneIdlePeer(t *testing.T) {
 	a:=testNode(t,"prune-chain",nil);b:=testNode(t,"prune-chain",nil)
 	if err:=b.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
