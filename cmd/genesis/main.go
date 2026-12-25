@@ -60,6 +60,8 @@ func initNode(args []string) error {
 	genesisBalance:=fs.Uint64("genesis-balance",1000000,"genesis balance assigned to genesis-account")
 	devMode:=fs.Bool("dev-mode",true,"enable unsafe local manual block production")
 	seedList:=fs.String("seeds","","comma-separated static peer addresses")
+	validatorList:=fs.String("validators","","comma-separated initial validator public keys in hex")
+	validatorPower:=fs.Uint64("validator-power",1,"power assigned to each initial validator")
 	if err:=fs.Parse(args);err!=nil{return err}
 	allocations:=map[string]uint64{}
 	if *genesisAccount!="" {
@@ -69,9 +71,17 @@ func initNode(args []string) error {
 	}
 	seeds:=[]string{}
 	for _,seed:=range strings.Split(*seedList,","){if seed=strings.TrimSpace(seed);seed!=""{seeds=append(seeds,seed)}}
-	cfg:=nodeapp.Config{ChainID:*chainID,DataDir:*dataDir,ListenAddress:*listen,APIAddress:*api,Seeds:seeds,PoolCapacity:10000,GenesisAllocations:allocations,DevMode:*devMode}
+	validators:=[]nodeapp.GenesisValidatorConfig{}
+	for _,value:=range strings.Split(*validatorList,",") {
+		value=strings.ToLower(strings.TrimSpace(value))
+		if value=="" { continue }
+		raw,err:=hex.DecodeString(value)
+		if err!=nil || len(raw)!=ed25519.PublicKeySize || *validatorPower==0 { return errors.New("validators must be 32-byte hex public keys and validator-power must be positive") }
+		validators=append(validators,nodeapp.GenesisValidatorConfig{PublicKey:value,Power:*validatorPower})
+	}
+	cfg:=nodeapp.Config{ChainID:*chainID,DataDir:*dataDir,ListenAddress:*listen,APIAddress:*api,Seeds:seeds,PoolCapacity:10000,GenesisAllocations:allocations,GenesisValidators:validators,DevMode:*devMode}
 	if err:=nodeapp.Init(*configPath,cfg);err!=nil{return err}
-	fmt.Printf("Initialized node configuration: %s\nData directory: %s\nChain ID: %s\nGenesis fingerprint: %s\n",*configPath,*dataDir,*chainID,cfg.GenesisHash)
+	fmt.Printf("Initialized node configuration: %s\nData directory: %s\nChain ID: %s\nInitial validators: %d\nGenesis fingerprint: %s\n",*configPath,*dataDir,*chainID,len(cfg.GenesisValidators),cfg.GenesisHash)
 	fmt.Println("Keep this node's node.key private. All nodes on the same network must use the same chain ID and genesis fingerprint.")
 	return nil
 }
