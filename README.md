@@ -121,4 +121,4 @@ Block producers include deterministic execution receipts; validators independent
 
 ### Validator-signed commit certificates (4.7)
 
-`consensus.CommitCertificate` verifies canonical signed precommit sets against a validator-set fingerprint and strict greater-than-two-thirds weighted quorum. The `lightclient` package verifies header chains from a trusted anchor with a certificate for every header. See [Genesis 4.7](docs/COMMIT-CERTIFICATES-v4.7.md). Dynamic validator-set transitions remain unsupported.
+`consensus.CommitCertificate` verifies canonical signed precommit sets against a validator-set fingerprint and strict greater-than-two-thirds weighted quorum. Validator `Driver` instances can reconstruct certificates from their durable precommit journal, and the `lightclient` package verifies header chains from a trusted anchor with a certificate for every header. See [Genesis 4.7](docs/COMMIT-CERTIFICATES-v4.7.md). Dynamic validator-set transitions remain unsupported.
