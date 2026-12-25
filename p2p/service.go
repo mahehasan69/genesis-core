@@ -39,6 +39,8 @@ type ServiceConfig struct {
 	HandleProposal func(consensus.Proposal) error
 	BlocksFrom func(uint64, int) ([]core.Block, error)
 	ApplySyncedBlock func(core.Block) error
+	// SyncAnchor returns the next expected height and its parent hash before a batch is applied.
+	SyncAnchor func() (uint64, string, error)
 	SeenLimit int
 }
 
@@ -115,11 +117,13 @@ func (s *Service) handle(m Message) {
 	case MessageProposal:
 		var proposal consensus.Proposal
 		if json.Unmarshal(m.Payload,&proposal)!=nil || proposal.Verify(s.cfg.Validators,s.cfg.Node.chainID,proposal.Height)!=nil { return }
+		if hex.EncodeToString(proposal.ProposerPublicKey)!=m.From { return }
 		if s.cfg.HandleProposal!=nil && s.cfg.HandleProposal(proposal)!=nil { return }
 		_ = s.cfg.Node.Broadcast(m.Type,proposal)
 	case MessageVote:
 		var vote consensus.Vote
 		if json.Unmarshal(m.Payload,&vote)!=nil || vote.Verify(s.cfg.Validators)!=nil { return }
+		if hex.EncodeToString(vote.ValidatorPublicKey)!=m.From { return }
 		if s.cfg.HandleVote!=nil && s.cfg.HandleVote(vote)!=nil { return }
 		_ = s.cfg.Node.Broadcast(m.Type,vote)
 	case MessageBlockRequest:
@@ -130,9 +134,18 @@ func (s *Service) handle(m Message) {
 		_ = s.cfg.Node.Broadcast(MessageBlockBatch,blocks)
 	case MessageBlockBatch:
 		var blocks []core.Block
-		if json.Unmarshal(m.Payload,&blocks)!=nil || len(blocks)>maxSyncBatch || s.cfg.ApplySyncedBlock==nil { return }
+		if json.Unmarshal(m.Payload,&blocks)!=nil || len(blocks)==0 || len(blocks)>maxSyncBatch || s.cfg.ApplySyncedBlock==nil || s.cfg.SyncAnchor==nil { return }
+		expectedHeight, parentHash, err := s.cfg.SyncAnchor()
+		if err!=nil || expectedHeight==0 || parentHash=="" { return }
+		// Validate the complete batch before applying any block, preventing a malformed
+		// tail from causing a partially accepted response.
 		for _,block:=range blocks {
-			if !block.VerifyHash() || s.cfg.ApplySyncedBlock(block)!=nil { return }
+			if block.Height!=expectedHeight || block.PreviousHash!=parentHash || !block.VerifyHash() { return }
+			expectedHeight++
+			parentHash=block.Hash
+		}
+		for _,block:=range blocks {
+			if s.cfg.ApplySyncedBlock(block)!=nil { return }
 		}
 	}
 }
@@ -160,6 +173,7 @@ func (s *Service) BroadcastBlock(block core.Block) error {
 
 func (s *Service) BroadcastProposal(proposal consensus.Proposal) error {
 	if err:=proposal.Verify(s.cfg.Validators,s.cfg.Node.chainID,proposal.Height);err!=nil{return err}
+	if hex.EncodeToString(proposal.ProposerPublicKey)!=s.cfg.Node.ID(){return consensus.ErrInvalidProposal}
 	id:=payloadID(MessageProposal,mustJSON(proposal))
 	if !s.remember(id){return ErrDuplicateMessage}
 	return s.cfg.Node.BroadcastProposal(proposal)
@@ -167,6 +181,7 @@ func (s *Service) BroadcastProposal(proposal consensus.Proposal) error {
 
 func (s *Service) BroadcastVote(vote consensus.Vote) error {
 	if err:=vote.Verify(s.cfg.Validators);err!=nil{return err}
+	if hex.EncodeToString(vote.ValidatorPublicKey)!=s.cfg.Node.ID(){return consensus.ErrUnknownValidator}
 	id:=payloadID(MessageVote,mustJSON(vote))
 	if !s.remember(id){return ErrDuplicateMessage}
 	return s.cfg.Node.BroadcastVote(vote)
