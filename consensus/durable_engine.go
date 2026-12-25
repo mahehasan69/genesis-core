@@ -47,7 +47,7 @@ type durableEnvelope struct {
 	SHA256 string
 }
 
-const durableEngineVersion = 1
+const durableEngineVersion = 2
 
 var (
 	ErrDurableState = errors.New("invalid durable consensus state")
