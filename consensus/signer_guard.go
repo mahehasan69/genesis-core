@@ -1,0 +1,87 @@
+package consensus
+
+import (
+ "bufio"
+ "crypto/ed25519"
+ "encoding/hex"
+ "encoding/json"
+ "errors"
+ "fmt"
+ "os"
+ "sync"
+)
+
+var ErrDoubleSign = errors.New("refusing to sign a conflicting vote")
+var ErrSignerClosed = errors.New("signer guard is closed")
+
+// SignerGuard persists a validator decision before returning its vote signature.
+type SignerGuard struct {
+ mu sync.Mutex
+ file *os.File
+ chainID string
+ privateKey ed25519.PrivateKey
+ publicKey ed25519.PublicKey
+ decisions map[string]string
+ closed bool
+}
+
+type signerDecision struct {
+ ChainID string
+ PublicKey string
+ Height uint64
+ Round uint64
+ Step Step
+ BlockHash string
+}
+
+func signerDecisionKey(height, round uint64, step Step) string { return fmt.Sprintf("%d/%d/%d",height,round,step) }
+
+func OpenSignerGuard(path, chainID string, privateKey ed25519.PrivateKey) (*SignerGuard,error) {
+ if path=="" || chainID=="" || len(privateKey)!=ed25519.PrivateKeySize { return nil,ErrInvalidVote }
+ key:=append(ed25519.PrivateKey(nil),privateKey...)
+ pub:=append(ed25519.PublicKey(nil),key.Public().(ed25519.PublicKey)... )
+ f,err:=os.OpenFile(path,os.O_CREATE|os.O_RDWR|os.O_APPEND,0600); if err!=nil{return nil,err}
+ if err=f.Chmod(0600);err!=nil{f.Close();return nil,err}
+ g:=&SignerGuard{file:f,chainID:chainID,privateKey:key,publicKey:pub,decisions:make(map[string]string)}
+ if err=g.recover();err!=nil{f.Close();return nil,err}
+ return g,nil
+}
+
+func (g *SignerGuard) recover() error {
+ if _,err:=g.file.Seek(0,0);err!=nil{return err}
+ scanner:=bufio.NewScanner(g.file);scanner.Buffer(make([]byte,4096),64*1024)
+ line:=0
+ for scanner.Scan(){
+  line++;var d signerDecision
+  if err:=json.Unmarshal(scanner.Bytes(),&d);err!=nil{return fmt.Errorf("signer journal line %d corrupt: %w",line,err)}
+  if d.ChainID!=g.chainID || d.PublicKey!=hex.EncodeToString(g.publicKey) || d.Height==0 || (d.Step!=Prevote && d.Step!=Precommit) || d.BlockHash=="" {return fmt.Errorf("signer journal line %d has incompatible context",line)}
+  k:=signerDecisionKey(d.Height,d.Round,d.Step)
+  if old,ok:=g.decisions[k];ok && old!=d.BlockHash{return fmt.Errorf("conflicting signer journal decisions at line %d",line)}
+  g.decisions[k]=d.BlockHash
+ }
+ if err:=scanner.Err();err!=nil{return fmt.Errorf("read signer journal: %w",err)}
+ _,err:=g.file.Seek(0,2);return err
+}
+
+// SignVote permits exact retries but refuses a conflicting block at the same height/round/step.
+func (g *SignerGuard) SignVote(height,round uint64,step Step,blockHash string)(Vote,error){
+ g.mu.Lock();defer g.mu.Unlock()
+ if g.closed{return Vote{},ErrSignerClosed}
+ v:=Vote{ChainID:g.chainID,Height:height,Round:round,Step:step,BlockHash:blockHash}
+ if err:=v.validateFields();err!=nil{return Vote{},err}
+ k:=signerDecisionKey(height,round,step)
+ if old,ok:=g.decisions[k];ok && old!=blockHash{return Vote{},ErrDoubleSign}
+ if _,ok:=g.decisions[k];!ok{
+  d:=signerDecision{ChainID:g.chainID,PublicKey:hex.EncodeToString(g.publicKey),Height:height,Round:round,Step:step,BlockHash:blockHash}
+  data,err:=json.Marshal(d);if err!=nil{return Vote{},err};data=append(data,byte('\n'))
+  n,err:=g.file.Write(data);if err!=nil{return Vote{},err};if n!=len(data){return Vote{},errors.New("short signer journal write")}
+  if err=g.file.Sync();err!=nil{return Vote{},err};g.decisions[k]=blockHash
+ }
+ if err:=SignVote(&v,g.privateKey);err!=nil{return Vote{},err};return v,nil
+}
+
+func (g *SignerGuard) Close()error{
+ g.mu.Lock();defer g.mu.Unlock();if g.closed{return nil};g.closed=true
+ for i:=range g.privateKey{g.privateKey[i]=0};g.privateKey=nil
+ return g.file.Close()
+}
