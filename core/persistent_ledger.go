@@ -21,7 +21,7 @@ var (
 	ErrLedgerChainMismatch = errors.New("configured chain identifier does not match persisted ledger")
 )
 
-const persistentLedgerVersion = 2
+const persistentLedgerVersion = 3
 
 type persistentLedgerState struct {
 	Version int
@@ -62,7 +62,7 @@ func cloneBlock(b Block) Block {
 }
 
 func cloneLedger(src *Ledger) *Ledger {
-	out := &Ledger{accounts: make(map[string]Account, len(src.accounts)), blocks: make([]Block, len(src.blocks)), chainID:src.chainID}
+	out := &Ledger{accounts: make(map[string]Account, len(src.accounts)), blocks: make([]Block, len(src.blocks)), chainID:src.chainID, feePolicy:src.feePolicy}
 	for k, v := range src.accounts { out.accounts[k] = v }
 	for i, b := range src.blocks { out.blocks[i] = cloneBlock(b) }
 	out.receipts = make(map[string]TransactionReceipt,len(src.receipts))
