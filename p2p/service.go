@@ -139,8 +139,12 @@ func (s *Service) handle(m Message) {
 		if s.cfg.ProcessProposal != nil {
 			vote, err := s.cfg.ProcessProposal(proposal)
 			if err != nil { return }
-			_ = s.cfg.Node.Broadcast(m.Type, proposal)
-			if vote != nil { _ = s.BroadcastVote(*vote) }
+			// Keep socket fan-out off the peer's read loop. Preserve proposal-
+			// before-vote ordering within this relay task.
+			go func() {
+				_ = s.cfg.Node.Broadcast(m.Type, proposal)
+				if vote != nil { _ = s.BroadcastVote(*vote) }
+			}()
 			return
 		}
 		if s.cfg.HandleProposal!=nil && s.cfg.HandleProposal(proposal)!=nil { return }
@@ -149,12 +153,13 @@ func (s *Service) handle(m Message) {
 		var timeout consensus.TimeoutMessage
 		if json.Unmarshal(m.Payload, &timeout) != nil || timeout.Verify(s.cfg.Validators, s.cfg.Node.chainID, timeout.Height) != nil { return }
 		if hex.EncodeToString(timeout.ValidatorPublicKey) != m.From { return }
-		// Relay every authenticated timeout without blocking this peer's read
-		// loop. Simultaneous full-mesh relays can otherwise form a cycle of
-		// synchronous socket writes and prevent validators from reading the
-		// remaining votes needed to assemble the quorum certificate.
-		go func() { _ = s.cfg.Node.Broadcast(m.Type, timeout) }()
-		if s.cfg.ProcessTimeout != nil { _ = s.cfg.ProcessTimeout(timeout) }
+		// Process and relay outside the peer's read loop. Concurrent full-mesh
+		// socket fan-out and durable fsyncs must not prevent this connection from
+		// reading the other validators' timeout messages.
+		go func() {
+			if s.cfg.ProcessTimeout != nil { _ = s.cfg.ProcessTimeout(timeout) }
+			_ = s.cfg.Node.Broadcast(m.Type, timeout)
+		}()
 	case MessageVote:
 		var vote consensus.Vote
 		if json.Unmarshal(m.Payload,&vote)!=nil || vote.Verify(s.cfg.Validators)!=nil { return }
@@ -162,11 +167,15 @@ func (s *Service) handle(m Message) {
 		if s.cfg.ProcessVote != nil {
 			out, action, err := s.cfg.ProcessVote(vote)
 			if err != nil && !errors.Is(err, consensus.ErrEquivocation) && !errors.Is(err, consensus.ErrDuplicateVote) && !errors.Is(err, consensus.ErrAlreadyCommitted) { return }
-			_ = s.cfg.Node.Broadcast(m.Type, vote)
-			if out != nil { _ = s.BroadcastVote(*out) }
 			if action.Kind == consensus.ActionCommit && s.cfg.OnConsensusCommit != nil {
 				_ = s.cfg.OnConsensusCommit(action)
 			}
+			// Preserve received-vote then generated-vote relay order, without
+			// blocking the socket reader while peers fan out their own votes.
+			go func() {
+				_ = s.cfg.Node.Broadcast(m.Type, vote)
+				if out != nil { _ = s.BroadcastVote(*out) }
+			}()
 			return
 		}
 		if s.cfg.HandleVote!=nil && s.cfg.HandleVote(vote)!=nil { return }
