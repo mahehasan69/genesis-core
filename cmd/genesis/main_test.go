@@ -186,3 +186,27 @@ func TestTransactionProofCommandVerifiesInclusionAndTrustedBlockHash(t *testing.
 	response["proof"]=proof
 	if err:=transactionProofCommand([]string{"--id",tx.ID(),"--block-hash",hex.EncodeToString(make([]byte,32)),"--api",server.URL});err==nil { t.Fatal("proof for untrusted block hash was accepted") }
 }
+
+ 
+func TestVerifyHeadersCommandChecksTrustedParentChain(t *testing.T) {
+	genesis:=core.NewBlock(0,"",nil)
+	genesis.GenesisStateRoot="trusted-genesis-state"
+	genesis.Hash=genesis.CalculateHash()
+	block:=core.NewBlock(1,genesis.Hash,nil)
+	block.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit
+	block.Hash=block.CalculateHash()
+	headers:=[]core.BlockHeader{block.Header()}
+	server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		w.Header().Set("Content-Type","application/json")
+		_ = json.NewEncoder(w).Encode(headers)
+	}))
+	defer server.Close()
+	args:=[]string{"--from=1","--to=1","--trusted-height=0","--trusted-hash",genesis.Hash,"--api",server.URL}
+	if err:=verifyHeadersCommand(args);err!=nil { t.Fatalf("valid header chain was rejected: %v",err) }
+	bad:=headers[0]
+	bad.PreviousHash="00"
+	bad.Hash=bad.CalculateHash()
+	headers[0]=bad
+	if err:=verifyHeadersCommand(args);err==nil { t.Fatal("header chain with wrong parent was accepted") }
+	if err:=verifyHeadersCommand([]string{"--from=1","--to=2000","--trusted-height=0","--trusted-hash",genesis.Hash,"--api",server.URL});err==nil { t.Fatal("unbounded header range was accepted") }
+}
