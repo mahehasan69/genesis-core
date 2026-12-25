@@ -11,8 +11,9 @@ Genesis Core is an experimental, original Layer-1 blockchain implementation buil
 - Basic account balances and nonces
 - Sequential block linking and validation
 - In-memory ledger and deterministic genesis block
+- Append-only local block archive with reload and chain-integrity checks
 
-Consensus, peer-to-peer networking, persistent storage, validator economics, wallet software, RPC APIs, and an explorer are not implemented yet.
+Consensus, peer-to-peer networking, persistent account-state recovery, validator economics, wallet software, RPC APIs, and an explorer are not implemented yet. The local block archive is experimental and is not production database storage.
 
 ## Requirements
 
