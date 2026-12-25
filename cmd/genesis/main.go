@@ -41,6 +41,7 @@ func run(args []string) error {
 	case "account": return queryValueCommand(args[1:],"account","/account","address","address",validatePublicKeyHex)
 	case "proof": return accountProofCommand(args[1:])
 	case "tx-proof": return transactionProofCommand(args[1:])
+	case "verify-headers": return verifyHeadersCommand(args[1:])
 	case "block": return queryValueCommand(args[1:],"block","/block","height","height",validateHeight)
 	case "block-header": return queryValueCommand(args[1:],"block-header","/block-header","height","height",validateHeight)
 	case "transaction": return queryValueCommand(args[1:],"transaction","/transaction","id","transaction ID",validateHashHex)
@@ -56,7 +57,7 @@ func run(args []string) error {
 
 func usage() {
 	fmt.Println("Genesis Core — experimental local node")
-	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, account, proof, tx-proof, block, block-header, blocks, transaction, receipt, block-summary, wallet, transfer")
+	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, account, proof, tx-proof, verify-headers, block, block-header, blocks, transaction, receipt, block-summary, wallet, transfer")
 	fmt.Println("Use 'genesis <command> -h' for command flags.")
 }
 
@@ -111,6 +112,24 @@ func startNode(args []string) error {
 	fmt.Println("Press Ctrl+C to stop.")
 	<-ctx.Done()
 	return runtime.Close()
+}
+
+func verifyHeadersCommand(args []string) error {
+	fs:=flag.NewFlagSet("verify-headers",flag.ContinueOnError)
+	api:=fs.String("api","http://127.0.0.1:8545","node HTTP API base URL")
+	from:=fs.Uint64("from",1,"first header height to verify")
+	to:=fs.Uint64("to",0,"last header height to verify")
+	trustedHeight:=fs.Uint64("trusted-height",0,"height of independently trusted anchor")
+	trustedHash:=fs.String("trusted-hash","","hash of independently trusted anchor")
+	if err:=fs.Parse(args);err!=nil{return err}
+	if err:=validateHashHex(*trustedHash);err!=nil{return fmt.Errorf("--trusted-hash %w",err)}
+	if *to<*from || *to-*from>=core.MaxLedgerQueryRange{return errors.New("header range must be ascending and within the bounded query limit")}
+	url:=strings.TrimRight(*api,"/")+"/block-headers?from="+strconv.FormatUint(*from,10)+"&to="+strconv.FormatUint(*to,10)
+	var headers []core.BlockHeader
+	if err:=apiJSON(url,http.MethodGet,nil,&headers);err!=nil{return err}
+	if err:=core.VerifyHeaderChain(headers,*trustedHeight,*trustedHash);err!=nil{return err}
+	fmt.Printf("Verified %d block headers from height %d through %d against trusted anchor %d.\n",len(headers),*from,*to,*trustedHeight)
+	return nil
 }
 
 func transactionProofCommand(args []string) error {
