@@ -47,7 +47,8 @@ func (a *APIServer) handler() http.Handler {
 		address:=r.URL.Query().Get("address")
 		raw,err:=hex.DecodeString(address)
 		if err!=nil || len(raw)!=32 || hex.EncodeToString(raw)!=address {http.Error(w,"address must be a 32-byte lowercase hex public key",http.StatusBadRequest);return}
-		writeJSON(w,map[string]any{"address":address,"account":a.runtime.Ledger.Account(address)})
+		account:=a.runtime.Ledger.Account(address)
+		writeJSON(w,map[string]any{"address":address,"account":map[string]uint64{"balance":account.Balance,"nonce":account.Nonce}})
 	})
 	mux.HandleFunc("/block",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
