@@ -44,7 +44,7 @@ func calculateConfigGenesisHash(cfg Config) (string, error) {
 		}
 		validators = append(validators, core.GenesisValidator{PublicKey:publicKey, Power:validator.Power})
 	}
-	fingerprint, err := core.CalculateGenesisHashWithValidators(cfg.ChainID, cfg.GenesisAllocations, validators)
+	fingerprint, err := core.CalculateGenesisHashWithValidatorsAndFeePolicy(cfg.ChainID, cfg.GenesisAllocations, validators, core.DefaultFeePolicy())
 	if err != nil { return "", ErrInvalidConfig }
 	return fingerprint, nil
 }
