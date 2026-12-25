@@ -59,6 +59,7 @@ func initNode(args []string) error {
 	genesisAccount:=fs.String("genesis-account","","hex Ed25519 public key funded at genesis")
 	genesisBalance:=fs.Uint64("genesis-balance",1000000,"genesis balance assigned to genesis-account")
 	devMode:=fs.Bool("dev-mode",true,"enable unsafe local manual block production")
+	seedList:=fs.String("seeds","","comma-separated static peer addresses")
 	if err:=fs.Parse(args);err!=nil{return err}
 	allocations:=map[string]uint64{}
 	if *genesisAccount!="" {
@@ -66,7 +67,9 @@ func initNode(args []string) error {
 		if *genesisBalance==0{return errors.New("genesis-balance must be positive")}
 		allocations[strings.ToLower(*genesisAccount)]=*genesisBalance
 	}
-	cfg:=nodeapp.Config{ChainID:*chainID,DataDir:*dataDir,ListenAddress:*listen,APIAddress:*api,PoolCapacity:10000,GenesisAllocations:allocations,DevMode:*devMode}
+	seeds:=[]string{}
+	for _,seed:=range strings.Split(*seedList,","){if seed=strings.TrimSpace(seed);seed!=""{seeds=append(seeds,seed)}}
+	cfg:=nodeapp.Config{ChainID:*chainID,DataDir:*dataDir,ListenAddress:*listen,APIAddress:*api,Seeds:seeds,PoolCapacity:10000,GenesisAllocations:allocations,DevMode:*devMode}
 	if err:=nodeapp.Init(*configPath,cfg);err!=nil{return err}
 	fmt.Printf("Initialized node configuration: %s\nData directory: %s\nChain ID: %s\n",*configPath,*dataDir,*chainID)
 	fmt.Println("Keep this node's node.key private. All nodes on the same network must use the same chain ID and genesis allocations.")
