@@ -1,6 +1,7 @@
 package core
 
 import (
+	"crypto/ed25519"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -12,13 +13,16 @@ func TestBoltLedgerRestartAndIndexes(t *testing.T) {
 	path:=filepath.Join(t.TempDir(),"data","genesis.db")
 	genesis:=map[string]uint64{"alice":100}
 	ledger,err:=OpenBoltLedger(path,genesis);if err!=nil{t.Fatal(err)}
-	alice,err:=testKeyPair(t);if err!=nil{t.Fatal(err)}
-	bob,err:=testKeyPair(t);if err!=nil{t.Fatal(err)}
-	tx:=Transaction{Recipient:bob.Public().([]byte),Amount:25,Nonce:1}
-	if err:=tx.Sign(alice);err!=nil{t.Fatal(err)}
+	alicePublic,alicePrivate,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	bobPublic,_,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	genesis[AccountID(alicePublic)]=100
+	ledger.Close()
+	ledger,err=OpenBoltLedger(path,genesis);if err!=nil{t.Fatal(err)}
+	tx:=Transaction{Recipient:bobPublic,Amount:25,Nonce:1}
+	if err:=tx.Sign(alicePrivate);err!=nil{t.Fatal(err)}
 	block:=NewBlock(1,ledger.Blocks()[0].Hash,[]Transaction{tx})
 	if err:=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
-	if got:=ledger.Account(AccountID(bob.Public().([]byte))).Balance;got!=25{t.Fatalf("bob balance %d",got)}
+	if got:=ledger.Account(AccountID(bobPublic)).Balance;got!=25{t.Fatalf("bob balance %d",got)}
 	locationTx,location,err:=ledger.TransactionByID(tx.ID());if err!=nil{t.Fatal(err)}
 	if location.Height!=1 || location.Index!=0 || locationTx.ID()!=tx.ID(){t.Fatal("transaction index mismatch")}
 	root:=ledger.StateRoot()
