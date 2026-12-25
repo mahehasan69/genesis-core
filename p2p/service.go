@@ -386,17 +386,18 @@ func (s *Service) BroadcastTimeoutEvidence(evidence consensus.TimeoutEquivocatio
 // The receiving application callback must reconcile its canonical ledger and
 // durable validator driver before the service activates the new set.
 func (s *Service) BroadcastValidatorSetTransition(header core.BlockHeader,certificate consensus.CommitCertificate,transition consensus.ValidatorSetTransition) error {
+	s.transitionMu.Lock()
+	defer s.transitionMu.Unlock()
+	if header.Height<=s.lastTransitionHeight{return ErrInvalidPayload}
 	current:=s.validatorSet()
 	next,err:=transition.Verify(header,certificate,s.cfg.Node.chainID,current)
 	if err!=nil{return err}
 	if s.cfg.ProcessValidatorSetTransition==nil{return errors.New("validator transition activation callback is required")}
-	id:=payloadID(MessageValidatorSetTransition,mustJSON(validatorSetTransitionMessage{Header:header,Certificate:certificate,Transition:transition}))
-	if !s.remember(id){return ErrDuplicateMessage}
+	message:=validatorSetTransitionMessage{Header:header,Certificate:certificate,Transition:transition}
+	id:=payloadID(MessageValidatorSetTransition,mustJSON(message))
 	if err=s.cfg.ProcessValidatorSetTransition(next,header,certificate,transition);err!=nil{return err}
-	s.transitionMu.Lock()
-	defer s.transitionMu.Unlock()
-	if header.Height<=s.lastTransitionHeight{return ErrInvalidPayload}
 	s.validatorsMu.Lock();s.activeValidators=next;s.validatorsMu.Unlock()
 	s.lastTransitionHeight=header.Height
-	return s.cfg.Node.Broadcast(MessageValidatorSetTransition,validatorSetTransitionMessage{Header:header,Certificate:certificate,Transition:transition})
+	if !s.remember(id){return ErrDuplicateMessage}
+	return s.cfg.Node.Broadcast(MessageValidatorSetTransition,message)
 }
