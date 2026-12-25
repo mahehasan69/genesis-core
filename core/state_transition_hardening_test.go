@@ -37,7 +37,7 @@ func TestCanonicalLedgerRejectsNegativeAndRegressingTimestamps(t *testing.T) {
 	beforeRoot, beforeHeight := l.StateRoot(), uint64(len(l.blocks)-1)
 	second := explicitBlock(2, first.Hash, 99)
 	if err := l.ApplyBlock(second); !errors.Is(err, ErrInvalidBlockTimestamp) { t.Fatalf("expected timestamp regression rejection, got %v", err) }
-	if l.StateRoot() != beforeRoot || l.HeightForTest() != beforeHeight { t.Fatal("rejected timestamp changed canonical state") }
+	if l.StateRoot() != beforeRoot || uint64(len(l.blocks)-1) != beforeHeight { t.Fatal("rejected timestamp changed canonical state") }
 }
 
 func TestCanonicalLedgerRejectsHeightAndNonceOverflow(t *testing.T) {
@@ -52,7 +52,7 @@ func TestCanonicalLedgerRejectsHeightAndNonceOverflow(t *testing.T) {
 	l.accounts[AccountID(pub)] = Account{Balance: 10, Nonce: math.MaxUint64}
 	tx := signedAt(t, priv, bob, 1, 0)
 	if err := l.ApplyBlock(explicitBlock(1, l.Blocks()[0].Hash, 1, tx)); !errors.Is(err, ErrNonceOverflow) { t.Fatalf("expected nonce overflow rejection, got %v", err) }
-	if l.Account(AccountID(pub)).Nonce != math.MaxUint64 || l.HeightForTest() != 0 { t.Fatal("nonce overflow changed state") }
+	if l.Account(AccountID(pub)).Nonce != math.MaxUint64 || uint64(len(l.blocks)-1) != 0 { t.Fatal("nonce overflow changed state") }
 }
 
 func TestCanonicalLedgerRejectsRecipientBalanceOverflowAtomically(t *testing.T) {
@@ -62,7 +62,7 @@ func TestCanonicalLedgerRejectsRecipientBalanceOverflowAtomically(t *testing.T) 
 	tx := signedAt(t, priv, bob, 2, 1)
 	root := l.StateRoot()
 	if err := l.ApplyBlock(explicitBlock(1, l.Blocks()[0].Hash, 1, tx)); !errors.Is(err, ErrInvalidAmount) { t.Fatalf("expected recipient overflow rejection, got %v", err) }
-	if l.StateRoot() != root || l.HeightForTest() != 0 { t.Fatal("overflow rejection published partial state") }
+	if l.StateRoot() != root || uint64(len(l.blocks)-1) != 0 { t.Fatal("overflow rejection published partial state") }
 	if _, err := l.ReceiptByTxID(tx.ID()); !errors.Is(err, ErrReceiptNotFound) { t.Fatalf("rejected transaction produced receipt: %v", err) }
 }
 
