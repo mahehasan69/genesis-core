@@ -39,7 +39,7 @@ func TestInvalidBlockProducesNoReceiptsOrStateChanges(t *testing.T) {
 	block:=NewBlock(1,ledger.Blocks()[0].Hash,[]Transaction{tx})
 	before:=ledger.StateRoot()
 	if err:=ledger.ApplyBlock(block);!errors.Is(err,ErrInsufficientFunds){t.Fatalf("expected insufficient funds, got %v",err)}
-	if ledger.StateRoot()!=before || ledger.Height()!=0 {t.Fatal("invalid block changed canonical state")}
+	if ledger.StateRoot()!=before || len(ledger.Blocks())!=1 {t.Fatal("invalid block changed canonical state")}
 	if _,err:=ledger.ReceiptByTxID(tx.ID());!errors.Is(err,ErrReceiptNotFound){t.Fatalf("invalid block generated receipt: %v",err)}
 }
 
