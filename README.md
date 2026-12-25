@@ -13,6 +13,8 @@ Genesis Core is an experimental, original Layer-1 blockchain implementation buil
 - Signed proposals and prevote/precommit messages
 - Experimental validator signer journal with restart-safe conflict prevention (opt-in; all signing paths must use the guard)
 - Checksummed consensus safety checkpoints with validator-set identity validation
+- Durable consensus transition wrapper that persists proposals, votes, locks, commits, and equivocation evidence before publishing state
+- Concurrent durable-vote and repeated restart/recovery verification
 - Read-only fork analysis that identifies common ancestors without choosing a canonical branch
 - Validator message identity binding between signed consensus payloads and authenticated P2P peer keys
 - Block-sync batch ancestry checks against an application-provided local sync anchor before any block in a batch is applied
@@ -49,4 +51,4 @@ go run ./cmd/genesis
 4. Treat security review and independent audits as prerequisites for any public launch.
 5. Never describe experimental software as secure or production-ready without evidence.
 
-See [Network & Consensus Hardening v0.9](docs/NETWORK-SECURITY-v0.9.md), [Recovery & Fork Analysis v0.8](docs/RECOVERY-v0.8.md), [Consensus Safety v0.8](docs/CONSENSUS-v0.8.md), [Network Integration v0.7](docs/P2P-v0.5.md), [Protocol v0.1](docs/PROTOCOL-v0.1.md), [Consensus Foundations v0.3](docs/CONSENSUS-v0.3.md), and [Consensus Engine v0.4](docs/CONSENSUS-v0.4.md).
+See [Durable Consensus Recovery v1.0](docs/DURABLE-CONSENSUS-v1.0.md), [Network & Consensus Hardening v0.9](docs/NETWORK-SECURITY-v0.9.md), [Recovery & Fork Analysis v0.8](docs/RECOVERY-v0.8.md), [Consensus Safety v0.8](docs/CONSENSUS-v0.8.md), [Network Integration v0.7](docs/P2P-v0.5.md), [Protocol v0.1](docs/PROTOCOL-v0.1.md), [Consensus Foundations v0.3](docs/CONSENSUS-v0.3.md), and [Consensus Engine v0.4](docs/CONSENSUS-v0.4.md).
