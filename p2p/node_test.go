@@ -3,9 +3,10 @@ package p2p
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"bufio"
 	"encoding/json"
+	"strings"
 	"errors"
-	"net"
 	"sync"
 	"testing"
 	"time"
@@ -67,8 +68,6 @@ func TestPeerCanSendConcurrentMessages(t *testing.T){
 }
 
 func TestFrameSizeLimit(t *testing.T){
-	n:=testNode(t,"genesis-test",nil)
-	m,_:=n.signMessage("data",map[string]string{"payload":string(make([]byte,maxFrameBytes))})
-	if _,err:=json.Marshal(m);err==nil && len(m.Payload)>maxFrameBytes{t.Fatal("test setup expected payload over max")}
-	_ = net.IPv4(127,0,0,1)
+	_,err:=readMessage(bufio.NewReader(strings.NewReader(strings.Repeat("x",maxFrameBytes+1)+"\n")))
+	if !errors.Is(err,ErrInvalidMessage){t.Fatalf("expected frame limit error, got %v",err)}
 }
