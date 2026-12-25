@@ -9,7 +9,7 @@ Genesis 3.8 replaces plaintext CLI private-key files with password-encrypted wal
 - Random 12-byte GCM nonce.
 - Wallet version, KDF, iteration count, public address, salt, nonce and ciphertext are stored in strict JSON.
 - The wallet public address is authenticated as AEAD associated data and checked against the decrypted private key.
-- Wallet files are created exclusively with mode 0600; their contents are synced and the containing directory is synced on a best-effort basis where the operating system permits. Existing files are never overwritten.
+- Wallet files are created exclusively with mode 0600; their contents are synced; containing-directory sync is best-effort where the operating system permits. Existing files are never overwritten.
 
 ## CLI usage
 
@@ -20,11 +20,11 @@ export GENESIS_WALLET_PASSWORD='use-a-long-unique-secret'
 genesis wallet --key-file ./wallets/alice.json
 ```
 
-Send a transaction using the encrypted file:
+Send a transaction using the encrypted file. The CLI reads the chain ID and next nonce from the node, obtains a fee quote, and checks the account balance before submission:
 
 ```sh
 export GENESIS_WALLET_PASSWORD='use-a-long-unique-secret'
-genesis transfer --key-file ./wallets/alice.json --chain-id genesis-local-v2 --to <recipient-public-key-hex> --amount 100 --nonce 1 --fee-cap 1000 --tip 2
+genesis transfer --key-file ./wallets/alice.json --to <recipient-public-key-hex> --amount 100 --fee-cap 1000 --tip 2
 ```
 
 Use a different password environment variable name with `--password-env`. Avoid putting passwords directly in command-line arguments, shell history or source control.
