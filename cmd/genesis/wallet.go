@@ -76,7 +76,7 @@ func encryptWallet(privateKey ed25519.PrivateKey, password string) ([]byte, stri
 }
 
 func decryptWallet(data []byte, password string) (ed25519.PrivateKey, error) {
-	if len(password) < 12 { return nil, ErrWalletFormat }
+	if len(password) < 12 || len(data)==0 || len(data)>64<<10 { return nil, ErrWalletFormat }
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	var wallet encryptedWallet
