@@ -14,6 +14,7 @@ var ErrReceiptProofNotFound = errors.New("receipt not found in block")
 type ReceiptMerkleProof struct {
 	TransactionID string `json:"transaction_id"`
 	Code string `json:"code"`
+	Receipt TransactionReceipt `json:"receipt"`
 	Index uint64 `json:"index"`
 	TotalLeaves uint64 `json:"total_leaves"`
 	Siblings []MerkleSibling `json:"siblings"`
