@@ -7,9 +7,9 @@ Genesis 3.0 binds node configuration and peer admission to one deterministic gen
 `core.CalculateGenesisHash` computes a domain-separated SHA-256 commitment over:
 
 - The exact chain identifier.
-- The complete initial allocation set.
+- The complete initial allocation set and (since Genesis 3.2) the initial validator set.
 - Each allocation's canonical lowercase 32-byte Ed25519 public-key address.
-- Each allocation balance.
+- Each allocation balance; each validator public key and voting power.
 
 Allocations are sorted by decoded public-key bytes before hashing, so map iteration order cannot change the result.
 
@@ -21,7 +21,7 @@ The CLI displays the fingerprint after initialization. Operators must distribute
 
 ## Peer admission
 
-P2P protocol v0.8 includes the genesis fingerprint in its signed hello handshake. Nodes with the same chain ID but different genesis fingerprints cannot connect. The runtime uses `NewNodeWithGenesis`; the lower-level `NewNode` remains available for embedded/test networks that deliberately do not configure a genesis fingerprint.
+P2P protocol v0.8 includes the current versioned genesis fingerprint in its signed hello handshake. Nodes with the same chain ID but different genesis fingerprints cannot connect. The runtime uses `NewNodeWithGenesis`; the lower-level `NewNode` remains available for embedded/test networks that deliberately do not configure a genesis fingerprint.
 
 ## Tests
 
