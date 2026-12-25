@@ -1,0 +1,5 @@
+*.db
+*.dat
+*.log
+coverage.out
+.DS_Store
