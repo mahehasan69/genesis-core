@@ -15,7 +15,7 @@ func signedFeeTx(t *testing.T, private ed25519.PrivateKey, recipient ed25519.Pub
 }
 
 func TestFeeQuoteAndLimits(t *testing.T) {
-	sender,private,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	_,private,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
 	recipient,_,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
 	tx:=signedFeeTx(t,private,recipient,8,2)
 	policy:=FeePolicy{BaseFeePerUnit:3,MaxFeePerUnit:10,MaxTipPerUnit:3,MaxTotalFee:10000,RequireFeeAware:true}
@@ -27,7 +27,8 @@ func TestFeeQuoteAndLimits(t *testing.T) {
 	if _,err:=policy.Quote(tooLow,units);!errors.Is(err,ErrFeeBelowBase){t.Fatalf("expected base fee rejection, got %v",err)}
 	tooHigh:=signedFeeTx(t,private,recipient,8,4)
 	if _,err:=policy.Quote(tooHigh,units);!errors.Is(err,ErrFeeLimitExceeded){t.Fatalf("expected tip limit rejection, got %v",err)}
-	if _,err:=policy.Quote(Transaction{Sender:sender},units);!errors.Is(err,ErrFeeAwareRequired){t.Fatalf("expected fee-aware requirement, got %v",err)}
+	legacy:=Transaction{Recipient:recipient,Amount:1,Nonce:1}; if err:=legacy.Sign(private);err!=nil{t.Fatal(err)}
+	if _,err:=policy.Quote(legacy,units);!errors.Is(err,ErrFeeAwareRequired){t.Fatalf("expected fee-aware requirement, got %v",err)}
 }
 
 func TestFeeQuoteOverflowAndZeroBase(t *testing.T) {
