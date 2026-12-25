@@ -1,0 +1,89 @@
+package nodeapp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"time"
+
+	"github.com/mahehasan69/genesis-core/core"
+	"github.com/mahehasan69/genesis-core/mempool"
+)
+
+type APIServer struct {
+	runtime *Runtime
+	server *http.Server
+}
+
+type Status struct {
+	ChainID string `json:"chain_id"`
+	NodeID string `json:"node_id"`
+	Height uint64 `json:"height"`
+	TipHash string `json:"tip_hash"`
+	StateRoot string `json:"state_root"`
+	Peers int `json:"peers"`
+	PendingTransactions int `json:"pending_transactions"`
+	DevMode bool `json:"dev_mode"`
+}
+
+func NewAPIServer(runtime *Runtime) *APIServer { return &APIServer{runtime:runtime} }
+
+func (a *APIServer) handler() http.Handler {
+	mux:=http.NewServeMux()
+	mux.HandleFunc("/health",func(w http.ResponseWriter,r *http.Request){if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return};writeJSON(w,map[string]string{"status":"ok"})})
+	mux.HandleFunc("/status",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		height:=a.runtime.Ledger.Height();tip,err:=a.runtime.Ledger.BlockByHeight(height);if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
+		writeJSON(w,Status{ChainID:a.runtime.Config.ChainID,NodeID:a.runtime.Node.ID(),Height:height,TipHash:tip.Hash,StateRoot:a.runtime.Ledger.StateRoot(),Peers:a.runtime.Node.PeerCount(),PendingTransactions:a.runtime.Pool.Len(),DevMode:a.runtime.Config.DevMode})
+	})
+	mux.HandleFunc("/peers",func(w http.ResponseWriter,r *http.Request){if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return};writeJSON(w,a.runtime.Node.PeerStatuses())})
+	mux.HandleFunc("/tx",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="POST"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		r.Body=http.MaxBytesReader(w,r.Body,1<<20)
+		var tx core.Transaction
+		dec:=json.NewDecoder(r.Body);dec.DisallowUnknownFields()
+		if err:=dec.Decode(&tx);err!=nil{http.Error(w,"invalid transaction JSON: "+err.Error(),http.StatusBadRequest);return}
+		if err:=tx.Verify();err!=nil{http.Error(w,err.Error(),http.StatusBadRequest);return}
+		if err:=a.runtime.Service.BroadcastTransaction(tx);err!=nil{http.Error(w,err.Error(),http.StatusConflict);return}
+		writeJSON(w,map[string]string{"transaction_id":tx.ID(),"status":"accepted_to_mempool"})
+	})
+	mux.HandleFunc("/sync",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="POST"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		if err:=a.runtime.Service.SyncWithPeers();err!=nil{http.Error(w,err.Error(),http.StatusConflict);return}
+		writeJSON(w,map[string]string{"status":"sync_requested"})
+	})
+	mux.HandleFunc("/produce",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="POST"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		if !a.runtime.Config.DevMode{http.Error(w,"manual block production is disabled",http.StatusForbidden);return}
+		selected,err:=a.runtime.Pool.SelectCandidates(a.runtime.Ledger.Account,core.FeePolicy{},mempool.SelectionLimits{MaxTransactions:100,MaxResourceUnits:100000,MaxBytes:1<<20})
+		if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
+		if len(selected.Transactions)==0{http.Error(w,"no eligible transactions in mempool",http.StatusConflict);return}
+		producer:=core.BlockProducer{Ledger:a.runtime.Ledger,Limits:core.BlockProductionLimits{MaxTransactions:100,MaxResourceUnits:100000,MaxEncodedBytes:1<<20}}
+		block,err:=producer.Produce(selected.Transactions,time.Now().Unix());if err!=nil{http.Error(w,err.Error(),http.StatusConflict);return}
+		if err=a.runtime.Ledger.ApplyBlock(block);err!=nil{http.Error(w,err.Error(),http.StatusConflict);return}
+		if err=a.runtime.Pool.RemoveIncluded(block);err!=nil{http.Error(w,fmt.Sprintf("block committed but mempool cleanup failed: %v",err),http.StatusInternalServerError);return}
+		broadcastErr:=a.runtime.Service.BroadcastBlock(block)
+		writeJSON(w,map[string]any{"height":block.Height,"hash":block.Hash,"transactions":len(block.Transactions),"broadcast_error":errorString(broadcastErr)})
+	})
+	return mux
+}
+
+func (a *APIServer) Start(address string) error {
+	listener,err:=net.Listen("tcp",address);if err!=nil{return err}
+	a.server=&http.Server{Handler:a.handler(),ReadHeaderTimeout:5*time.Second,ReadTimeout:10*time.Second,WriteTimeout:10*time.Second,IdleTimeout:30*time.Second}
+	go func(){_ = a.server.Serve(listener)}()
+	return nil
+}
+
+func (a *APIServer) Close(ctx context.Context) error {
+	if a.server==nil{return nil}
+	err:=a.server.Shutdown(ctx)
+	if errors.Is(err,http.ErrServerClosed){return nil}
+	return err
+}
+
+func writeJSON(w http.ResponseWriter,value any){w.Header().Set("Content-Type","application/json");_ = json.NewEncoder(w).Encode(value)}
+func errorString(err error)string{if err==nil{return ""};return err.Error()}
