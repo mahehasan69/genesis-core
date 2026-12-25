@@ -10,6 +10,7 @@ var (
 	ErrInvalidNonce      = errors.New("invalid transaction nonce")
 	ErrNonceOverflow     = errors.New("account nonce overflow")
 	ErrInvalidBlock      = errors.New("invalid block")
+	ErrTransactionChainMismatch = errors.New("transaction is not bound to this chain")
 )
 
 type Account struct {
@@ -20,6 +21,7 @@ type Account struct {
 type Ledger struct {
 	accounts map[string]Account
 	blocks   []Block
+	chainID string
 	receipts map[string]TransactionReceipt
 }
 
@@ -32,6 +34,15 @@ func NewLedger(genesisAllocations map[string]uint64) *Ledger {
 	genesis.Hash = genesis.CalculateHash()
 	l.blocks = append(l.blocks, genesis)
 	return l
+}
+
+// NewLedgerForChain creates a ledger that rejects transactions not signed for
+// the configured chain identifier.
+func NewLedgerForChain(chainID string, genesisAllocations map[string]uint64) (*Ledger, error) {
+	if chainID == "" || len(chainID) > 256 { return nil, ErrInvalidGenesisConfig }
+	ledger := NewLedger(genesisAllocations)
+	ledger.chainID = chainID
+	return ledger, nil
 }
 
 // Height returns the current canonical block height. A fresh ledger is at genesis height 0.
@@ -74,8 +85,9 @@ func (l *Ledger) ApplyBlock(block Block) error {
 	}
 	newReceipts := make(map[string]TransactionReceipt, len(block.Transactions))
 	for index, tx := range block.Transactions {
-		if err := tx.Verify(); err != nil {
-			return err
+		if err := tx.Verify(); err != nil { return err }
+		if l.chainID != "" && (tx.Version != TransactionVersionChainBound || tx.ChainID != l.chainID) {
+			return ErrTransactionChainMismatch
 		}
 		id := tx.ID()
 		if _, exists := l.receipts[id]; exists {
