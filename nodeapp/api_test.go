@@ -81,6 +81,7 @@ func TestReadOnlyChainQueryEndpoints(t *testing.T) {
 		{"/blocks?from=0&to=1",http.StatusOK},
 		{"/blocks?from=0&to=2000",http.StatusBadRequest},
 		{"/transaction?id="+tx.ID(),http.StatusOK},
+		{"/transaction-proof?id="+tx.ID(),http.StatusOK},
 		{"/receipt?id="+tx.ID(),http.StatusOK},
 		{"/block-summary?height=1",http.StatusOK},
 		{"/block?height=999",http.StatusNotFound},
@@ -91,6 +92,11 @@ func TestReadOnlyChainQueryEndpoints(t *testing.T) {
 		api.handler().ServeHTTP(recorder,httptest.NewRequest(http.MethodGet,query.path,nil))
 		if recorder.Code != query.status { t.Errorf("%s returned %d, want %d: %s",query.path,recorder.Code,query.status,recorder.Body.String()) }
 	}
+	txProofRecorder:=httptest.NewRecorder()
+	api.handler().ServeHTTP(txProofRecorder,httptest.NewRequest(http.MethodGet,"/transaction-proof?id="+tx.ID(),nil))
+	var txProofResponse struct { Header core.BlockHeader `json:"header"`; Proof core.TransactionMerkleProof `json:"proof"` }
+	if err:=json.Unmarshal(txProofRecorder.Body.Bytes(),&txProofResponse);err!=nil{t.Fatal(err)}
+	if txProofRecorder.Code!=http.StatusOK || !core.VerifyTransactionProof(txProofResponse.Header,txProofResponse.Proof) { t.Fatal("transaction proof API returned an invalid Merkle inclusion proof") }
 	proofRecorder:=httptest.NewRecorder()
 	api.handler().ServeHTTP(proofRecorder,httptest.NewRequest(http.MethodGet,"/account-proof?address="+core.AccountID(bob),nil))
 	var proofResponse struct { StateRoot string `json:"state_root"`; Proof core.AccountProof `json:"proof"` }
