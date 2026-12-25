@@ -125,7 +125,12 @@ func (d *Driver) Timeout() (TimeoutMessage, TimeoutCertificate, bool, error) {
 	defer d.mu.Unlock()
 	snapshot := d.engine.Snapshot()
 	if snapshot.CommittedHash != "" { return TimeoutMessage{}, TimeoutCertificate{}, false, ErrAlreadyCommitted }
-	m, err := d.signer.SignTimeout(d.height, snapshot.Round)
+	lockedRound := int64(-1)
+	if snapshot.LockedHash != "" {
+		if snapshot.LockedRound > uint64(1<<63-1) { return TimeoutMessage{}, TimeoutCertificate{}, false, ErrInvalidTimeout }
+		lockedRound = int64(snapshot.LockedRound)
+	}
+	m, err := d.signer.SignTimeout(d.height, snapshot.Round, snapshot.LockedHash, lockedRound)
 	if err != nil { return TimeoutMessage{}, TimeoutCertificate{}, false, err }
 	cert, advanced, err := d.engine.AddTimeout(m)
 	if err != nil && !errors.Is(err, ErrDuplicateVote) { return TimeoutMessage{}, TimeoutCertificate{}, false, err }
