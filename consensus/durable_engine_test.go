@@ -86,13 +86,17 @@ func TestDurableEngineDoesNotPublishWhenPersistenceFails(t *testing.T) {
 	if _,err:=d.AddVote(makeVote(t,keys[1],0,Prevote,"block-A"));!errors.Is(err,ErrDurableUnavailable){t.Fatalf("engine did not fail closed after storage error: %v",err)}
 }
 
-func TestDurableEnginePersistsRoundAdvanceAndRejectsWrongContext(t *testing.T) {
+func TestDurableEnginePersistsCertifiedRoundAdvanceAndRejectsWrongContext(t *testing.T) {
 	path:=filepath.Join(t.TempDir(),"state.json")
-	d,_,_,set:=durableFixture(t,path)
-	if err:=d.AdvanceRound(4,true);err!=nil{t.Fatal(err)}
+	d,keys,_,set:=durableFixture(t,path)
+	for i:=0;i<3;i++ {
+		_,advanced,err:=d.AddTimeout(makeTimeout(t,keys[i],0))
+		if err!=nil { t.Fatal(err) }
+		if advanced != (i==2) { t.Fatalf("timeout advancement at signer %d: %v",i,advanced) }
+	}
 	recovered,err:=OpenDurableRoundEngine(path,"genesis-dev",7,set)
 	if err!=nil{t.Fatal(err)}
-	if got:=recovered.Snapshot().Round;got!=4{t.Fatalf("round not recovered: %d",got)}
+	if got:=recovered.Snapshot().Round;got!=1{t.Fatalf("certified round not recovered: %d",got)}
 	if _,err=OpenDurableRoundEngine(path,"another-chain",7,set);!errors.Is(err,ErrDurableState){t.Fatalf("wrong chain accepted: %v",err)}
 	if _,err=OpenDurableRoundEngine(path,"genesis-dev",8,set);!errors.Is(err,ErrDurableState){t.Fatalf("wrong height accepted: %v",err)}
 }
