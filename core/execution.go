@@ -34,6 +34,9 @@ type TransactionReceipt struct {
 	SenderBalanceAfter uint64 `json:"sender_balance_after"`
 	RecipientBalanceBefore uint64 `json:"recipient_balance_before"`
 	RecipientBalanceAfter uint64 `json:"recipient_balance_after"`
+	FeeCharged uint64 `json:"fee_charged"`
+	BaseFeeBurned uint64 `json:"base_fee_burned"`
+	PriorityFeePaid uint64 `json:"priority_fee_paid"`
 }
 
 type ExecutionSummary struct {
@@ -44,6 +47,9 @@ type ExecutionSummary struct {
 	FailedCount uint32 `json:"failed_count"`
 	TotalResourceUnits uint64 `json:"total_resource_units"`
 	TotalTransferred uint64 `json:"total_transferred"`
+	TotalFeesCharged uint64 `json:"total_fees_charged"`
+	TotalBaseFeeBurned uint64 `json:"total_base_fee_burned"`
+	TotalPriorityFees uint64 `json:"total_priority_fees"`
 	ReceiptRoot string `json:"receipt_root"`
 }
 
@@ -93,6 +99,10 @@ func (l *Ledger) ExecutionSummary(height uint64) (ExecutionSummary,error) {
 			if math.MaxUint64-summary.TotalTransferred<receipt.Amount { return ExecutionSummary{},ErrInvalidBlock }
 			summary.TotalTransferred+=receipt.Amount
 		}
+		if math.MaxUint64-summary.TotalFeesCharged<receipt.FeeCharged || math.MaxUint64-summary.TotalBaseFeeBurned<receipt.BaseFeeBurned || math.MaxUint64-summary.TotalPriorityFees<receipt.PriorityFeePaid { return ExecutionSummary{},ErrInvalidBlock }
+		summary.TotalFeesCharged+=receipt.FeeCharged
+		summary.TotalBaseFeeBurned+=receipt.BaseFeeBurned
+		summary.TotalPriorityFees+=receipt.PriorityFeePaid
 		ids=append(ids,[]byte(receipt.TransactionID)...)
 		ids=append(ids,0)
 		ids=append(ids,[]byte(receipt.Code)...)
