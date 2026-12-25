@@ -26,7 +26,7 @@ func TestDriverOpensNextHeightOnlyAfterAuthorizedTransition(t *testing.T){
 	old,err:=OpenDriver(DriverConfig{ChainID:chainID,Height:1,ValidatorSet:oldSet,PrivateKey:oldKeys[proposerIndex],EnginePath:filepath.Join(dir,"old-engine.json"),SignerJournalPath:filepath.Join(dir,"old-signer.jsonl"),ValidateBlock:func(hash string)error{if hash!=block.Hash{t.Fatalf("unexpected proposal hash %s",hash)};return nil}})
 	if err!=nil{t.Fatal(err)}
 	defer old.Close()
-	proposal,ownPrevote,err:=old.Propose(block.Hash);if err!=nil{t.Fatal(err)}
+	_,ownPrevote,err:=old.Propose(block.Hash);if err!=nil{t.Fatal(err)}
 	precommits:=make([]Vote,0,4)
 	for i,key:=range oldKeys{
 		if i==proposerIndex{continue}
@@ -37,7 +37,7 @@ func TestDriverOpensNextHeightOnlyAfterAuthorizedTransition(t *testing.T){
 		if out!=nil{precommits=append(precommits,*out)}
 	}
 	_ = ownPrevote
-	for i,key:=range oldKeys{
+	for _,key:=range oldKeys{
 		vote:=Vote{ChainID:chainID,Height:1,Round:0,Step:Precommit,BlockHash:block.Hash}
 		if err:=SignVote(&vote,key);err!=nil{t.Fatal(err)}
 		out,action,err:=old.HandleVote(vote)
