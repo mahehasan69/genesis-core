@@ -54,7 +54,7 @@ func (g *SignerGuard) recover() error {
  for scanner.Scan(){
   line++;var d signerDecision
   if err:=json.Unmarshal(scanner.Bytes(),&d);err!=nil{return fmt.Errorf("signer journal line %d corrupt: %w",line,err)}
-  if d.ChainID!=g.chainID || d.PublicKey!=hex.EncodeToString(g.publicKey) || d.Height==0 || (d.Step!=Prevote && d.Step!=Precommit) || d.BlockHash=="" {return fmt.Errorf("signer journal line %d has incompatible context",line)}
+  if d.ChainID!=g.chainID || d.PublicKey!=hex.EncodeToString(g.publicKey) || d.Height==0 || (d.Step!=Prevote && d.Step!=Precommit && d.Step!=TimeoutStep) || (d.Step==TimeoutStep && d.BlockHash!="__GENESIS_TIMEOUT__") || (d.Step!=TimeoutStep && d.BlockHash=="") {return fmt.Errorf("signer journal line %d has incompatible context",line)}
   k:=signerDecisionKey(d.Height,d.Round,d.Step)
   if old,ok:=g.decisions[k];ok && old!=d.BlockHash{return fmt.Errorf("conflicting signer journal decisions at line %d",line)}
   g.decisions[k]=d.BlockHash
@@ -84,4 +84,30 @@ func (g *SignerGuard) Close()error{
  g.mu.Lock();defer g.mu.Unlock();if g.closed{return nil};g.closed=true
  for i:=range g.privateKey{g.privateKey[i]=0};g.privateKey=nil
  return g.file.Close()
+}
+
+// SignTimeout durably records the local validator's timeout decision before
+// returning its signature. A validator cannot later sign a conflicting timeout
+// context at the same height and round.
+func (g *SignerGuard) SignTimeout(height, round uint64) (TimeoutMessage, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed { return TimeoutMessage{}, ErrSignerClosed }
+	if height == 0 { return TimeoutMessage{}, ErrInvalidTimeout }
+	const marker = "__GENESIS_TIMEOUT__"
+	k := signerDecisionKey(height, round, TimeoutStep)
+	if old, ok := g.decisions[k]; ok && old != marker { return TimeoutMessage{}, ErrDoubleSign }
+	if _, ok := g.decisions[k]; !ok {
+		d := signerDecision{ChainID:g.chainID, PublicKey:hex.EncodeToString(g.publicKey),
+			Height:height, Round:round, Step:TimeoutStep, BlockHash:marker}
+		data, err := json.Marshal(d); if err != nil { return TimeoutMessage{}, err }
+		data = append(data, byte('\n'))
+		n, err := g.file.Write(data); if err != nil { return TimeoutMessage{}, err }
+		if n != len(data) { return TimeoutMessage{}, errors.New("short signer journal write") }
+		if err = g.file.Sync(); err != nil { return TimeoutMessage{}, err }
+		g.decisions[k] = marker
+	}
+	m := TimeoutMessage{ChainID:g.chainID, Height:height, Round:round}
+	if err := SignTimeout(&m, g.privateKey); err != nil { return TimeoutMessage{}, err }
+	return m, nil
 }
