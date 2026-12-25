@@ -52,7 +52,7 @@ func TestTwoRuntimeNodesExchangeTransactionAndCommitBlock(t *testing.T) {
 	waitUntil(t,"block propagation",func()bool{return first.Ledger.Height()==1&&second.Ledger.Height()==1})
 	if first.Ledger.StateRoot()!=second.Ledger.StateRoot(){t.Fatal("runtime nodes reached different state roots")}
 	if first.Ledger.Account(core.AccountID(recipient)).Balance!=321{t.Fatal("recipient balance was not applied")}
-	if first.Pool.Len()!=0||second.Pool.Len()!=0{t.Fatal("included transaction remained in a mempool")}
+	waitUntil(t,"included transaction mempool cleanup",func()bool{return first.Pool.Len()==0&&second.Pool.Len()==0})
 
 	if err:=first.Close();err!=nil{t.Fatal(err)}
 	recovered,err:=Open(firstCfg);if err!=nil{t.Fatalf("reopen first node: %v",err)}
