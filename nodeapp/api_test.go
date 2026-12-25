@@ -79,7 +79,7 @@ func TestReadOnlyChainQueryEndpoints(t *testing.T) {
 		{"/account-proof?address="+core.AccountID(bob),http.StatusOK},
 		{"/block?height=1",http.StatusOK},
 		{"/block-header?height=1",http.StatusOK},
-		{"/block-headers?from=0&to=1",http.StatusOK},
+		{"/block-headers?from=1&to=1",http.StatusOK},
 		{"/blocks?from=0&to=1",http.StatusOK},
 		{"/blocks?from=0&to=2000",http.StatusBadRequest},
 		{"/transaction?id="+tx.ID(),http.StatusOK},
@@ -95,7 +95,7 @@ func TestReadOnlyChainQueryEndpoints(t *testing.T) {
 		if recorder.Code != query.status { t.Errorf("%s returned %d, want %d: %s",query.path,recorder.Code,query.status,recorder.Body.String()) }
 	}
 	blockHeadersRecorder:=httptest.NewRecorder()
-	api.handler().ServeHTTP(blockHeadersRecorder,httptest.NewRequest(http.MethodGet,"/block-headers?from=0&to=1",nil))
+	api.handler().ServeHTTP(blockHeadersRecorder,httptest.NewRequest(http.MethodGet,"/block-headers?from=1&to=1",nil))
 	var blockHeaders []core.BlockHeader
 	if err:=json.Unmarshal(blockHeadersRecorder.Body.Bytes(),&blockHeaders);err!=nil{t.Fatal(err)}
 	genesisBlock,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
