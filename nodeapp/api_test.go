@@ -1,6 +1,7 @@
 package nodeapp
 
 import (
+	"context"
 	"testing"
 )
 
@@ -16,5 +17,5 @@ func TestOperatorAPIBindsLoopbackOnly(t *testing.T) {
 	api:=NewAPIServer(&Runtime{})
 	if err:=api.Start("127.0.0.1:0");err!=nil{t.Fatalf("loopback bind rejected: %v",err)}
 	if api.Addr()==""{t.Fatal("API did not expose its bound address")}
-	if err:=api.Close(t.Context());err!=nil{t.Fatal(err)}
+	if err:=api.Close(context.Background());err!=nil{t.Fatal(err)}
 }
