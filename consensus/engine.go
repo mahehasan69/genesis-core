@@ -161,7 +161,7 @@ func (e *RoundEngine) AddVote(v Vote) (Action, error) {
 
 // The host schedules deadlines and calls AdvanceRound after a timeout.
 // Locks survive round changes. This method does not create timers or goroutines.
-func (e *RoundEngine) AdvanceRound(nextRound uint64, timeoutElapsed bool) error {
+func (e *RoundEngine) advanceRound(nextRound uint64, timeoutElapsed bool) error {
 	if e.committedHash != "" { return ErrAlreadyCommitted }
 	if !timeoutElapsed { return ErrRoundTimeoutRequired }
 	if nextRound <= e.round { return ErrRoundNotIncreasing }
@@ -198,8 +198,7 @@ func (e *RoundEngine) AddTimeout(m TimeoutMessage) (TimeoutCertificate, bool, er
 		return TimeoutCertificate{}, false, err
 	}
 	if e.round == math.MaxUint64 { return TimeoutCertificate{}, false, ErrRoundNotIncreasing }
-	e.timeoutCertificates[m.Round] = cloneTimeoutCertificate(cert)
-	if err := e.AdvanceRound(e.round+1, true); err != nil { return TimeoutCertificate{}, false, err }
+	if err := e.ApplyTimeoutCertificate(cert); err != nil { return TimeoutCertificate{}, false, err }
 	return cloneTimeoutCertificate(cert), true, nil
 }
 
@@ -211,4 +210,27 @@ func cloneTimeoutCertificate(c TimeoutCertificate) TimeoutCertificate {
 		out.Messages[i].Signature = append([]byte(nil),m.Signature...)
 	}
 	return out
+}
+
+
+// ApplyTimeoutCertificate accepts only a valid certificate for the current
+// round. It merges its signed messages into the local timeout set and advances
+// exactly one round while preserving the existing lock.
+func (e *RoundEngine) ApplyTimeoutCertificate(cert TimeoutCertificate) error {
+	if e.committedHash != "" { return ErrAlreadyCommitted }
+	if cert.Round != e.round || cert.Verify(e.set, e.chainID, e.height) != nil { return ErrInvalidTimeout }
+	if e.round == math.MaxUint64 { return ErrRoundNotIncreasing }
+	for _, m := range cert.Messages {
+		found := false
+		for _, old := range e.timeouts[cert.Round] {
+			if string(old.ValidatorPublicKey) == string(m.ValidatorPublicKey) {
+				if string(old.Signature) != string(m.Signature) { return ErrEquivocation }
+				found = true
+				break
+			}
+		}
+		if !found { e.timeouts[cert.Round] = append(e.timeouts[cert.Round], cloneTimeoutMessage(m)) }
+	}
+	e.timeoutCertificates[cert.Round] = cloneTimeoutCertificate(cert)
+	return e.advanceRound(e.round+1, true)
 }
