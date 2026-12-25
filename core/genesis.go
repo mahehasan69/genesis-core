@@ -37,7 +37,10 @@ func CalculateGenesisHashWithValidatorsAndFeePolicy(chainID string, allocations 
 	}
 	type allocation struct { address []byte; balance uint64 }
 	items := make([]allocation, 0, len(allocations))
+	var totalGenesisSupply uint64
 	for address, balance := range allocations {
+		if math.MaxUint64-totalGenesisSupply < balance { return "", ErrInvalidGenesisConfig }
+		totalGenesisSupply += balance
 		raw, err := hex.DecodeString(address)
 		if err != nil || len(raw) != 32 || hex.EncodeToString(raw) != address { return "", ErrInvalidGenesisConfig }
 		items = append(items, allocation{address: raw, balance: balance})
