@@ -1,0 +1,74 @@
+package core
+
+import (
+	"encoding/json"
+	"errors"
+	"math"
+)
+
+var (
+	ErrInvalidBlockTimestamp = errors.New("block timestamp must be non-negative and non-decreasing")
+	ErrBlockProductionLimit = errors.New("block production limit exceeded")
+	ErrBlockProductionNonce = errors.New("block transactions must use contiguous sender nonces")
+)
+
+type BlockProductionLimits struct {
+	MaxTransactions int
+	MaxResourceUnits uint64
+	MaxEncodedBytes int
+}
+
+type BlockProducer struct {
+	Ledger LedgerStore
+	FeePolicy FeePolicy
+	Limits BlockProductionLimits
+}
+
+// Produce builds a candidate block against the current canonical tip. It does
+// not commit the block; callers must submit it to the ledger after consensus.
+func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Block,error) {
+	if p.Ledger==nil { return Block{},errors.New("ledger is required") }
+	if timestamp<0 { return Block{},ErrInvalidBlockTimestamp }
+	height:=p.Ledger.Height()
+	if height==math.MaxUint64 { return Block{},ErrInvalidBlock }
+	previous,err:=p.Ledger.BlockByHeight(height)
+	if err!=nil { return Block{},err }
+	if timestamp<previous.Timestamp { return Block{},ErrInvalidBlockTimestamp }
+	if p.Limits.MaxTransactions>0 && len(transactions)>p.Limits.MaxTransactions { return Block{},ErrBlockProductionLimit }
+	accounts:=make(map[string]Account)
+	loaded:=make(map[string]bool)
+	seen:=make(map[string]bool,len(transactions))
+	var totalUnits uint64
+	totalBytes:=0
+	for _,tx:=range transactions {
+		if err:=tx.Verify();err!=nil{return Block{},err}
+		id:=tx.ID()
+		if seen[id] { return Block{},ErrDuplicateStoredTransaction }
+		seen[id]=true
+		senderID:=AccountID(tx.Sender)
+		if !loaded[senderID] { accounts[senderID]=p.Ledger.Account(senderID);loaded[senderID]=true }
+		sender:=accounts[senderID]
+		if sender.Nonce==math.MaxUint64 || tx.Nonce!=sender.Nonce+1 { return Block{},ErrBlockProductionNonce }
+		recipientID:=AccountID(tx.Recipient)
+		if !loaded[recipientID] { accounts[recipientID]=p.Ledger.Account(recipientID);loaded[recipientID]=true }
+		recipient:=accounts[recipientID]
+		self:=senderID==recipientID
+		if err:=validateExecutionArithmetic(sender,recipient,tx.Amount,self);err!=nil{return Block{},err}
+		units:=EstimateResourceUnits(tx)
+		if _,err:=p.FeePolicy.Quote(tx,units);err!=nil{return Block{},err}
+		if math.MaxUint64-totalUnits<units{return Block{},ErrBlockProductionLimit}
+		totalUnits+=units
+		encoded,err:=json.Marshal(tx);if err!=nil{return Block{},err}
+		if len(encoded)>math.MaxInt-totalBytes{return Block{},ErrBlockProductionLimit}
+		totalBytes+=len(encoded)
+		sender.Nonce=tx.Nonce
+		if !self { sender.Balance-=tx.Amount;recipient.Balance+=tx.Amount;accounts[recipientID]=recipient }
+		accounts[senderID]=sender
+	}
+	if p.Limits.MaxResourceUnits>0 && totalUnits>p.Limits.MaxResourceUnits{return Block{},ErrBlockProductionLimit}
+	if p.Limits.MaxEncodedBytes>0 && totalBytes>p.Limits.MaxEncodedBytes{return Block{},ErrBlockProductionLimit}
+	block:=Block{Height:height+1,PreviousHash:previous.Hash,Timestamp:timestamp,Transactions:make([]Transaction,len(transactions))}
+	for i,tx:=range transactions { block.Transactions[i]=cloneTransactionData(tx) }
+	block.Hash=block.CalculateHash()
+	return block,nil
+}
