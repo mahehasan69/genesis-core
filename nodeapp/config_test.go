@@ -70,3 +70,16 @@ func TestConfigGenesisFingerprintCommitsInitialValidators(t *testing.T) {
 		t.Fatalf("configuration with altered validator power was accepted: %v", err)
 	}
 }
+
+ 
+func TestNonDevelopmentConfigRequiresInitialValidators(t *testing.T) {
+	cfg := Config{
+		ChainID: "public-network-without-validators",
+		DataDir: filepath.Join(t.TempDir(), "data"),
+		GenesisAllocations: map[string]uint64{},
+		DevMode: false,
+	}
+	if err := Init(filepath.Join(t.TempDir(), "genesis.json"), cfg); err != ErrInvalidConfig {
+		t.Fatalf("non-development config without validators was accepted: %v", err)
+	}
+}
