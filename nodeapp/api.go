@@ -59,6 +59,14 @@ func (a *APIServer) handler() http.Handler {
 		account:=a.runtime.Ledger.Account(address)
 		writeJSON(w,map[string]any{"address":address,"account":map[string]uint64{"balance":account.Balance,"nonce":account.Nonce}})
 	})
+	mux.HandleFunc("/block-header",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		height,err:=strconv.ParseUint(r.URL.Query().Get("height"),10,64)
+		if err!=nil{http.Error(w,"invalid block height",http.StatusBadRequest);return}
+		block,err:=a.runtime.Ledger.BlockByHeight(height)
+		if err!=nil{http.Error(w,err.Error(),http.StatusNotFound);return}
+		writeJSON(w,block.Header())
+	})
 	mux.HandleFunc("/blocks",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
 		from,err:=strconv.ParseUint(r.URL.Query().Get("from"),10,64)
