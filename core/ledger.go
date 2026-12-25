@@ -24,11 +24,12 @@ type Ledger struct {
 	blocks   []Block
 	chainID string
 	feePolicy FeePolicy
+	genesisAllocations map[string]uint64
 	receipts map[string]TransactionReceipt
 }
 
 func NewLedger(genesisAllocations map[string]uint64) *Ledger {
-	l := &Ledger{accounts: make(map[string]Account), blocks: make([]Block, 0), receipts: make(map[string]TransactionReceipt)}
+	l := &Ledger{accounts: make(map[string]Account), blocks: make([]Block, 0), receipts: make(map[string]TransactionReceipt), genesisAllocations:cloneAllocations(genesisAllocations)}
 	for id, balance := range genesisAllocations {
 		l.accounts[id] = Account{Balance: balance}
 	}
