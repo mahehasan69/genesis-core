@@ -11,6 +11,7 @@ Genesis Core is an experimental, original Layer-1 blockchain implementation buil
 - Append-only local block archive with reload and chain-integrity checks
 - Deterministic validator sets and weighted proposer selection
 - Signed proposals and prevote/precommit messages
+- Experimental validator signer journal with restart-safe conflict prevention (opt-in; all signing paths must use the guard)
 - Experimental in-memory consensus rounds, lock tracking, quorum checks, and equivocation evidence
 - Experimental TCP peer transport with signed handshakes, chain-ID separation, and signed message broadcast
 - Experimental network service with static bootstrap, validated transaction/block/proposal/vote routing, bounded duplicate suppression, gossip relay, and bounded block request/response
@@ -18,7 +19,7 @@ Genesis Core is an experimental, original Layer-1 blockchain implementation buil
 - Signed peer heartbeats, health snapshots, idle-peer pruning, static-seed reconnection, and serialized node lifecycle operations
 - Six-node TCP gossip simulation
 
-The P2P integration now includes experimental static bootstrap, gossip relay, and bounded block request/response. It still lacks dynamic peer discovery, authenticated validator roles, fork choice, robust reorganization handling, and production network protections. The consensus engine is a simplified research prototype. It is not a complete proven BFT protocol: it lacks nil votes, complete timeout certificates, a durable consensus WAL, validator-set transitions, and formal safety/liveness guarantees. It must not secure real assets.
+The P2P integration now includes experimental static bootstrap, gossip relay, and bounded block request/response. It still lacks dynamic peer discovery, authenticated validator roles, fork choice, robust reorganization handling, and production network protections. The consensus engine is a simplified research prototype. It is not a complete proven BFT protocol: it lacks nil votes, complete timeout certificates, a full consensus-engine WAL and recovery, validator-set transitions, and formal safety/liveness guarantees. It must not secure real assets.
 
 ## Requirements
 
@@ -44,4 +45,4 @@ go run ./cmd/genesis
 4. Treat security review and independent audits as prerequisites for any public launch.
 5. Never describe experimental software as secure or production-ready without evidence.
 
-See [Network Integration v0.7](docs/P2P-v0.5.md), [Protocol v0.1](docs/PROTOCOL-v0.1.md), [Consensus Foundations v0.3](docs/CONSENSUS-v0.3.md), and [Consensus Engine v0.4](docs/CONSENSUS-v0.4.md).
+See [Consensus Safety v0.8](docs/CONSENSUS-v0.8.md), [Network Integration v0.7](docs/P2P-v0.5.md), [Protocol v0.1](docs/PROTOCOL-v0.1.md), [Consensus Foundations v0.3](docs/CONSENSUS-v0.3.md), and [Consensus Engine v0.4](docs/CONSENSUS-v0.4.md).
