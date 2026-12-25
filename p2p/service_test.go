@@ -1,0 +1,81 @@
+package p2p
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/mahehasan69/genesis-core/core"
+)
+
+func keyPair(t *testing.T) (ed25519.PublicKey,ed25519.PrivateKey) {
+	t.Helper()
+	pub,priv,err:=ed25519.GenerateKey(rand.Reader)
+	if err!=nil { t.Fatal(err) }
+	return pub,priv
+}
+
+func TestFourNodeTransactionGossip(t *testing.T) {
+	var received [4]atomic.Int32
+	nodes:=make([]*Node,4)
+	services:=make([]*Service,4)
+	for i:=range nodes {
+		_,priv:=keyPair(t)
+		n,err:=NewNode("genesis-four-node",priv,nil);if err!=nil{t.Fatal(err)}
+		nodes[i]=n
+		idx:=i
+		s,err:=NewService(ServiceConfig{Node:n,ValidateTransaction:func(tx core.Transaction)error{received[idx].Add(1);return nil}})
+		if err!=nil{t.Fatal(err)}
+		services[i]=s
+		if err=n.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	}
+	defer func(){for _,n:=range nodes{_ = n.Close()}}()
+	if err:=nodes[0].Connect(nodes[1].Addr());err!=nil{t.Fatal(err)}
+	if err:=nodes[2].Connect(nodes[1].Addr());err!=nil{t.Fatal(err)}
+	if err:=nodes[3].Connect(nodes[2].Addr());err!=nil{t.Fatal(err)}
+	_,sender:=keyPair(t)
+	recipient,_:=keyPair(t)
+	tx:=core.Transaction{Recipient:recipient,Amount:7,Nonce:1}
+	if err:=tx.Sign(sender);err!=nil{t.Fatal(err)}
+	if err:=services[0].BroadcastTransaction(tx);err!=nil{t.Fatal(err)}
+	deadline:=time.After(3*time.Second)
+	for {
+		all:=true
+		for i:=range received { if received[i].Load()!=1 { all=false } }
+		if all { break }
+		select {case <-deadline:t.Fatalf("gossip did not reach all nodes exactly once: %d %d %d %d",received[0].Load(),received[1].Load(),received[2].Load(),received[3].Load());case <-time.After(10*time.Millisecond):}
+	}
+	if err:=services[0].BroadcastTransaction(tx);err!=ErrDuplicateMessage {t.Fatalf("expected duplicate rejection, got %v",err)}
+}
+
+func TestBootstrapConnectsToSeed(t *testing.T) {
+	seed:=testNode(t,"bootstrap-chain",nil)
+	client:=testNode(t,"bootstrap-chain",nil)
+	if err:=seed.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	defer seed.Close();defer client.Close()
+	s,err:=NewService(ServiceConfig{Node:client});if err!=nil{t.Fatal(err)}
+	if err=s.Bootstrap([]string{seed.Addr()});err!=nil{t.Fatal(err)}
+	if client.PeerCount()!=1{t.Fatalf("expected bootstrap peer, got %d",client.PeerCount())}
+}
+
+func TestBlockRequestAndBatchSync(t *testing.T) {
+	block:=core.NewBlock(1,"previous",nil)
+	served:=testNode(t,"sync-chain",nil)
+	requester:=testNode(t,"sync-chain",nil)
+	applied:=make(chan core.Block,1)
+	_,err:=NewService(ServiceConfig{Node:served,BlocksFrom:func(from uint64,limit int)([]core.Block,error){
+		if from!=1||limit!=maxSyncBatch{t.Fatalf("unexpected sync request: %d %d",from,limit)}
+		return []core.Block{block},nil
+	}})
+	if err!=nil{t.Fatal(err)}
+	_,err=NewService(ServiceConfig{Node:requester,ApplySyncedBlock:func(b core.Block)error{applied<-b;return nil}})
+	if err!=nil{t.Fatal(err)}
+	if err=served.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	defer served.Close();defer requester.Close()
+	if err=requester.Connect(served.Addr());err!=nil{t.Fatal(err)}
+	// This test exercises framing and routing; the application callback owns chain-link validation.
+	if err=func()error{return requester.Broadcast(MessageBlockRequest,struct{FromHeight uint64}{1})}();err!=nil{t.Fatal(err)}
+	select{case got:=<-applied:if got.Hash!=block.Hash{t.Fatal("wrong synchronized block")};case <-time.After(2*time.Second):t.Fatal("block batch was not delivered")}
+}
