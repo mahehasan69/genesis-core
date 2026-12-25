@@ -60,7 +60,11 @@ func (s *ValidatorSet) Validator(publicKey []byte) (Validator, bool) {
 // Proposer selects a validator by weighted round-robin over the canonical
 // public-key ordering. Every node must use the same validator-set snapshot.
 func (s *ValidatorSet) Proposer(height, round uint64) Validator {
-	slot := (height + round) % s.totalPower
+	a, b := height%s.totalPower, round%s.totalPower
+	slot := a + b
+	if slot < a || slot >= s.totalPower {
+		slot = a - (s.totalPower - b)
+	}
 	for _, v := range s.validators {
 		if slot < v.Power { return v }
 		slot -= v.Power
