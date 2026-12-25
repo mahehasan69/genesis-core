@@ -41,6 +41,7 @@ func run(args []string) error {
 	case "account": return queryValueCommand(args[1:],"account","/account","address","address",validatePublicKeyHex)
 	case "proof": return accountProofCommand(args[1:])
 	case "tx-proof": return transactionProofCommand(args[1:])
+	case "receipt-proof": return receiptProofCommand(args[1:])
 	case "verify-headers": return verifyHeadersCommand(args[1:])
 	case "block": return queryValueCommand(args[1:],"block","/block","height","height",validateHeight)
 	case "block-header": return queryValueCommand(args[1:],"block-header","/block-header","height","height",validateHeight)
@@ -57,7 +58,7 @@ func run(args []string) error {
 
 func usage() {
 	fmt.Println("Genesis Core — experimental local node")
-	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, account, proof, tx-proof, verify-headers, block, block-header, blocks, transaction, receipt, block-summary, wallet, transfer")
+	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, account, proof, tx-proof, receipt-proof, verify-headers, block, block-header, blocks, transaction, receipt, block-summary, wallet, transfer")
 	fmt.Println("Use 'genesis <command> -h' for command flags.")
 }
 
@@ -148,6 +149,28 @@ func transactionProofCommand(args []string) error {
 	if err:=apiJSON(url,http.MethodGet,nil,&response);err!=nil{return err}
 	if *expectedBlockHash!="" && response.Header.Hash!=*expectedBlockHash {return errors.New("transaction proof block hash does not match trusted hash")}
 	if !core.VerifyTransactionProof(response.Header,response.Proof) || response.Proof.TransactionID!=*id {return errors.New("node returned an invalid transaction inclusion proof")}
+	data,err:=json.MarshalIndent(response,"","  ");if err!=nil{return err}
+	_,err=os.Stdout.Write(append(data,'\n'))
+	return err
+}
+
+func receiptProofCommand(args []string) error {
+	fs:=flag.NewFlagSet("receipt-proof",flag.ContinueOnError)
+	api:=fs.String("api","http://127.0.0.1:8545","node HTTP API base URL")
+	id:=fs.String("id","","transaction ID in lowercase hex")
+	expectedBlockHash:=fs.String("block-hash","","optional trusted block hash in lowercase hex")
+	if err:=fs.Parse(args);err!=nil{return err}
+	if err:=validateHashHex(*id);err!=nil{return fmt.Errorf("--id %w",err)}
+	if *expectedBlockHash!="" {if err:=validateHashHex(*expectedBlockHash);err!=nil{return fmt.Errorf("--block-hash %w",err)}}
+	var response struct {
+		Header core.BlockHeader `json:"header"`
+		Receipt core.TransactionReceipt `json:"receipt"`
+		Proof core.ReceiptMerkleProof `json:"proof"`
+	}
+	url:=strings.TrimRight(*api,"/")+"/receipt-proof?id="+*id
+	if err:=apiJSON(url,http.MethodGet,nil,&response);err!=nil{return err}
+	if *expectedBlockHash!="" && response.Header.Hash!=*expectedBlockHash {return errors.New("receipt proof block hash does not match trusted hash")}
+	if response.Receipt.TransactionID!=*id || !core.VerifyReceiptProof(response.Header,response.Proof) || response.Proof.TransactionID!=*id || response.Proof.Code!=response.Receipt.Code {return errors.New("node returned an invalid receipt inclusion proof")}
 	data,err:=json.MarshalIndent(response,"","  ");if err!=nil{return err}
 	_,err=os.Stdout.Write(append(data,'\n'))
 	return err
