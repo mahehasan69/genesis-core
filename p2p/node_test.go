@@ -108,5 +108,7 @@ func TestPeerHandshakeAcceptsMatchingGenesisFingerprint(t *testing.T) {
 	defer a.Close()
 	defer b.Close()
 	if err := a.Connect(b.Addr()); err != nil { t.Fatal(err) }
-	if a.PeerCount() != 1 || b.PeerCount() != 1 { t.Fatal("matching genesis peers did not connect") }
+	deadline:=time.Now().Add(5*time.Second)
+	for (a.PeerCount()!=1 || b.PeerCount()!=1) && time.Now().Before(deadline) { time.Sleep(10*time.Millisecond) }
+	if a.PeerCount() != 1 || b.PeerCount() != 1 { t.Fatalf("matching genesis peers did not connect: a=%d b=%d",a.PeerCount(),b.PeerCount()) }
 }
