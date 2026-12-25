@@ -8,7 +8,7 @@
 - Bounded in-memory transaction pool with signature checks, transaction-ID deduplication, per-sender nonce conflict checks, capacity limits, and removal of included transactions.
 - Application service attached before a node starts or connects.
 - Optional mempool integration; the application supplies policy checks and removes transactions after block inclusion.
-- Validated transaction, block, and consensus-vote message routing.
+- Validated transaction, block, consensus-proposal, and consensus-vote message routing.
 - Bounded duplicate-message cache (default 10,000 message IDs).
 - Gossip relay for accepted transactions, blocks, and votes.
 - Block-range request and bounded batch response (maximum 100 blocks per batch).
