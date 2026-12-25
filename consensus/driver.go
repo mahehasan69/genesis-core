@@ -4,6 +4,8 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"sync"
+
+	"github.com/mahehasan69/genesis-core/core"
 )
 
 // ErrNotValidator indicates that the local signing key is not in the configured set.
@@ -136,6 +138,27 @@ func (d *Driver) HandleVote(v Vote) (*Vote, Action, error) {
 	}
 	if action.Kind == ActionCommit { return nil, action, nil }
 	return nil, Action{}, nil
+}
+
+// OpenNextHeight opens a fresh durable driver under an authenticated next
+// validator set. It requires the current driver to have committed and the
+// canonical ledger tip to match that decision. The caller supplies a distinct
+// engine path and the new validator's key/journal path.
+func (d *Driver) OpenNextHeight(cfg DriverConfig,header core.BlockHeader,transition ValidatorSetTransition,certificate CommitCertificate,canonicalHeight uint64,canonicalHash string)(*Driver,error){
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	snapshot:=d.engine.Snapshot()
+	if snapshot.CommittedHash=="" || snapshot.CommittedHash!=header.Hash || canonicalHeight!=d.height || canonicalHash!=header.Hash {
+		return nil,ErrCommitMismatch
+	}
+	if err:=d.engine.ReconcileCommittedBlock(canonicalHeight,canonicalHash);err!=nil{return nil,err}
+	nextSet,err:=transition.Verify(header,certificate,d.chainID,d.set)
+	if err!=nil{return nil,err}
+	if cfg.ChainID!=d.chainID || cfg.Height!=transition.ActivationHeight || cfg.ValidatorSet==nil ||
+		cfg.ValidatorSet.Fingerprint()!=nextSet.Fingerprint() || cfg.EnginePath=="" || cfg.EnginePath==d.engine.path {
+		return nil,ErrInvalidValidatorSetTransition
+	}
+	return OpenDriver(cfg)
 }
 
 // CommitCertificate returns the durable signed precommit quorum for the
