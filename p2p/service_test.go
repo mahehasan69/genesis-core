@@ -329,3 +329,29 @@ func TestPeerSyncReportsSameHeightForkWithoutChoosingWinner(t *testing.T) {
 	select{case <-conflict:case <-time.After(2*time.Second):t.Fatal("same-height fork conflict was not reported")}
 	if rightLedgerTip,_:=right.BlockByHeight(1);rightLedgerTip.Hash!=b.Hash{t.Fatal("sync silently replaced local fork")}
 }
+
+
+func TestPeerSyncWorksWithBoltLedgers(t *testing.T) {
+	dir:=t.TempDir()
+	genesis:=map[string]uint64{"alice":77}
+	source,err:=core.OpenBoltLedger(filepath.Join(dir,"source.db"),genesis);if err!=nil{t.Fatal(err)}
+	replica,err:=core.OpenBoltLedger(filepath.Join(dir,"replica.db"),genesis);if err!=nil{t.Fatal(err)}
+	defer source.Close();defer replica.Close()
+	parent:=source.Blocks()[0].Hash
+	blocks:=make([]core.Block,3)
+	for i:=range blocks{blocks[i]=core.NewBlock(uint64(i+1),parent,nil);parent=blocks[i].Hash}
+	if err:=source.ApplyBlocks(blocks);err!=nil{t.Fatal(err)}
+	_,sourceKey:=keyPair(t);_,replicaKey:=keyPair(t)
+	sourceNode,err:=NewNode("bolt-sync-chain",sourceKey,nil);if err!=nil{t.Fatal(err)}
+	replicaNode,err:=NewNode("bolt-sync-chain",replicaKey,nil);if err!=nil{t.Fatal(err)}
+	_,err=NewService(ServiceConfig{Node:sourceNode,Ledger:source});if err!=nil{t.Fatal(err)}
+	replicaService,err:=NewService(ServiceConfig{Node:replicaNode,Ledger:replica});if err!=nil{t.Fatal(err)}
+	if err:=sourceNode.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	if err:=replicaNode.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	defer sourceNode.Close();defer replicaNode.Close()
+	if err:=replicaNode.Connect(sourceNode.Addr());err!=nil{t.Fatal(err)}
+	if err:=replicaService.SyncWithPeers();err!=nil{t.Fatal(err)}
+	deadline:=time.After(3*time.Second)
+	for replica.Height()!=3{select{case <-deadline:t.Fatalf("bolt replica sync timed out at height %d",replica.Height());case <-time.After(10*time.Millisecond):}}
+	if replica.StateRoot()!=source.StateRoot(){t.Fatal("bbolt state root differs after sync")}
+}
