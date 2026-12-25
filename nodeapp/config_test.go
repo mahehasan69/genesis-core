@@ -46,3 +46,27 @@ func TestInitRejectsIncorrectExplicitGenesisFingerprint(t *testing.T) {
 		t.Fatalf("expected incorrect explicit fingerprint to be rejected, got %v", err)
 	}
 }
+
+ 
+func TestConfigGenesisFingerprintCommitsInitialValidators(t *testing.T) {
+	publicKey := "0200000000000000000000000000000000000000000000000000000000000000"
+	cfg := Config{
+		ChainID: "validator-config-test",
+		DataDir: filepath.Join(t.TempDir(), "data"),
+		GenesisAllocations: map[string]uint64{},
+		GenesisValidators: []GenesisValidatorConfig{{PublicKey:publicKey, Power:5}},
+		PoolCapacity: 100,
+	}
+	configPath := filepath.Join(t.TempDir(), "genesis.json")
+	if err := Init(configPath, cfg); err != nil { t.Fatal(err) }
+	loaded, err := Load(configPath)
+	if err != nil { t.Fatal(err) }
+	if loaded.GenesisHash == "" { t.Fatal("validator-set fingerprint missing") }
+	loaded.GenesisValidators[0].Power++
+	data, err := json.Marshal(loaded)
+	if err != nil { t.Fatal(err) }
+	if err := os.WriteFile(configPath, data, 0600); err != nil { t.Fatal(err) }
+	if _, err := Load(configPath); err != ErrInvalidConfig {
+		t.Fatalf("configuration with altered validator power was accepted: %v", err)
+	}
+}
