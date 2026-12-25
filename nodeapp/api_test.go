@@ -2,6 +2,7 @@ package nodeapp
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -51,5 +52,39 @@ func TestOperatorAPIReturnsSupplyInvariant(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &summary); err != nil { t.Fatal(err) }
 	if summary.InitialSupply != 123 || summary.CirculatingSupply != 123 || summary.BurnedSupply != 0 || !summary.InvariantValid {
 		t.Fatalf("unexpected supply API result: %+v", summary)
+	}
+}
+
+ 
+func TestReadOnlyChainQueryEndpoints(t *testing.T) {
+	alice, aliceKey, err := ed25519.GenerateKey(nil)
+	if err != nil { t.Fatal(err) }
+	bob, _, err := ed25519.GenerateKey(nil)
+	if err != nil { t.Fatal(err) }
+	proposer, _, err := ed25519.GenerateKey(nil)
+	if err != nil { t.Fatal(err) }
+	chainID := "api-query-test"
+	ledger, err := core.OpenBoltLedgerForChain(filepath.Join(t.TempDir(),"ledger.db"), chainID, map[string]uint64{core.AccountID(alice):10000})
+	if err != nil { t.Fatal(err) }
+	defer ledger.Close()
+	tx := core.Transaction{Recipient:bob, Amount:12, Nonce:1}
+	if err := tx.SignForChain(aliceKey, chainID, 1000, 1); err != nil { t.Fatal(err) }
+	block, err := (core.BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:proposer,FeePolicy:core.DefaultFeePolicy()}).Produce([]core.Transaction{tx},1)
+	if err != nil { t.Fatal(err) }
+	if err := ledger.ApplyBlock(block); err != nil { t.Fatal(err) }
+	api := NewAPIServer(&Runtime{Ledger:ledger})
+	queries := []struct{path string; status int}{
+		{"/account?address="+core.AccountID(bob),http.StatusOK},
+		{"/block?height=1",http.StatusOK},
+		{"/transaction?id="+tx.ID(),http.StatusOK},
+		{"/receipt?id="+tx.ID(),http.StatusOK},
+		{"/block-summary?height=1",http.StatusOK},
+		{"/block?height=999",http.StatusNotFound},
+		{"/account?address=bad",http.StatusBadRequest},
+	}
+	for _, query := range queries {
+		recorder := httptest.NewRecorder()
+		api.handler().ServeHTTP(recorder,httptest.NewRequest(http.MethodGet,query.path,nil))
+		if recorder.Code != query.status { t.Errorf("%s returned %d, want %d: %s",query.path,recorder.Code,query.status,recorder.Body.String()) }
 	}
 }
