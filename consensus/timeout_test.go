@@ -179,3 +179,18 @@ func TestDurableRecoveryRejectsMissingCompletedRoundCertificate(t *testing.T) {
 		t.Fatalf("expected missing completed-round certificate to be rejected, got %v", err)
 	}
 }
+
+func TestStaleTimeoutMustStillBeAuthenticated(t *testing.T) {
+	keys, set := timeoutFixture(t, 4)
+	engine, err := NewRoundEngine("timeout-test", 7, set)
+	if err != nil { t.Fatal(err) }
+	for i := 0; i < 3; i++ {
+		if _, _, err := engine.AddTimeout(signedTimeout(t, keys[i], 0)); err != nil { t.Fatal(err) }
+	}
+	stale := signedTimeout(t, keys[3], 0)
+	stale.Signature[0] ^= 0xff
+	cert, advanced, err := engine.AddTimeout(stale)
+	if err == nil || advanced || len(cert.Messages) != 0 {
+		t.Fatalf("invalid stale timeout was treated as a completed certificate: cert=%+v advanced=%v err=%v", cert, advanced, err)
+	}
+}
