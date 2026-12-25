@@ -62,6 +62,8 @@ func TestConfigGenesisFingerprintCommitsInitialValidators(t *testing.T) {
 	loaded, err := Load(configPath)
 	if err != nil { t.Fatal(err) }
 	if loaded.GenesisHash == "" { t.Fatal("validator-set fingerprint missing") }
+	validatorSet, err := loaded.InitialValidatorSet()
+	if err != nil || validatorSet == nil { t.Fatalf("initial validator set was not constructed: set=%v err=%v", validatorSet, err) }
 	loaded.GenesisValidators[0].Power++
 	data, err := json.Marshal(loaded)
 	if err != nil { t.Fatal(err) }
