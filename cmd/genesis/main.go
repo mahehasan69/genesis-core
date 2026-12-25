@@ -111,19 +111,21 @@ func apiCommand(args []string,method,path string) error {
 
 func createWallet(args []string) error {
 	fs:=flag.NewFlagSet("wallet",flag.ContinueOnError)
-	keyPath:=fs.String("key-file","wallet.key","private key file to create")
+	keyPath:=fs.String("key-file","wallet.key","encrypted wallet file to create")
+	passwordEnv:=fs.String("password-env","GENESIS_WALLET_PASSWORD","environment variable containing the wallet password (minimum 12 characters)")
 	if err:=fs.Parse(args);err!=nil{return err}
-	if _,err:=os.Stat(*keyPath);err==nil{return fmt.Errorf("refusing to overwrite existing key file %s",*keyPath)} else if !errors.Is(err,os.ErrNotExist){return err}
-	pub,priv,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{return err}
-	if err=os.MkdirAll(filepath.Dir(*keyPath),0700);err!=nil{return err}
-	if err=os.WriteFile(*keyPath,[]byte(hex.EncodeToString(priv)),0600);err!=nil{return err}
-	fmt.Printf("Wallet address: %s\nPrivate key saved to: %s\nKeep the key file secret and back it up securely.\n",hex.EncodeToString(pub),*keyPath)
+	password,err:=passwordFromEnv(*passwordEnv);if err!=nil{return err}
+	_,privateKey,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{return err}
+	data,address,err:=encryptWallet(privateKey,password);if err!=nil{return err}
+	if err=writeWalletFile(*keyPath,data);err!=nil{return err}
+	fmt.Printf("Wallet address: %s\nEncrypted wallet saved to: %s\nKeep the password safe; it cannot be recovered. Back up the encrypted file securely.\n",address,*keyPath)
 	return nil
 }
 
 func transfer(args []string) error {
 	fs:=flag.NewFlagSet("transfer",flag.ContinueOnError)
-	keyPath:=fs.String("key-file","wallet.key","Ed25519 private key file")
+	keyPath:=fs.String("key-file","wallet.key","encrypted wallet file")
+	passwordEnv:=fs.String("password-env","GENESIS_WALLET_PASSWORD","environment variable containing the wallet password")
 	to:=fs.String("to","","recipient public key in hex")
 	amount:=fs.Uint64("amount",0,"transfer amount")
 	nonce:=fs.Uint64("nonce",0,"next sender nonce")
@@ -135,9 +137,10 @@ func transfer(args []string) error {
 	if *to=="" || *amount==0 || *nonce==0{return errors.New("to, positive amount, and positive nonce are required")}
 	recipient,err:=hex.DecodeString(*to);if err!=nil || len(recipient)!=ed25519.PublicKeySize{return errors.New("to must be a 32-byte hex public key")}
 	keyText,err:=os.ReadFile(*keyPath);if err!=nil{return err}
-	privateKey,err:=hex.DecodeString(strings.TrimSpace(string(keyText)));if err!=nil || len(privateKey)!=ed25519.PrivateKeySize{return errors.New("wallet key file must contain a hex Ed25519 private key")}
+	password,err:=passwordFromEnv(*passwordEnv);if err!=nil{return err}
+	privateKey,err:=decryptWallet(keyText,password);if err!=nil{return err}
 	tx:=core.Transaction{Recipient:recipient,Amount:*amount,Nonce:*nonce}
-	if err=tx.SignForChain(ed25519.PrivateKey(privateKey),*chainID,*feeCap,*tip);err!=nil{return err}
+	if err=tx.SignForChain(privateKey,*chainID,*feeCap,*tip);err!=nil{return err}
 	body,err:=json.Marshal(tx);if err!=nil{return err}
 	fmt.Printf("Transaction ID: %s\n",tx.ID())
 	return requestJSON(strings.TrimRight(*api,"/")+"/tx",http.MethodPost,body,os.Stdout)
