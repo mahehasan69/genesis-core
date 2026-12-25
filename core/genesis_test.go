@@ -84,3 +84,14 @@ func TestGenesisHashRejectsInvalidValidatorSet(t *testing.T) {
 		}
 	}
 }
+
+ 
+func TestGenesisHashCommitsFeePolicy(t *testing.T) {
+	policy := DefaultFeePolicy()
+	first, err := CalculateGenesisHashWithValidatorsAndFeePolicy("fee-genesis", nil, nil, policy)
+	if err != nil { t.Fatal(err) }
+	policy.BaseFeePerUnit++
+	second, err := CalculateGenesisHashWithValidatorsAndFeePolicy("fee-genesis", nil, nil, policy)
+	if err != nil { t.Fatal(err) }
+	if first == second { t.Fatal("fee policy change did not alter genesis fingerprint") }
+}
