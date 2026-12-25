@@ -25,6 +25,7 @@ var (
 	boltBlocksBucket = []byte("blocks")
 	boltAccountsBucket = []byte("accounts")
 	boltTransactionsBucket = []byte("transactions")
+	boltReceiptsBucket = []byte("receipts")
 	boltSchemaKey = []byte("schema_version")
 	boltGenesisKey = []byte("genesis_allocations")
 	boltHeightKey = []byte("height")
@@ -45,6 +46,9 @@ type LedgerStore interface {
 	BlockByHeight(uint64) (Block,error)
 	BlocksRange(uint64,uint64) ([]Block,error)
 	TransactionByID(string) (Transaction,TransactionLocation,error)
+	ReceiptByTxID(string) (TransactionReceipt,error)
+	ReceiptsByBlock(uint64) ([]TransactionReceipt,error)
+	ExecutionSummary(uint64) (ExecutionSummary,error)
 }
 
 type BoltLedger struct {
@@ -102,12 +106,12 @@ func OpenBoltLedger(path string,genesisAllocations map[string]uint64) (*BoltLedg
 	if err!=nil{return nil,err}
 	store:=&BoltLedger{db:db,genesis:cloneAllocations(genesisAllocations)}
 	err=db.Update(func(tx *bolt.Tx)error{
-		for _,name:=range [][]byte{boltMetaBucket,boltBlocksBucket,boltAccountsBucket,boltTransactionsBucket} {
+		for _,name:=range [][]byte{boltMetaBucket,boltBlocksBucket,boltAccountsBucket,boltTransactionsBucket,boltReceiptsBucket} {
 			if _,e:=tx.CreateBucketIfNotExists(name);e!=nil{return e}
 		}
 		meta:=tx.Bucket(boltMetaBucket)
 		if meta.Get(boltSchemaKey)==nil {
-			if tx.Bucket(boltBlocksBucket).Stats().KeyN!=0 || tx.Bucket(boltAccountsBucket).Stats().KeyN!=0 || tx.Bucket(boltTransactionsBucket).Stats().KeyN!=0 || meta.Stats().KeyN!=0 {
+			if tx.Bucket(boltBlocksBucket).Stats().KeyN!=0 || tx.Bucket(boltAccountsBucket).Stats().KeyN!=0 || tx.Bucket(boltTransactionsBucket).Stats().KeyN!=0 || tx.Bucket(boltReceiptsBucket).Stats().KeyN!=0 || meta.Stats().KeyN!=0 {
 				return ErrPersistentLedger
 			}
 			genesis:=NewLedger(store.genesis)
@@ -157,6 +161,7 @@ func (p *BoltLedger) recover() (*Ledger,error) {
 		}
 		if expected==0 || expected-1!=storedHeight || recovered.StateRoot()!=storedRoot{return ErrPersistentLedger}
 		if err:=verifyBoltIndexes(tx,recovered);err!=nil{return err}
+		if err:=verifyBoltReceipts(tx,recovered);err!=nil{return err}
 		return nil
 	})
 	return recovered,err
@@ -210,12 +215,15 @@ func (p *BoltLedger) ApplyBlocks(blocks []Block) error {
 	err:=p.db.Update(func(tx *bolt.Tx)error{
 		blockBucket:=tx.Bucket(boltBlocksBucket)
 		txBucket:=tx.Bucket(boltTransactionsBucket)
+		receiptBucket:=tx.Bucket(boltReceiptsBucket)
 		for _,block:=range blocks {
 			if err:=putJSON(blockBucket,boltHeightKeyBytes(block.Height),block);err!=nil{return err}
 			for index,transaction:=range block.Transactions {
 				id:=[]byte(transaction.ID())
 				if txBucket.Get(id)!=nil{return ErrDuplicateStoredTransaction}
 				if err:=txBucket.Put(id,encodeTransactionLocation(TransactionLocation{Height:block.Height,Index:index}));err!=nil{return err}
+				receipt,e:=next.ReceiptByTxID(transaction.ID());if e!=nil{return e}
+				if err:=putJSON(receiptBucket,id,receipt);err!=nil{return err}
 			}
 		}
 		if err:=replaceBucketContents(tx.Bucket(boltAccountsBucket),next.accounts);err!=nil{return err}
@@ -285,4 +293,39 @@ func (p *BoltLedger) Close() error {
 	if p.closed{return nil}
 	p.closed=true
 	return p.db.Close()
+}
+
+func verifyBoltReceipts(tx *bolt.Tx,ledger *Ledger) error {
+	bucket:=tx.Bucket(boltReceiptsBucket)
+	expected:=0
+	for id,receipt:=range ledger.receipts {
+		raw:=bucket.Get([]byte(id)); if raw==nil{return ErrPersistentLedger}
+		var stored TransactionReceipt
+		if err:=json.Unmarshal(raw,&stored);err!=nil || stored!=receipt{return ErrPersistentLedger}
+		expected++
+	}
+	if bucket.Stats().KeyN!=expected{return ErrPersistentLedger}
+	return nil
+}
+
+func (p *BoltLedger) ReceiptByTxID(id string) (TransactionReceipt,error) {
+	p.mu.Lock(); defer p.mu.Unlock()
+	if err:=p.available();err!=nil{return TransactionReceipt{},err}
+	var receipt TransactionReceipt
+	err:=p.db.View(func(tx *bolt.Tx)error{
+		raw:=tx.Bucket(boltReceiptsBucket).Get([]byte(id))
+		if raw==nil{return ErrReceiptNotFound}
+		return json.Unmarshal(raw,&receipt)
+	})
+	return receipt,err
+}
+func (p *BoltLedger) ReceiptsByBlock(height uint64) ([]TransactionReceipt,error) {
+	p.mu.Lock(); defer p.mu.Unlock()
+	if err:=p.available();err!=nil{return nil,err}
+	return p.ledger.ReceiptsByBlock(height)
+}
+func (p *BoltLedger) ExecutionSummary(height uint64) (ExecutionSummary,error) {
+	p.mu.Lock(); defer p.mu.Unlock()
+	if err:=p.available();err!=nil{return ExecutionSummary{},err}
+	return p.ledger.ExecutionSummary(height)
 }
