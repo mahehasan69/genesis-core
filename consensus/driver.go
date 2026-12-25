@@ -181,3 +181,12 @@ func (d *Driver) HandleTimeout(m TimeoutMessage) (TimeoutCertificate, bool, erro
 	if m.Height != d.height { return TimeoutCertificate{}, false, ErrInvalidTimeout }
 	return d.engine.AddTimeout(m)
 }
+
+ 
+// TimeoutEvidence exposes defensive copies of the durable timeout equivocation
+// records for operator reporting and network evidence propagation.
+func (d *Driver) TimeoutEvidence() []TimeoutEquivocationEvidence {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.engine.TimeoutEvidence()
+}
