@@ -60,6 +60,7 @@ func encryptWallet(privateKey ed25519.PrivateKey, password string) ([]byte, stri
 	salt := make([]byte, 16)
 	if _, err := io.ReadFull(rand.Reader, salt); err != nil { return nil, "", err }
 	key := pbkdf2SHA256(password, salt, walletKDFIterations, 32)
+	defer wipeBytes(key)
 	block, err := aes.NewCipher(key)
 	if err != nil { return nil, "", err }
 	aead, err := cipher.NewGCM(block)
@@ -92,6 +93,7 @@ func decryptWallet(data []byte, password string) (ed25519.PrivateKey, error) {
 	ciphertext, err := hex.DecodeString(wallet.Ciphertext)
 	if err != nil || len(ciphertext) != ed25519.PrivateKeySize+16 { return nil, ErrWalletFormat }
 	key := pbkdf2SHA256(password,salt,wallet.Iterations,32)
+	defer wipeBytes(key)
 	block, err := aes.NewCipher(key)
 	if err != nil { return nil, ErrWalletFormat }
 	aead, err := cipher.NewGCM(block)
@@ -126,4 +128,9 @@ func passwordFromEnv(name string) (string,error) {
 	password:=os.Getenv(name)
 	if len(password)<12 { return "",fmt.Errorf("%s must be set and contain at least 12 characters",name) }
 	return password,nil
+}
+
+ 
+func wipeBytes(value []byte) {
+	for i := range value { value[i] = 0 }
 }
