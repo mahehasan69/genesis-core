@@ -107,8 +107,8 @@ func (s *Service) handle(m Message) {
 		_ = s.cfg.Node.Broadcast(m.Type,tx)
 	case MessageBlock:
 		var block core.Block
-		if json.Unmarshal(m.Payload,&block)!=nil || !block.VerifyHash() { return }
-		if s.cfg.AcceptBlock!=nil && s.cfg.AcceptBlock(block)!=nil { return }
+		if json.Unmarshal(m.Payload,&block)!=nil || !block.VerifyHash() || s.cfg.AcceptBlock==nil { return }
+		if s.cfg.AcceptBlock(block)!=nil { return }
 		_ = s.cfg.Node.Broadcast(m.Type,block)
 	case MessageProposal:
 		var proposal consensus.Proposal
