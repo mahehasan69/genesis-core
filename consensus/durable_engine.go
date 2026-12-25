@@ -225,11 +225,11 @@ func (d *DurableRoundEngine) AddVote(v Vote) (Action, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	next := cloneRoundEngine(d.engine)
-	action, err := next.AddVote(v)
-	if err != nil && !errors.Is(err, ErrEquivocation) { return Action{}, err }
-	if err = persistDurableState(d.path, stateFromEngine(next)); err != nil { return Action{}, err }
+	action, transitionErr := next.AddVote(v)
+	if transitionErr != nil && !errors.Is(transitionErr, ErrEquivocation) { return Action{}, transitionErr }
+	if err := persistDurableState(d.path, stateFromEngine(next)); err != nil { return Action{}, err }
 	d.engine = next
-	if err != nil { return Action{}, err }
+	if transitionErr != nil { return Action{}, transitionErr }
 	return action, nil
 }
 
