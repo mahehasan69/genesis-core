@@ -23,6 +23,7 @@ func TestFeeQuoteAndLimits(t *testing.T) {
 	quote,err:=policy.Quote(tx,units);if err!=nil{t.Fatal(err)}
 	if quote.EffectiveFeePerUnit!=5 || quote.MaximumFee!=8*units || quote.EstimatedFee!=5*units || quote.PriorityFee!=2*units {t.Fatalf("unexpected quote: %+v",quote)}
 	if err:=policy.Validate(tx);err!=nil{t.Fatal(err)}
+	if _,err:=(FeePolicy{BaseFeePerUnit:1}).Quote(legacyTransactionForFeeTest(t,private,recipient),units);!errors.Is(err,ErrFeeAwareRequired){t.Fatalf("legacy transaction bypassed nonzero base fee: %v",err)}
 	tooLow:=signedFeeTx(t,private,recipient,2,1)
 	if _,err:=policy.Quote(tooLow,units);!errors.Is(err,ErrFeeBelowBase){t.Fatalf("expected base fee rejection, got %v",err)}
 	tooHigh:=signedFeeTx(t,private,recipient,8,4)
