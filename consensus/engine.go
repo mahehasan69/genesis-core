@@ -116,6 +116,11 @@ func (e *RoundEngine) AddVote(v Vote) (Action, error) {
 	if v.Height != e.height || v.ChainID != e.chainID { return Action{}, ErrInvalidVote }
 	if v.Round != e.round { return Action{}, ErrWrongRound }
 	if err := v.Verify(e.set); err != nil { return Action{}, err }
+	// Reject votes that cannot belong to the active proposal before recording them.
+	// Invalid traffic must never poison the per-validator equivocation index.
+	if v.Step == Prevote && (e.proposal == nil || e.proposal.BlockHash != v.BlockHash) {
+		return Action{}, ErrInvalidProposal
+	}
 
 	key := voteKey(v)
 	if old, ok := e.seen[key]; ok {
@@ -123,12 +128,11 @@ func (e *RoundEngine) AddVote(v Vote) (Action, error) {
 		e.evidence = append(e.evidence, EquivocationEvidence{First: cloneVote(old), Second: cloneVote(v)})
 		return Action{}, ErrEquivocation
 	}
-	e.seen[key] = v
+	e.seen[key] = cloneVote(v)
 
 	switch v.Step {
 	case Prevote:
-		if e.proposal == nil || e.proposal.BlockHash != v.BlockHash { return Action{}, ErrInvalidProposal }
-		e.prevotes[v.Round] = append(e.prevotes[v.Round], v)
+		e.prevotes[v.Round] = append(e.prevotes[v.Round], cloneVote(v))
 		votes := votesForHash(e.prevotes[v.Round], v.BlockHash)
 		has, err := e.set.HasQuorum(votes, e.chainID, e.height, v.Round, Prevote, v.BlockHash)
 		if err != nil || !has { return Action{}, err }
@@ -139,7 +143,6 @@ func (e *RoundEngine) AddVote(v Vote) (Action, error) {
 		return Action{Kind:ActionPrecommit, Height:e.height, Round:v.Round, BlockHash:v.BlockHash}, nil
 	case Precommit:
 		if e.lockedHash != v.BlockHash { return Action{}, nil }
-		e.seen[key] = cloneVote(v)
 		e.precommits[v.Round] = append(e.precommits[v.Round], cloneVote(v))
 		votes := votesForHash(e.precommits[v.Round], v.BlockHash)
 		has, err := e.set.HasQuorum(votes, e.chainID, e.height, v.Round, Precommit, v.BlockHash)
