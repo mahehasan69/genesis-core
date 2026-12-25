@@ -2,6 +2,7 @@ package nodeapp
 
 import (
 	"context"
+	"bytes"
 	"crypto/ed25519"
 	"encoding/json"
 	"net/http"
@@ -89,4 +90,18 @@ func TestReadOnlyChainQueryEndpoints(t *testing.T) {
 		api.handler().ServeHTTP(recorder,httptest.NewRequest(http.MethodGet,query.path,nil))
 		if recorder.Code != query.status { t.Errorf("%s returned %d, want %d: %s",query.path,recorder.Code,query.status,recorder.Body.String()) }
 	}
+	body, err := json.Marshal(tx)
+	if err != nil { t.Fatal(err) }
+	quoteRecorder := httptest.NewRecorder()
+	api.handler().ServeHTTP(quoteRecorder,httptest.NewRequest(http.MethodPost,"/fee-quote",bytes.NewReader(body)))
+	if quoteRecorder.Code != http.StatusOK { t.Fatalf("fee quote returned %d: %s",quoteRecorder.Code,quoteRecorder.Body.String()) }
+	var quote core.FeeQuote
+	if err := json.Unmarshal(quoteRecorder.Body.Bytes(),&quote); err != nil { t.Fatal(err) }
+	if quote.BaseFeePerUnit != core.DefaultFeePolicy().BaseFeePerUnit || quote.EstimatedFee==0 { t.Fatalf("unexpected fee quote: %+v",quote) }
+	lowFee := core.Transaction{Recipient:bob,Amount:1,Nonce:2}
+	if err := lowFee.SignForChain(aliceKey,chainID,0,0); err != nil { t.Fatal(err) }
+	lowBody, _ := json.Marshal(lowFee)
+	lowRecorder := httptest.NewRecorder()
+	api.handler().ServeHTTP(lowRecorder,httptest.NewRequest(http.MethodPost,"/fee-quote",bytes.NewReader(lowBody)))
+	if lowRecorder.Code != http.StatusBadRequest { t.Fatalf("underpriced transaction fee quote returned %d",lowRecorder.Code) }
 }
