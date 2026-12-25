@@ -49,7 +49,9 @@ func TestProposalMustBeSignedBySelectedProposerAndValidateBlock(t *testing.T) {
 }
 
 func TestPrevoteQuorumLocksAndPrecommitQuorumCommits(t *testing.T) {
-	engine,keys,_:=makeEngine(t)
+	engine,keys,validators:=makeEngine(t)
+	p:=proposalForRound(t,keys,validators,0,"block-A")
+	if err:=engine.AcceptProposal(p,func(string)error{return nil});err!=nil { t.Fatal(err) }
 	for i:=0;i<3;i++ {
 		action,err:=engine.AddVote(makeVote(t,keys[i],0,Prevote,"block-A"))
 		if err!=nil { t.Fatal(err) }
@@ -66,7 +68,9 @@ func TestPrevoteQuorumLocksAndPrecommitQuorumCommits(t *testing.T) {
 }
 
 func TestRoundTimeoutAndLockPreservation(t *testing.T) {
-	engine,keys,_:=makeEngine(t)
+	engine,keys,validators:=makeEngine(t)
+	p:=proposalForRound(t,keys,validators,0,"block-A")
+	if err:=engine.AcceptProposal(p,func(string)error{return nil});err!=nil { t.Fatal(err) }
 	for i:=0;i<3;i++ { if _,err:=engine.AddVote(makeVote(t,keys[i],0,Prevote,"block-A"));err!=nil { t.Fatal(err) } }
 	if err:=engine.AdvanceRound(1,false);!errors.Is(err,ErrRoundTimeoutRequired) { t.Fatalf("expected timeout requirement, got %v",err) }
 	if err:=engine.AdvanceRound(1,true);err!=nil { t.Fatal(err) }
@@ -76,6 +80,8 @@ func TestRoundTimeoutAndLockPreservation(t *testing.T) {
 
 func TestLaterRoundPrevoteQuorumCanMoveLock(t *testing.T) {
 	engine,keys,validators:=makeEngine(t)
+	p0:=proposalForRound(t,keys,validators,0,"block-A")
+	if err:=engine.AcceptProposal(p0,func(string)error{return nil});err!=nil { t.Fatal(err) }
 	for i:=0;i<3;i++ { if _,err:=engine.AddVote(makeVote(t,keys[i],0,Prevote,"block-A"));err!=nil { t.Fatal(err) } }
 	if err:=engine.AdvanceRound(1,true);err!=nil { t.Fatal(err) }
 	p:=proposalForRound(t,keys,validators,1,"block-B")
@@ -86,7 +92,9 @@ func TestLaterRoundPrevoteQuorumCanMoveLock(t *testing.T) {
 }
 
 func TestEquivocationIsDetectedAndRecorded(t *testing.T) {
-	engine,keys,_:=makeEngine(t)
+	engine,keys,validators:=makeEngine(t)
+	p:=proposalForRound(t,keys,validators,0,"block-A")
+	if err:=engine.AcceptProposal(p,func(string)error{return nil});err!=nil { t.Fatal(err) }
 	if _,err:=engine.AddVote(makeVote(t,keys[0],0,Prevote,"block-A"));err!=nil { t.Fatal(err) }
 	if _,err:=engine.AddVote(makeVote(t,keys[0],0,Prevote,"block-B"));!errors.Is(err,ErrEquivocation) { t.Fatalf("expected equivocation, got %v",err) }
 	if len(engine.Evidence())!=1 { t.Fatal("equivocation evidence not recorded") }
