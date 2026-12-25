@@ -116,17 +116,18 @@ func (e *RoundEngine) AddVote(v Vote) (Action, error) {
 	if v.Height != e.height || v.ChainID != e.chainID { return Action{}, ErrInvalidVote }
 	if v.Round != e.round { return Action{}, ErrWrongRound }
 	if err := v.Verify(e.set); err != nil { return Action{}, err }
-	// Reject votes that cannot belong to the active proposal before recording them.
-	// Invalid traffic must never poison the per-validator equivocation index.
-	if v.Step == Prevote && (e.proposal == nil || e.proposal.BlockHash != v.BlockHash) {
-		return Action{}, ErrInvalidProposal
-	}
-
 	key := voteKey(v)
 	if old, ok := e.seen[key]; ok {
 		if old.BlockHash == v.BlockHash { return Action{}, ErrDuplicateVote }
+		// A second valid signature for another block is evidence even if that
+		// block is not the proposal currently being processed.
 		e.evidence = append(e.evidence, EquivocationEvidence{First: cloneVote(old), Second: cloneVote(v)})
 		return Action{}, ErrEquivocation
+	}
+	// For a first prevote, validate proposal context before reserving the vote slot.
+	// Invalid traffic must never poison the per-validator equivocation index.
+	if v.Step == Prevote && (e.proposal == nil || e.proposal.BlockHash != v.BlockHash) {
+		return Action{}, ErrInvalidProposal
 	}
 	e.seen[key] = cloneVote(v)
 
