@@ -21,10 +21,11 @@ type Account struct {
 type Ledger struct {
 	accounts map[string]Account
 	blocks   []Block
+	receipts map[string]TransactionReceipt
 }
 
 func NewLedger(genesisAllocations map[string]uint64) *Ledger {
-	l := &Ledger{accounts: make(map[string]Account), blocks: make([]Block, 0)}
+	l := &Ledger{accounts: make(map[string]Account), blocks: make([]Block, 0), receipts: make(map[string]TransactionReceipt)}
 	for id, balance := range genesisAllocations {
 		l.accounts[id] = Account{Balance: balance}
 	}
@@ -45,55 +46,40 @@ func (l *Ledger) Blocks() []Block {
 }
 
 func (l *Ledger) ApplyBlock(block Block) error {
-	if len(l.blocks) == 0 || !block.VerifyHash() {
-		return ErrInvalidBlock
+	if len(l.blocks)==0 || !block.VerifyHash() { return ErrInvalidBlock }
+	last:=l.blocks[len(l.blocks)-1]
+	if block.Height!=last.Height+1 || block.PreviousHash!=last.Hash { return ErrInvalidBlock }
+	next:=make(map[string]Account,len(l.accounts))
+	for id,account:=range l.accounts { next[id]=account }
+	newReceipts:=make(map[string]TransactionReceipt,len(block.Transactions))
+	for index,tx:=range block.Transactions {
+		if err:=tx.Verify();err!=nil{return err}
+		id:=tx.ID()
+		if _,exists:=l.receipts[id];exists { return ErrDuplicateStoredTransaction }
+		if _,exists:=newReceipts[id];exists { return ErrDuplicateStoredTransaction }
+		senderID:=AccountID(tx.Sender); recipientID:=AccountID(tx.Recipient)
+		sender:=next[senderID]; recipient:=next[recipientID]
+		self:=senderID==recipientID
+		if err:=validateExecutionArithmetic(sender,recipient,tx.Amount,self);err!=nil{return err}
+		receipt:=TransactionReceipt{TransactionID:id,BlockHeight:block.Height,TransactionIndex:uint32(index),Status:ReceiptStatusSuccess,Code:ReceiptCodeApplied,Sender:senderID,Recipient:recipientID,Amount:tx.Amount,ResourceUnits:executionUnits(self),SenderBalanceBefore:sender.Balance,SenderBalanceAfter:sender.Balance,RecipientBalanceBefore:recipient.Balance,RecipientBalanceAfter:recipient.Balance}
+		if self {
+			receipt.Code=ReceiptCodeSelfTransfer
+			sender.Nonce=tx.Nonce
+			next[senderID]=sender
+		} else {
+			sender.Balance-=tx.Amount; sender.Nonce=tx.Nonce
+			recipient.Balance+=tx.Amount
+			receipt.SenderBalanceAfter=sender.Balance
+			receipt.RecipientBalanceAfter=recipient.Balance
+			next[senderID]=sender; next[recipientID]=recipient
+		}
+		newReceipts[id]=receipt
 	}
-	last := l.blocks[len(l.blocks)-1]
-	if block.Height != last.Height+1 || block.PreviousHash != last.Hash {
-		return ErrInvalidBlock
-	}
-
-	// Validate against a copy so a failed transaction cannot partially mutate state.
-	next := make(map[string]Account, len(l.accounts))
-	for id, account := range l.accounts {
-		next[id] = account
-	}
-	for _, tx := range block.Transactions {
-		if err := tx.Verify(); err != nil {
-			return err
-		}
-		senderID := AccountID(tx.Sender)
-		recipientID := AccountID(tx.Recipient)
-		sender := next[senderID]
-		if sender.Nonce == math.MaxUint64 {
-			return ErrNonceOverflow
-		}
-		if tx.Nonce != sender.Nonce+1 {
-			return ErrInvalidNonce
-		}
-		if sender.Balance < tx.Amount {
-			return ErrInsufficientFunds
-		}
-		if senderID == recipientID {
-			sender.Nonce = tx.Nonce
-			next[senderID] = sender
-			continue
-		}
-		recipient := next[recipientID]
-		if math.MaxUint64-recipient.Balance < tx.Amount {
-			return ErrInvalidAmount
-		}
-		sender.Balance -= tx.Amount
-		sender.Nonce = tx.Nonce
-		recipient.Balance += tx.Amount
-		next[senderID] = sender
-		next[recipientID] = recipient
-	}
-	l.accounts = next
-	l.blocks = append(l.blocks, cloneBlockData(block))
+	l.accounts=next
+	for id,receipt:=range newReceipts { l.receipts[id]=receipt }
+	l.blocks=append(l.blocks,cloneBlockData(block))
 	return nil
 }
-
 
 // StateRoot returns a deterministic SHA-256 commitment to the complete
 // account state. Account identifiers are sorted so map iteration order cannot
