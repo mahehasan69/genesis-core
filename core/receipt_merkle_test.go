@@ -81,3 +81,13 @@ func TestFullReceiptProofBindsAllMonetaryAndIdentityFields(t *testing.T) {
 	}
 	for i,mutate:=range mutations { changed:=receipt;mutate(&changed);if receiptLeafHash(changed)==original{t.Fatalf("receipt field mutation %d did not change leaf",i)} }
 }
+
+func TestLegacyBlockCannotProduceUnverifiableFullReceiptProof(t *testing.T) {
+	sender,privateKey,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	recipient,_,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	tx:=Transaction{Recipient:recipient,Amount:1,Nonce:1}
+	if err:=tx.Sign(privateKey);err!=nil{t.Fatal(err)}
+	block:=NewBlock(1,"parent",[]Transaction{tx})
+	if _,err:=block.ReceiptProof(tx.ID());err!=ErrReceiptProofUnavailable{t.Fatalf("expected unavailable full receipt proof, got %v",err)}
+	_ = sender
+}
