@@ -251,27 +251,40 @@ func TestBlockBatchRejectsBrokenAncestryBeforeApplying(t *testing.T) {
 	if applied.Load()!=0{t.Fatalf("partial batch applied despite broken ancestry: %d",applied.Load())}
 }
 
-func TestProposalTransportIdentityMustMatchProposer(t *testing.T) {
-	pub,validatorKey:=keyPair(t)
-	set,err:=consensus.NewValidatorSet([]consensus.Validator{{PublicKey:pub,Power:1}})
-	if err!=nil{t.Fatal(err)}
-	_,attackerKey:=keyPair(t)
-	_,receiverKey:=keyPair(t)
-	attacker,err:=NewNode("identity-chain",attackerKey,nil);if err!=nil{t.Fatal(err)}
-	receiver,err:=NewNode("identity-chain",receiverKey,nil);if err!=nil{t.Fatal(err)}
-	received:=atomic.Int32{}
-	_,err=NewService(ServiceConfig{Node:receiver,Validators:set,HandleProposal:func(consensus.Proposal)error{received.Add(1);return nil}})
-	if err!=nil{t.Fatal(err)}
-	if err=receiver.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
-	defer attacker.Close();defer receiver.Close()
-	if err=attacker.Connect(receiver.Addr());err!=nil{t.Fatal(err)}
-	p:=consensus.Proposal{ChainID:"identity-chain",Height:1,Round:0,BlockHash:"candidate",ValidRound:-1}
-	if err=consensus.SignProposal(&p,validatorKey);err!=nil{t.Fatal(err)}
-	if err=attacker.Broadcast(MessageProposal,p);err!=nil{t.Fatal(err)}
-	time.Sleep(100*time.Millisecond)
-	if received.Load()!=0{t.Fatal("proposal accepted from a transport identity different from its proposer")}
+func TestRelayedProposalUsesItsValidatorSignatureNotRelayIdentity(t *testing.T) {
+	pub, validatorKey := keyPair(t)
+	set, err := consensus.NewValidatorSet([]consensus.Validator{{PublicKey:pub, Power:1}})
+	if err != nil { t.Fatal(err) }
+	_, relayKey := keyPair(t)
+	_, receiverKey := keyPair(t)
+	relay, err := NewNode("identity-chain", relayKey, nil)
+	if err != nil { t.Fatal(err) }
+	receiver, err := NewNode("identity-chain", receiverKey, nil)
+	if err != nil { t.Fatal(err) }
+	received := atomic.Int32{}
+	_, err = NewService(ServiceConfig{Node:receiver, Validators:set, HandleProposal:func(consensus.Proposal)error {
+		received.Add(1)
+		return nil
+	}})
+	if err != nil { t.Fatal(err) }
+	if err = receiver.Start("127.0.0.1:0"); err != nil { t.Fatal(err) }
+	defer relay.Close()
+	defer receiver.Close()
+	if err = relay.Connect(receiver.Addr()); err != nil { t.Fatal(err) }
+	p := consensus.Proposal{ChainID:"identity-chain", Height:1, Round:0, BlockHash:"candidate", ValidRound:-1}
+	if err = consensus.SignProposal(&p, validatorKey); err != nil { t.Fatal(err) }
+	// The relay is authenticated as a peer but is not the proposer. The
+	// proposal's own validator signature is the authoritative authorship proof.
+	if err = relay.Broadcast(MessageProposal, p); err != nil { t.Fatal(err) }
+	deadline := time.After(2*time.Second)
+	for received.Load() == 0 {
+		select {
+		case <-deadline: t.Fatal("valid signed proposal was rejected because the relay was not its proposer")
+		case <-time.After(10*time.Millisecond):
+		}
+	}
+	if received.Load() != 1 { t.Fatalf("proposal was processed %d times", received.Load()) }
 }
-
 
 func TestPersistentLedgerPeerSyncAcrossMultipleBatches(t *testing.T) {
 	genesis:=map[string]uint64{"alice":500}
