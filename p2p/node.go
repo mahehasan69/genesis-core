@@ -23,6 +23,7 @@ const (
 	MessageBlock = "block"
 	MessageVote = "consensus_vote"
 	MessageProposal = "consensus_proposal"
+	MessageTimeout = "consensus_timeout"
 )
 
 var (
