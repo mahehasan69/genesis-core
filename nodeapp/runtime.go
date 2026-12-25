@@ -1,0 +1,69 @@
+package nodeapp
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/mahehasan69/genesis-core/core"
+	"github.com/mahehasan69/genesis-core/mempool"
+	"github.com/mahehasan69/genesis-core/p2p"
+)
+
+type Runtime struct {
+	Config Config
+	Node *p2p.Node
+	Service *p2p.Service
+	Ledger *core.BoltLedger
+	Pool *mempool.Pool
+	API *APIServer
+	closeOnce sync.Once
+	closeErr error
+}
+
+func readNodeKey(path string) (ed25519.PrivateKey,error) {
+	raw,err:=os.ReadFile(path);if err!=nil{return nil,err}
+	decoded,err:=hex.DecodeString(string(raw));if err!=nil || len(decoded)!=ed25519.PrivateKeySize{return nil,errors.New("node.key must contain a hex-encoded Ed25519 private key")}
+	return ed25519.PrivateKey(decoded),nil
+}
+
+func Open(cfg Config) (*Runtime,error) {
+	if cfg.ChainID=="" || cfg.DataDir=="" {return nil,ErrInvalidConfig}
+	key,err:=readNodeKey(filepath.Join(cfg.DataDir,"node.key"));if err!=nil{return nil,err}
+	ledger,err:=core.OpenBoltLedger(filepath.Join(cfg.DataDir,"ledger.db"),cfg.GenesisAllocations);if err!=nil{return nil,err}
+	pool,err:=mempool.Open(filepath.Join(cfg.DataDir,"mempool.json"),cfg.PoolCapacity,nil);if err!=nil{_ = ledger.Close();return nil,err}
+	node,err:=p2p.NewNode(cfg.ChainID,key,nil);if err!=nil{_ = ledger.Close();return nil,err}
+	service,err:=p2p.NewService(p2p.ServiceConfig{Node:node,Pool:pool,Ledger:ledger,AcceptBlock:func(block core.Block)error{
+		if err:=ledger.ApplyBlock(block);err!=nil{return err}
+		return pool.RemoveIncluded(block)
+	}})
+	if err!=nil{_ = node.Close();_ = ledger.Close();return nil,err}
+	return &Runtime{Config:cfg,Node:node,Service:service,Ledger:ledger,Pool:pool},nil
+}
+
+func (r *Runtime) Start(ctx context.Context) error {
+	if err:=r.Node.Start(r.Config.ListenAddress);err!=nil{return err}
+	if len(r.Config.Seeds)>0 {
+		if err:=r.Service.Bootstrap(r.Config.Seeds);err!=nil { _ = r.Node.Close();return fmt.Errorf("bootstrap peers: %w",err) }
+	}
+	api:=NewAPIServer(r)
+	if err:=api.Start(r.Config.APIAddress);err!=nil{_ = r.Node.Close();return err}
+	r.API=api
+	go func(){_ = r.Service.RunPeerMaintenance(ctx,r.Config.Seeds,5*time.Second,30*time.Second)}()
+	return nil
+}
+
+func (r *Runtime) Close() error {
+	r.closeOnce.Do(func(){
+		if r.API!=nil {r.closeErr=errors.Join(r.closeErr,r.API.Close(context.Background()))}
+		if r.Node!=nil {r.closeErr=errors.Join(r.closeErr,r.Node.Close())}
+		if r.Ledger!=nil {r.closeErr=errors.Join(r.closeErr,r.Ledger.Close())}
+	})
+	return r.closeErr
+}
