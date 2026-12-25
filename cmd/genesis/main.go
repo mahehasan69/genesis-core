@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -35,6 +36,14 @@ func run(args []string) error {
 	case "peers": return apiCommand(args[1:],"GET","/peers")
 	case "sync": return apiCommand(args[1:],"POST","/sync")
 	case "produce": return apiCommand(args[1:],"POST","/produce")
+	case "fees": return apiCommand(args[1:],"GET","/fees")
+	case "supply": return apiCommand(args[1:],"GET","/supply")
+	case "account": return queryValueCommand(args[1:],"account","/account","address","address",validatePublicKeyHex)
+	case "block": return queryValueCommand(args[1:],"block","/block","height","height",validateHeight)
+	case "transaction": return queryValueCommand(args[1:],"transaction","/transaction","id","transaction ID",validateHashHex)
+	case "receipt": return queryValueCommand(args[1:],"receipt","/receipt","id","transaction ID",validateHashHex)
+	case "block-summary": return queryValueCommand(args[1:],"block-summary","/block-summary","height","height",validateHeight)
+	case "blocks": return blocksCommand(args[1:])
 	case "wallet": return createWallet(args[1:])
 	case "transfer": return transfer(args[1:])
 	case "help","-h","--help": usage();return nil
@@ -44,7 +53,7 @@ func run(args []string) error {
 
 func usage() {
 	fmt.Println("Genesis Core — experimental local node")
-	fmt.Println("Commands: init, start, status, peers, sync, produce, wallet, transfer")
+	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, account, block, blocks, transaction, receipt, block-summary, wallet, transfer")
 	fmt.Println("Use 'genesis <command> -h' for command flags.")
 }
 
@@ -99,6 +108,44 @@ func startNode(args []string) error {
 	fmt.Println("Press Ctrl+C to stop.")
 	<-ctx.Done()
 	return runtime.Close()
+}
+
+func validatePublicKeyHex(value string) error {
+	raw,err:=hex.DecodeString(value)
+	if err!=nil || len(raw)!=ed25519.PublicKeySize || hex.EncodeToString(raw)!=value { return errors.New("must be a 32-byte lowercase hex public key") }
+	return nil
+}
+
+func validateHashHex(value string) error {
+	raw,err:=hex.DecodeString(value)
+	if err!=nil || len(raw)!=32 || hex.EncodeToString(raw)!=value { return errors.New("must be a 32-byte lowercase hex hash") }
+	return nil
+}
+
+func validateHeight(value string) error {
+	if _,err:=strconv.ParseUint(value,10,64);err!=nil{return errors.New("must be an unsigned block height")}
+	return nil
+}
+
+func queryValueCommand(args []string,command,route,queryName,flagName string,validate func(string)error) error {
+	fs:=flag.NewFlagSet(command,flag.ContinueOnError)
+	api:=fs.String("api","http://127.0.0.1:8545","node HTTP API base URL")
+	value:=fs.String(flagName,"","query value")
+	if err:=fs.Parse(args);err!=nil{return err}
+	if err:=validate(*value);err!=nil{return fmt.Errorf("--%s %w",flagName,err)}
+	url:=strings.TrimRight(*api,"/")+route+"?"+queryName+"="+*value
+	return requestJSON(url,http.MethodGet,nil,os.Stdout)
+}
+
+func blocksCommand(args []string) error {
+	fs:=flag.NewFlagSet("blocks",flag.ContinueOnError)
+	api:=fs.String("api","http://127.0.0.1:8545","node HTTP API base URL")
+	from:=fs.Uint64("from",0,"first block height")
+	to:=fs.Uint64("to",0,"last block height")
+	if err:=fs.Parse(args);err!=nil{return err}
+	if *to<*from || *to-*from>=core.MaxLedgerQueryRange{return errors.New("block range must be ascending and within the bounded query limit")}
+	url:=strings.TrimRight(*api,"/")+"/blocks?from="+strconv.FormatUint(*from,10)+"&to="+strconv.FormatUint(*to,10)
+	return requestJSON(url,http.MethodGet,nil,os.Stdout)
 }
 
 func apiCommand(args []string,method,path string) error {
