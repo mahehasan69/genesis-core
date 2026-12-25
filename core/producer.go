@@ -41,6 +41,7 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 	loaded:=make(map[string]bool)
 	seen:=make(map[string]bool,len(transactions))
 	var totalUnits uint64
+	receipts:=make([]TransactionReceipt,0,len(transactions))
 	totalBytes:=0
 	for _,tx:=range transactions {
 		if err:=tx.Verify();err!=nil{return Block{},err}
@@ -78,6 +79,15 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 		encoded,err:=json.Marshal(tx);if err!=nil{return Block{},err}
 		if len(encoded)>math.MaxInt-totalBytes{return Block{},ErrBlockProductionLimit}
 		totalBytes+=len(encoded)
+		receipt:=TransactionReceipt{
+			TransactionID:id,BlockHeight:height+1,TransactionIndex:uint32(len(receipts)),
+			Status:ReceiptStatusSuccess,Code:ReceiptCodeApplied,Sender:senderID,Recipient:recipientID,
+			Amount:tx.Amount,ResourceUnits:units,FeeCharged:quote.EstimatedFee,
+			BaseFeeBurned:quote.BaseFeePerUnit*units,PriorityFeePaid:quote.PriorityFee,
+			SenderBalanceBefore:sender.Balance,SenderBalanceAfter:sender.Balance,
+			RecipientBalanceBefore:recipient.Balance,RecipientBalanceAfter:recipient.Balance,
+		}
+		if self { receipt.Code=ReceiptCodeSelfTransfer }
 		sender.Balance-=totalDebit
 		sender.Nonce=tx.Nonce
 		if !self { recipient.Balance+=tx.Amount }
@@ -85,11 +95,14 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 			if producerID==senderID { sender.Balance+=quote.PriorityFee } else if producerID==recipientID && !self { recipient.Balance+=quote.PriorityFee } else { producer.Balance+=quote.PriorityFee;accounts[producerID]=producer }
 		}
 		if !self { accounts[recipientID]=recipient }
+		receipt.SenderBalanceAfter=sender.Balance
+		if self { receipt.RecipientBalanceAfter=sender.Balance } else { receipt.RecipientBalanceAfter=recipient.Balance }
+		receipts=append(receipts,receipt)
 		accounts[senderID]=sender
 	}
 	if p.Limits.MaxResourceUnits>0 && totalUnits>p.Limits.MaxResourceUnits{return Block{},ErrBlockProductionLimit}
 	if p.Limits.MaxEncodedBytes>0 && totalBytes>p.Limits.MaxEncodedBytes{return Block{},ErrBlockProductionLimit}
-	block:=Block{Height:height+1,PreviousHash:previous.Hash,Timestamp:timestamp,Transactions:make([]Transaction,len(transactions)),ProducerPublicKey:append([]byte(nil),p.ProducerPublicKey...),BaseFeePerUnit:p.FeePolicy.BaseFeePerUnit}
+	block:=Block{Height:height+1,PreviousHash:previous.Hash,Timestamp:timestamp,Transactions:make([]Transaction,len(transactions)),ProducerPublicKey:append([]byte(nil),p.ProducerPublicKey...),BaseFeePerUnit:p.FeePolicy.BaseFeePerUnit,Receipts:receipts}
 	for i,tx:=range transactions { block.Transactions[i]=cloneTransactionData(tx) }
 	block.Hash=block.CalculateHash()
 	return block,nil
