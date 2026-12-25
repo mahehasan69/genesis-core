@@ -76,6 +76,7 @@ func TestReadOnlyChainQueryEndpoints(t *testing.T) {
 	api := NewAPIServer(&Runtime{Ledger:ledger,Config:Config{ChainID:chainID}})
 	queries := []struct{path string; status int}{
 		{"/account?address="+core.AccountID(bob),http.StatusOK},
+		{"/account-proof?address="+core.AccountID(bob),http.StatusOK},
 		{"/block?height=1",http.StatusOK},
 		{"/blocks?from=0&to=1",http.StatusOK},
 		{"/blocks?from=0&to=2000",http.StatusBadRequest},
@@ -90,6 +91,11 @@ func TestReadOnlyChainQueryEndpoints(t *testing.T) {
 		api.handler().ServeHTTP(recorder,httptest.NewRequest(http.MethodGet,query.path,nil))
 		if recorder.Code != query.status { t.Errorf("%s returned %d, want %d: %s",query.path,recorder.Code,query.status,recorder.Body.String()) }
 	}
+	proofRecorder:=httptest.NewRecorder()
+	api.handler().ServeHTTP(proofRecorder,httptest.NewRequest(http.MethodGet,"/account-proof?address="+core.AccountID(bob),nil))
+	var proofResponse struct { StateRoot string `json:"state_root"`; Proof core.AccountProof `json:"proof"` }
+	if err:=json.Unmarshal(proofRecorder.Body.Bytes(),&proofResponse);err!=nil{t.Fatal(err)}
+	if proofRecorder.Code!=http.StatusOK || !core.VerifyAccountProof(proofResponse.StateRoot,proofResponse.Proof) { t.Fatal("account proof API returned an invalid Merkle proof") }
 	body, err := json.Marshal(tx)
 	if err != nil { t.Fatal(err) }
 	quoteRecorder := httptest.NewRecorder()
