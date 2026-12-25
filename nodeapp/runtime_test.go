@@ -1,0 +1,68 @@
+package nodeapp
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json"
+	"net/http"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/mahehasan69/genesis-core/core"
+)
+
+func TestTwoRuntimeNodesExchangeTransactionAndCommitBlock(t *testing.T) {
+	walletPub,walletKey,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	recipient,_,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	allocations:=map[string]uint64{core.AccountID(walletPub):5000}
+
+	firstCfg:=Config{ChainID:"runtime-integration-chain",DataDir:filepath.Join(t.TempDir(),"node-a"),ListenAddress:"127.0.0.1:0",APIAddress:"127.0.0.1:0",PoolCapacity:100,GenesisAllocations:allocations,DevMode:true}
+	firstConfigPath:=filepath.Join(firstCfg.DataDir,"genesis.json")
+	if err:=Init(firstConfigPath,firstCfg);err!=nil{t.Fatal(err)}
+	firstCfg,err=Load(firstConfigPath);if err!=nil{t.Fatal(err)}
+	first,err:=Open(firstCfg);if err!=nil{t.Fatal(err)}
+	ctx,cancel:=context.WithCancel(context.Background())
+	defer cancel()
+	if err:=first.Start(ctx);err!=nil{t.Fatal(err)}
+	defer first.Close()
+
+	secondCfg:=Config{ChainID:firstCfg.ChainID,DataDir:filepath.Join(t.TempDir(),"node-b"),ListenAddress:"127.0.0.1:0",APIAddress:"127.0.0.1:0",Seeds:[]string{first.Node.Addr()},PoolCapacity:100,GenesisAllocations:allocations,DevMode:true}
+	secondConfigPath:=filepath.Join(secondCfg.DataDir,"genesis.json")
+	if err:=Init(secondConfigPath,secondCfg);err!=nil{t.Fatal(err)}
+	secondCfg,err=Load(secondConfigPath);if err!=nil{t.Fatal(err)}
+	second,err:=Open(secondCfg);if err!=nil{t.Fatal(err)}
+	if err:=second.Start(ctx);err!=nil{t.Fatal(err)}
+	defer second.Close()
+
+	waitUntil(t,"peer connection",func()bool{return first.Node.PeerCount()==1&&second.Node.PeerCount()==1})
+	tx:=core.Transaction{Recipient:recipient,Amount:321,Nonce:1}
+	if err:=tx.Sign(walletKey);err!=nil{t.Fatal(err)}
+	body,err:=json.Marshal(tx);if err!=nil{t.Fatal(err)}
+	response,err:=http.Post("http://"+second.API.Addr()+"/tx","application/json",bytes.NewReader(body));if err!=nil{t.Fatal(err)}
+	if response.StatusCode!=http.StatusOK{t.Fatalf("transaction endpoint returned %s",response.Status)}
+	response.Body.Close()
+
+	response,err=http.Post("http://"+second.API.Addr()+"/produce","application/json",nil);if err!=nil{t.Fatal(err)}
+	if response.StatusCode!=http.StatusOK{t.Fatalf("produce endpoint returned %s",response.Status)}
+	response.Body.Close()
+
+	waitUntil(t,"block propagation",func()bool{return first.Ledger.Height()==1&&second.Ledger.Height()==1})
+	if first.Ledger.StateRoot()!=second.Ledger.StateRoot(){t.Fatal("runtime nodes reached different state roots")}
+	if first.Ledger.Account(core.AccountID(recipient)).Balance!=321{t.Fatal("recipient balance was not applied")}
+	if first.Pool.Len()!=0||second.Pool.Len()!=0{t.Fatal("included transaction remained in a mempool")}
+
+	if err:=first.Close();err!=nil{t.Fatal(err)}
+	recovered,err:=Open(firstCfg);if err!=nil{t.Fatalf("reopen first node: %v",err)}
+	defer recovered.Close()
+	if recovered.Ledger.Height()!=1||recovered.Ledger.StateRoot()!=second.Ledger.StateRoot(){t.Fatal("node restart did not recover canonical state")}
+}
+
+func waitUntil(t *testing.T,description string,check func()bool) {
+	t.Helper()
+	deadline:=time.Now().Add(5*time.Second)
+	for time.Now().Before(deadline){if check(){return};time.Sleep(10*time.Millisecond)}
+	t.Fatalf("timed out waiting for %s",description)
+}
