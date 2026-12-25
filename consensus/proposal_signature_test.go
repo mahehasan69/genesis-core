@@ -1,0 +1,81 @@
+package consensus
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"testing"
+)
+
+func proposalFixture(t *testing.T) ([]ed25519.PrivateKey, *ValidatorSet) {
+	t.Helper()
+	keys := make([]ed25519.PrivateKey, 4)
+	validators := make([]Validator, 4)
+	for i := range keys {
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil { t.Fatal(err) }
+		keys[i] = priv
+		validators[i] = Validator{PublicKey:pub, Power:1}
+	}
+	set, err := NewValidatorSet(validators)
+	if err != nil { t.Fatal(err) }
+	return keys, set
+}
+
+func signedPrevote(t *testing.T, key ed25519.PrivateKey, round uint64, hash string) Vote {
+	t.Helper()
+	v := Vote{ChainID:"proposal-signature-test", Height:7, Round:round, Step:Prevote, BlockHash:hash}
+	if err := SignVote(&v,key); err != nil { t.Fatal(err) }
+	return v
+}
+
+func TestProposalSignatureBindsExactValidRoundCertificate(t *testing.T) {
+	keys, set := proposalFixture(t)
+	first := []Vote{
+		signedPrevote(t,keys[0],1,"block-B"),
+		signedPrevote(t,keys[1],1,"block-B"),
+		signedPrevote(t,keys[2],1,"block-B"),
+	}
+	second := []Vote{
+		signedPrevote(t,keys[1],1,"block-B"),
+		signedPrevote(t,keys[2],1,"block-B"),
+		signedPrevote(t,keys[3],1,"block-B"),
+	}
+	proposer := set.Proposer(7,2)
+	var proposerKey ed25519.PrivateKey
+	for _, key := range keys {
+		if string(key.Public().(ed25519.PublicKey)) == string(proposer.PublicKey) { proposerKey = key; break }
+	}
+	if proposerKey == nil { t.Fatal("deterministic proposer key not found") }
+	p := Proposal{ChainID:"proposal-signature-test",Height:7,Round:2,BlockHash:"block-B",
+		ValidRound:1,ValidRoundVotes:first}
+	if err := SignProposal(&p,proposerKey); err != nil { t.Fatal(err) }
+	if err := p.Verify(set,"proposal-signature-test",7); err != nil { t.Fatalf("valid proposal rejected: %v",err) }
+
+	// The alternate set is independently a valid >2/3 certificate for the
+	// same round and block. Replacing it must still invalidate the proposal
+	// signature because the proposer committed to the exact certificate.
+	p.ValidRoundVotes = second
+	if err := p.Verify(set,"proposal-signature-test",7); err == nil {
+		t.Fatal("proposal signature did not bind exact valid-round certificate")
+	}
+}
+
+func TestProposalRejectsNonCanonicalOrTamperedValidRoundVotes(t *testing.T) {
+	keys, set := proposalFixture(t)
+	votes := []Vote{
+		signedPrevote(t,keys[0],1,"block-B"),
+		signedPrevote(t,keys[1],1,"block-B"),
+		signedPrevote(t,keys[2],1,"block-B"),
+	}
+	proposer := set.Proposer(7,2)
+	var proposerKey ed25519.PrivateKey
+	for _, key := range keys { if string(key.Public().(ed25519.PublicKey)) == string(proposer.PublicKey) { proposerKey = key; break } }
+	p := Proposal{ChainID:"proposal-signature-test",Height:7,Round:2,BlockHash:"block-B",ValidRound:1,ValidRoundVotes:votes}
+	if err := SignProposal(&p,proposerKey); err != nil { t.Fatal(err) }
+	if err := p.Verify(set,"proposal-signature-test",7); err != nil { t.Fatal(err) }
+	p.ValidRoundVotes[0],p.ValidRoundVotes[1] = p.ValidRoundVotes[1],p.ValidRoundVotes[0]
+	if err := p.Verify(set,"proposal-signature-test",7); err == nil { t.Fatal("non-canonical certificate ordering accepted") }
+	p.ValidRoundVotes[0],p.ValidRoundVotes[1] = p.ValidRoundVotes[1],p.ValidRoundVotes[0]
+	p.ValidRoundVotes[0].Signature[0] ^= 0xff
+	if err := p.Verify(set,"proposal-signature-test",7); err == nil { t.Fatal("tampered certificate signature accepted") }
+}
