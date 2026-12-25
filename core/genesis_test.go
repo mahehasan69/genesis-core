@@ -39,3 +39,14 @@ func TestCalculateGenesisHashRejectsNonCanonicalAddresses(t *testing.T) {
 		t.Fatal("non-canonical uppercase address accepted")
 	}
 }
+
+ 
+func TestGenesisBlockHashCommitsInitialAccountState(t *testing.T) {
+	left := NewLedger(map[string]uint64{"alice":100, "bob":200})
+	right := NewLedger(map[string]uint64{"alice":100, "bob":201})
+	leftGenesis := left.Blocks()[0]
+	rightGenesis := right.Blocks()[0]
+	if leftGenesis.GenesisStateRoot != left.StateRoot() { t.Fatal("genesis block does not commit the initial state root") }
+	if leftGenesis.Hash == rightGenesis.Hash { t.Fatal("different genesis allocations produced the same genesis block hash") }
+	if !leftGenesis.VerifyHash() || !rightGenesis.VerifyHash() { t.Fatal("genesis block hash verification failed") }
+}
