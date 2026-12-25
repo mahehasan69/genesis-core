@@ -6,7 +6,7 @@ Genesis 2.6 makes timeout equivocation evidence usable outside the local durable
 
 A `TimeoutEquivocationEvidence` contains two independently signed timeout messages. Verification requires both signatures to be valid for the same chain, height, round, and validator, while reporting different lock states.
 
-The durable driver exposes defensive copies of retained evidence. The P2P service accepts reports from any authenticated peer, verifies both signatures against the configured validator set, deduplicates the evidence, and relays it to connected peers. Applications may receive evidence through `ProcessTimeoutEvidence` for archival, operator review, or future governance/slashing logic.
+The durable consensus state schema is version 4. Earlier version-3 engine files are rejected rather than silently interpreted without the new evidence field; preserve a backup before upgrading any existing experimental node data. The durable driver exposes defensive copies of retained evidence. The P2P service accepts reports from any authenticated peer, verifies both signatures against the configured validator set, deduplicates the evidence, and relays it to connected peers. Applications may receive evidence through `ProcessTimeoutEvidence` for archival, operator review, or future governance/slashing logic.
 
 The reporter does not need to be the accused validator; the proof is carried by the two signed messages.
 
