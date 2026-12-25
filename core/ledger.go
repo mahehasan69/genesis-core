@@ -28,7 +28,7 @@ func NewLedger(genesisAllocations map[string]uint64) *Ledger {
 	for id, balance := range genesisAllocations {
 		l.accounts[id] = Account{Balance: balance}
 	}
-	genesis := Block{Height:0, PreviousHash:"", Timestamp:0}
+	genesis := Block{Height: 0, PreviousHash: "", Timestamp: 0}
 	genesis.Hash = genesis.CalculateHash()
 	l.blocks = append(l.blocks, genesis)
 	return l
@@ -40,43 +40,85 @@ func (l *Ledger) Account(id string) Account {
 
 func (l *Ledger) Blocks() []Block {
 	out := make([]Block, len(l.blocks))
-	for i, block := range l.blocks { out[i] = cloneBlockData(block) }
+	for i, block := range l.blocks {
+		out[i] = cloneBlockData(block)
+	}
 	return out
 }
 
+// ApplyBlock validates a complete state transition before publishing any
+// account, receipt, or block changes. All storage backends replay this path.
 func (l *Ledger) ApplyBlock(block Block) error {
-	if len(l.blocks)==0 || uint64(len(block.Transactions))>uint64(^uint32(0)) || !block.VerifyHash() { return ErrInvalidBlock }
-	last:=l.blocks[len(l.blocks)-1]
-	if block.Height!=last.Height+1 || block.PreviousHash!=last.Hash { return ErrInvalidBlock }
-	next:=make(map[string]Account,len(l.accounts))
-	for id,account:=range l.accounts { next[id]=account }
-	newReceipts:=make(map[string]TransactionReceipt,len(block.Transactions))
-	for index,tx:=range block.Transactions {
-		if err:=tx.Verify();err!=nil{return err}
-		id:=tx.ID()
-		if _,exists:=l.receipts[id];exists { return ErrDuplicateStoredTransaction }
-		if _,exists:=newReceipts[id];exists { return ErrDuplicateStoredTransaction }
-		senderID:=AccountID(tx.Sender); recipientID:=AccountID(tx.Recipient)
-		sender:=next[senderID]; recipient:=next[recipientID]
-		self:=senderID==recipientID
-		if tx.Nonce != sender.Nonce+1 { return ErrInvalidNonce }; if err:=validateExecutionArithmetic(sender,recipient,tx.Amount,self);err!=nil{return err}
-		receipt:=TransactionReceipt{TransactionID:id,BlockHeight:block.Height,TransactionIndex:uint32(index),Status:ReceiptStatusSuccess,Code:ReceiptCodeApplied,Sender:senderID,Recipient:recipientID,Amount:tx.Amount,ResourceUnits:executionUnits(self),SenderBalanceBefore:sender.Balance,SenderBalanceAfter:sender.Balance,RecipientBalanceBefore:recipient.Balance,RecipientBalanceAfter:recipient.Balance}
-		if self {
-			receipt.Code=ReceiptCodeSelfTransfer
-			sender.Nonce=tx.Nonce
-			next[senderID]=sender
-		} else {
-			sender.Balance-=tx.Amount; sender.Nonce=tx.Nonce
-			recipient.Balance+=tx.Amount
-			receipt.SenderBalanceAfter=sender.Balance
-			receipt.RecipientBalanceAfter=recipient.Balance
-			next[senderID]=sender; next[recipientID]=recipient
-		}
-		newReceipts[id]=receipt
+	if len(l.blocks) == 0 || uint64(len(block.Transactions)) > uint64(^uint32(0)) || !block.VerifyHash() {
+		return ErrInvalidBlock
 	}
-	l.accounts=next
-	for id,receipt:=range newReceipts { l.receipts[id]=receipt }
-	l.blocks=append(l.blocks,cloneBlockData(block))
+	last := l.blocks[len(l.blocks)-1]
+	if last.Height == ^uint64(0) || block.Height != last.Height+1 || block.PreviousHash != last.Hash {
+		return ErrInvalidBlock
+	}
+	if block.Timestamp < 0 || block.Timestamp < last.Timestamp {
+		return ErrInvalidBlockTimestamp
+	}
+
+	next := make(map[string]Account, len(l.accounts))
+	for id, account := range l.accounts {
+		next[id] = account
+	}
+	newReceipts := make(map[string]TransactionReceipt, len(block.Transactions))
+	for index, tx := range block.Transactions {
+		if err := tx.Verify(); err != nil {
+			return err
+		}
+		id := tx.ID()
+		if _, exists := l.receipts[id]; exists {
+			return ErrDuplicateStoredTransaction
+		}
+		if _, exists := newReceipts[id]; exists {
+			return ErrDuplicateStoredTransaction
+		}
+		senderID := AccountID(tx.Sender)
+		recipientID := AccountID(tx.Recipient)
+		sender := next[senderID]
+		recipient := next[recipientID]
+		self := senderID == recipientID
+		if sender.Nonce == ^uint64(0) {
+			return ErrNonceOverflow
+		}
+		if tx.Nonce != sender.Nonce+1 {
+			return ErrInvalidNonce
+		}
+		if err := validateExecutionArithmetic(sender, recipient, tx.Amount, self); err != nil {
+			return err
+		}
+
+		receipt := TransactionReceipt{
+			TransactionID: id, BlockHeight: block.Height, TransactionIndex: uint32(index),
+			Status: ReceiptStatusSuccess, Code: ReceiptCodeApplied, Sender: senderID,
+			Recipient: recipientID, Amount: tx.Amount, ResourceUnits: executionUnits(self),
+			SenderBalanceBefore: sender.Balance, SenderBalanceAfter: sender.Balance,
+			RecipientBalanceBefore: recipient.Balance, RecipientBalanceAfter: recipient.Balance,
+		}
+		if self {
+			receipt.Code = ReceiptCodeSelfTransfer
+			sender.Nonce = tx.Nonce
+			next[senderID] = sender
+		} else {
+			sender.Balance -= tx.Amount
+			sender.Nonce = tx.Nonce
+			recipient.Balance += tx.Amount
+			receipt.SenderBalanceAfter = sender.Balance
+			receipt.RecipientBalanceAfter = recipient.Balance
+			next[senderID] = sender
+			next[recipientID] = recipient
+		}
+		newReceipts[id] = receipt
+	}
+
+	l.accounts = next
+	for id, receipt := range newReceipts {
+		l.receipts[id] = receipt
+	}
+	l.blocks = append(l.blocks, cloneBlockData(block))
 	return nil
 }
 
@@ -85,7 +127,9 @@ func (l *Ledger) ApplyBlock(block Block) error {
 // affect the result.
 func (l *Ledger) StateRoot() string {
 	ids := make([]string, 0, len(l.accounts))
-	for id := range l.accounts { ids = append(ids, id) }
+	for id := range l.accounts {
+		ids = append(ids, id)
+	}
 	sort.Strings(ids)
 	data := []byte("GENESIS-ACCOUNT-STATE-v1")
 	for _, id := range ids {
@@ -98,7 +142,6 @@ func (l *Ledger) StateRoot() string {
 	return hashBytes(data)
 }
 
-
 func cloneTransactionData(tx Transaction) Transaction {
 	tx.Sender = append([]byte(nil), tx.Sender...)
 	tx.Recipient = append([]byte(nil), tx.Recipient...)
@@ -108,7 +151,9 @@ func cloneTransactionData(tx Transaction) Transaction {
 
 func cloneBlockData(block Block) Block {
 	txs := make([]Transaction, len(block.Transactions))
-	for i, tx := range block.Transactions { txs[i] = cloneTransactionData(tx) }
+	for i, tx := range block.Transactions {
+		txs[i] = cloneTransactionData(tx)
+	}
 	block.Transactions = txs
 	return block
 }
