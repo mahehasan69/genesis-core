@@ -8,6 +8,7 @@ type Block struct {
 	Timestamp    int64
 	Transactions []Transaction
 	Hash         string
+	GenesisStateRoot string
 }
 
 func NewBlock(height uint64, previousHash string, txs []Transaction) Block {
@@ -28,6 +29,11 @@ func (b Block) CalculateHash() string {
 	data = append(data, []byte(b.PreviousHash)...)
 	data = append(data, 0)
 	data = appendUint64(data, uint64(b.Timestamp))
+	if b.Height == 0 {
+		data = append(data, []byte("GENESIS-STATE-ROOT-v1")...)
+		data = append(data, 0)
+		data = append(data, []byte(b.GenesisStateRoot)...)
+	}
 	for _, tx := range b.Transactions {
 		data = append(data, []byte(tx.ID())...)
 		data = append(data, 0)
@@ -36,5 +42,8 @@ func (b Block) CalculateHash() string {
 }
 
 func (b Block) VerifyHash() bool {
-	return b.Hash != "" && b.Hash == b.CalculateHash()
+	if b.Hash == "" || (b.Height == 0 && b.GenesisStateRoot == "") || (b.Height != 0 && b.GenesisStateRoot != "") {
+		return false
+	}
+	return b.Hash == b.CalculateHash()
 }
