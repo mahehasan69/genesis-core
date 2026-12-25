@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"context"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -269,4 +270,62 @@ func TestProposalTransportIdentityMustMatchProposer(t *testing.T) {
 	if err=attacker.Broadcast(MessageProposal,p);err!=nil{t.Fatal(err)}
 	time.Sleep(100*time.Millisecond)
 	if received.Load()!=0{t.Fatal("proposal accepted from a transport identity different from its proposer")}
+}
+
+
+func TestPersistentLedgerPeerSyncAcrossMultipleBatches(t *testing.T) {
+	genesis:=map[string]uint64{"alice":500}
+	dir:=t.TempDir()
+	sourceLedger,err:=core.OpenPersistentLedger(filepath.Join(dir,"source.json"),genesis);if err!=nil{t.Fatal(err)}
+	blocks:=make([]core.Block,105)
+	parent:=sourceLedger.Blocks()[0].Hash
+	for i:=range blocks {
+		blocks[i]=core.NewBlock(uint64(i+1),parent,nil)
+		parent=blocks[i].Hash
+	}
+	if err:=sourceLedger.ApplyBlocks(blocks);err!=nil{t.Fatal(err)}
+	replicaLedger,err:=core.OpenPersistentLedger(filepath.Join(dir,"replica.json"),genesis);if err!=nil{t.Fatal(err)}
+	_,sourceKey:=keyPair(t);_,replicaKey:=keyPair(t)
+	sourceNode,err:=NewNode("ledger-sync-chain",sourceKey,nil);if err!=nil{t.Fatal(err)}
+	replicaNode,err:=NewNode("ledger-sync-chain",replicaKey,nil);if err!=nil{t.Fatal(err)}
+	sourceService,err:=NewService(ServiceConfig{Node:sourceNode,Ledger:sourceLedger});if err!=nil{t.Fatal(err)}
+	replicaService,err:=NewService(ServiceConfig{Node:replicaNode,Ledger:replicaLedger});if err!=nil{t.Fatal(err)}
+	_ = sourceService
+	if err:=sourceNode.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	if err:=replicaNode.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	defer sourceNode.Close();defer replicaNode.Close()
+	if err:=replicaNode.Connect(sourceNode.Addr());err!=nil{t.Fatal(err)}
+	if err:=replicaService.SyncWithPeers();err!=nil{t.Fatal(err)}
+	deadline:=time.After(5*time.Second)
+	for replicaLedger.Height()!=105 {
+		select{case <-deadline:t.Fatalf("replica sync timed out at height %d",replicaLedger.Height());case <-time.After(10*time.Millisecond):}
+	}
+	if replicaLedger.StateRoot()!=sourceLedger.StateRoot(){t.Fatal("replica state root differs after synchronization")}
+	tipA,_:=replicaLedger.BlockByHeight(105);tipB,_:=sourceLedger.BlockByHeight(105)
+	if tipA.Hash!=tipB.Hash{t.Fatal("replica tip hash differs after synchronization")}
+}
+
+func TestPeerSyncReportsSameHeightForkWithoutChoosingWinner(t *testing.T) {
+	genesis:=map[string]uint64{"alice":10}
+	dir:=t.TempDir()
+	left,err:=core.OpenPersistentLedger(filepath.Join(dir,"left.json"),genesis);if err!=nil{t.Fatal(err)}
+	right,err:=core.OpenPersistentLedger(filepath.Join(dir,"right.json"),genesis);if err!=nil{t.Fatal(err)}
+	base:=left.Blocks()[0].Hash
+	a:=core.NewBlock(1,base,nil);a.Timestamp+=10;a.Hash=a.CalculateHash()
+	b:=core.NewBlock(1,base,nil);b.Timestamp+=20;b.Hash=b.CalculateHash()
+	if err:=left.ApplyBlock(a);err!=nil{t.Fatal(err)}
+	if err:=right.ApplyBlock(b);err!=nil{t.Fatal(err)}
+	_,leftKey:=keyPair(t);_,rightKey:=keyPair(t)
+	leftNode,err:=NewNode("fork-detect-chain",leftKey,nil);if err!=nil{t.Fatal(err)}
+	rightNode,err:=NewNode("fork-detect-chain",rightKey,nil);if err!=nil{t.Fatal(err)}
+	_,err=NewService(ServiceConfig{Node:leftNode,Ledger:left});if err!=nil{t.Fatal(err)}
+	conflict:=make(chan struct{},1)
+	rightService,err:=NewService(ServiceConfig{Node:rightNode,Ledger:right,OnSyncConflict:func(local,remote SyncStatus){if local.Height==remote.Height && local.TipHash!=remote.TipHash{conflict<-struct{}{}}}});if err!=nil{t.Fatal(err)}
+	if err:=leftNode.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	if err:=rightNode.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	defer leftNode.Close();defer rightNode.Close()
+	if err:=rightNode.Connect(leftNode.Addr());err!=nil{t.Fatal(err)}
+	if err:=rightService.SyncWithPeers();err!=nil{t.Fatal(err)}
+	select{case <-conflict:case <-time.After(2*time.Second):t.Fatal("same-height fork conflict was not reported")}
+	if rightLedgerTip,_:=right.BlockByHeight(1);rightLedgerTip.Hash!=b.Hash{t.Fatal("sync silently replaced local fork")}
 }
