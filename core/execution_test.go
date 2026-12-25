@@ -65,3 +65,34 @@ func TestReceiptsSurvivePersistentAndBoltRecovery(t *testing.T) {
 		receipt,err:=reopened.ReceiptByTxID(tx.ID());if err!=nil || receipt.TransactionID!=tx.ID(){t.Fatalf("receipt recovery failed: %+v %v",receipt,err)}
 	})
 }
+
+
+func TestExecutionBatchFailurePublishesNoEarlierReceipts(t *testing.T) {
+	alice,priv,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	bob,_,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	carol,_,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	ledger:=NewLedger(map[string]uint64{AccountID(alice):10})
+	first:=makeExecutionTx(t,priv,bob,6,1)
+	second:=makeExecutionTx(t,priv,carol,6,2)
+	block:=NewBlock(1,ledger.Blocks()[0].Hash,[]Transaction{first,second})
+	root:=ledger.StateRoot()
+	if err:=ledger.ApplyBlock(block);!errors.Is(err,ErrInsufficientFunds){t.Fatalf("expected second transaction to fail, got %v",err)}
+	if ledger.StateRoot()!=root || len(ledger.Blocks())!=1 {t.Fatal("partial block state was published")}
+	if _,err:=ledger.ReceiptByTxID(first.ID());!errors.Is(err,ErrReceiptNotFound){t.Fatalf("receipt from rejected block leaked: %v",err)}
+}
+
+func TestExecutionReceiptCommitmentIsDeterministic(t *testing.T) {
+	alice,priv,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	bob,_,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	genesis:=map[string]uint64{AccountID(alice):50}
+	tx:=makeExecutionTx(t,priv,bob,9,1)
+	a:=NewLedger(genesis); b:=NewLedger(genesis)
+	blockA:=NewBlock(1,a.Blocks()[0].Hash,[]Transaction{tx})
+	blockB:=Block{Height:1,PreviousHash:b.Blocks()[0].Hash,Timestamp:blockA.Timestamp,Transactions:[]Transaction{tx}}
+	blockB.Hash=blockB.CalculateHash()
+	if err:=a.ApplyBlock(blockA);err!=nil{t.Fatal(err)}
+	if err:=b.ApplyBlock(blockB);err!=nil{t.Fatal(err)}
+	sa,err:=a.ExecutionSummary(1);if err!=nil{t.Fatal(err)}
+	sb,err:=b.ExecutionSummary(1);if err!=nil{t.Fatal(err)}
+	if sa.ReceiptRoot!=sb.ReceiptRoot || sa.TotalResourceUnits!=sb.TotalResourceUnits {t.Fatal("identical executions produced different commitments")}
+}
