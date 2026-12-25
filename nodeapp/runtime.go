@@ -25,6 +25,8 @@ type Runtime struct {
 	API *APIServer
 	closeOnce sync.Once
 	closeErr error
+	cancel context.CancelFunc
+	maintenance sync.WaitGroup
 }
 
 func readNodeKey(path string) (ed25519.PrivateKey,error) {
@@ -56,14 +58,19 @@ func (r *Runtime) Start(ctx context.Context) error {
 	api:=NewAPIServer(r)
 	if err:=api.Start(r.Config.APIAddress);err!=nil{_ = r.Node.Close();return err}
 	r.API=api
-	go func(){_ = r.Service.RunPeerMaintenance(ctx,r.Config.Seeds,5*time.Second,30*time.Second)}()
+	maintenanceCtx,cancel:=context.WithCancel(ctx)
+	r.cancel=cancel
+	r.maintenance.Add(1)
+	go func(){defer r.maintenance.Done();_ = r.Service.RunPeerMaintenance(maintenanceCtx,r.Config.Seeds,5*time.Second,30*time.Second)}()
 	return nil
 }
 
 func (r *Runtime) Close() error {
 	r.closeOnce.Do(func(){
+		if r.cancel!=nil {r.cancel()}
 		if r.API!=nil {r.closeErr=errors.Join(r.closeErr,r.API.Close(context.Background()))}
 		if r.Node!=nil {r.closeErr=errors.Join(r.closeErr,r.Node.Close())}
+		r.maintenance.Wait()
 		if r.Ledger!=nil {r.closeErr=errors.Join(r.closeErr,r.Ledger.Close())}
 	})
 	return r.closeErr
