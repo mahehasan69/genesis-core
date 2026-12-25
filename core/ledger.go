@@ -128,7 +128,11 @@ func (l *Ledger) ApplyBlock(block Block) error {
 		producerID := AccountID(block.ProducerPublicKey)
 		if quote.PriorityFee > 0 && len(block.ProducerPublicKey) != 32 { return ErrInvalidBlock }
 		producer := next[producerID]
-		if quote.PriorityFee > 0 && math.MaxUint64-producer.Balance < quote.PriorityFee { return ErrFeeOverflow }
+		if quote.PriorityFee > 0 {
+			if producerID == recipientID && !self {
+				if math.MaxUint64-recipient.Balance < tx.Amount || math.MaxUint64-(recipient.Balance+tx.Amount) < quote.PriorityFee { return ErrFeeOverflow }
+			} else if producerID != senderID && math.MaxUint64-producer.Balance < quote.PriorityFee { return ErrFeeOverflow }
+		}
 
 		receipt := TransactionReceipt{
 			TransactionID: id, BlockHeight: block.Height, TransactionIndex: uint32(index),
