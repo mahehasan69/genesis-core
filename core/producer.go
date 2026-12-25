@@ -21,6 +21,7 @@ type BlockProductionLimits struct {
 type BlockProducer struct {
 	Ledger LedgerStore
 	ChainID string
+	ProducerPublicKey []byte
 	FeePolicy FeePolicy
 	Limits BlockProductionLimits
 }
@@ -57,21 +58,33 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 		if !loaded[recipientID] { accounts[recipientID]=p.Ledger.Account(recipientID);loaded[recipientID]=true }
 		recipient:=accounts[recipientID]
 		self:=senderID==recipientID
-		if err:=validateExecutionArithmetic(sender,recipient,tx.Amount,self);err!=nil{return Block{},err}
 		units:=EstimateResourceUnits(tx)
-		if _,err:=p.FeePolicy.Quote(tx,units);err!=nil{return Block{},err}
+		quote,err:=p.FeePolicy.Quote(tx,units);if err!=nil{return Block{},err}
+		if math.MaxUint64-tx.Amount<quote.EstimatedFee{return Block{},ErrFeeOverflow}
+		totalDebit:=tx.Amount+quote.EstimatedFee
+		if sender.Balance<totalDebit{return Block{},ErrInsufficientFunds}
+		if !self && math.MaxUint64-recipient.Balance<tx.Amount{return Block{},ErrInvalidAmount}
+		producerID:=AccountID(p.ProducerPublicKey)
+		if quote.PriorityFee>0 && len(p.ProducerPublicKey)!=32{return Block{},ErrInvalidBlock}
+		producer:=accounts[producerID]
+		if quote.PriorityFee>0 && math.MaxUint64-producer.Balance<quote.PriorityFee{return Block{},ErrFeeOverflow}
 		if math.MaxUint64-totalUnits<units{return Block{},ErrBlockProductionLimit}
 		totalUnits+=units
 		encoded,err:=json.Marshal(tx);if err!=nil{return Block{},err}
 		if len(encoded)>math.MaxInt-totalBytes{return Block{},ErrBlockProductionLimit}
 		totalBytes+=len(encoded)
+		sender.Balance-=totalDebit
 		sender.Nonce=tx.Nonce
-		if !self { sender.Balance-=tx.Amount;recipient.Balance+=tx.Amount;accounts[recipientID]=recipient }
+		if !self { recipient.Balance+=tx.Amount }
+		if quote.PriorityFee>0 {
+			if producerID==senderID { sender.Balance+=quote.PriorityFee } else if producerID==recipientID && !self { recipient.Balance+=quote.PriorityFee } else { producer.Balance+=quote.PriorityFee;accounts[producerID]=producer }
+		}
+		if !self { accounts[recipientID]=recipient }
 		accounts[senderID]=sender
 	}
 	if p.Limits.MaxResourceUnits>0 && totalUnits>p.Limits.MaxResourceUnits{return Block{},ErrBlockProductionLimit}
 	if p.Limits.MaxEncodedBytes>0 && totalBytes>p.Limits.MaxEncodedBytes{return Block{},ErrBlockProductionLimit}
-	block:=Block{Height:height+1,PreviousHash:previous.Hash,Timestamp:timestamp,Transactions:make([]Transaction,len(transactions))}
+	block:=Block{Height:height+1,PreviousHash:previous.Hash,Timestamp:timestamp,Transactions:make([]Transaction,len(transactions)),ProducerPublicKey:append([]byte(nil),p.ProducerPublicKey...),BaseFeePerUnit:p.FeePolicy.BaseFeePerUnit}
 	for i,tx:=range transactions { block.Transactions[i]=cloneTransactionData(tx) }
 	block.Hash=block.CalculateHash()
 	return block,nil
