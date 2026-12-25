@@ -28,7 +28,8 @@ func NewLedger(genesisAllocations map[string]uint64) *Ledger {
 	for id, balance := range genesisAllocations {
 		l.accounts[id] = Account{Balance: balance}
 	}
-	genesis := NewBlock(0, "", nil)
+	genesis := Block{Height:0, PreviousHash:"", Timestamp:0}
+	genesis.Hash = genesis.CalculateHash()
 	l.blocks = append(l.blocks, genesis)
 	return l
 }
