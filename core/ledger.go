@@ -223,5 +223,6 @@ func cloneBlockData(block Block) Block {
 		txs[i] = cloneTransactionData(tx)
 	}
 	block.Transactions = txs
+	block.Receipts = append([]TransactionReceipt(nil),block.Receipts...)
 	return block
 }
