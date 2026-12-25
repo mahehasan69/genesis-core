@@ -17,12 +17,13 @@ type Proposal struct {
 	BlockHash string
 	ValidRound int64
 	ValidRoundVotes []Vote
+	TimeoutCertificate *TimeoutCertificate
 	ProposerPublicKey ed25519.PublicKey
 	Signature []byte
 }
 
 func (p Proposal) signingBytes() []byte {
-	out := []byte("GENESIS-CONSENSUS-PROPOSAL-v0.5")
+	out := []byte("GENESIS-CONSENSUS-PROPOSAL-v0.6")
 	out = appendField(out, []byte(p.ChainID))
 	var n [8]byte
 	binary.BigEndian.PutUint64(n[:], p.Height); out = append(out, n[:]...)
@@ -37,6 +38,21 @@ func (p Proposal) signingBytes() []byte {
 		out = appendField(out, vote.signingBytes())
 		out = appendField(out, vote.Signature)
 	}
+	if p.TimeoutCertificate == nil {
+		out = append(out, 0)
+	} else {
+		out = append(out, 1)
+		tc := p.TimeoutCertificate
+		out = appendField(out, []byte(tc.ChainID))
+		binary.BigEndian.PutUint64(n[:], tc.Height); out = append(out, n[:]...)
+		binary.BigEndian.PutUint64(n[:], tc.Round); out = append(out, n[:]...)
+		binary.BigEndian.PutUint32(count[:], uint32(len(tc.Messages)))
+		out = append(out, count[:]...)
+		for _, m := range tc.Messages {
+			out = appendField(out, m.signingBytes())
+			out = appendField(out, m.Signature)
+		}
+	}
 	return out
 }
 
@@ -46,8 +62,16 @@ func (p Proposal) validateFields() error {
 		len(p.ChainID) > math.MaxUint32 || len(p.BlockHash) > math.MaxUint32 ||
 		p.ValidRound < -1 || (p.ValidRound >= 0 && uint64(p.ValidRound) >= p.Round) ||
 		(p.ValidRound == -1 && len(p.ValidRoundVotes) != 0) ||
-		(p.ValidRound >= 0 && len(p.ValidRoundVotes) == 0) {
+		(p.ValidRound >= 0 && len(p.ValidRoundVotes) == 0) ||
+		(p.Round == 0 && p.TimeoutCertificate != nil) ||
+		(p.Round > 0 && p.TimeoutCertificate == nil) {
 		return ErrInvalidProposal
+	}
+	if p.TimeoutCertificate != nil {
+		tc := p.TimeoutCertificate
+		if tc.ChainID != p.ChainID || tc.Height != p.Height || tc.Round == ^uint64(0) || tc.Round+1 != p.Round {
+			return ErrInvalidProposal
+		}
 	}
 	for i, vote := range p.ValidRoundVotes {
 		if vote.ChainID != p.ChainID || vote.Height != p.Height ||
@@ -70,6 +94,13 @@ func SignProposal(p *Proposal, privateKey ed25519.PrivateKey) error {
 	sort.Slice(p.ValidRoundVotes, func(i, j int) bool {
 		return string(p.ValidRoundVotes[i].ValidatorPublicKey) < string(p.ValidRoundVotes[j].ValidatorPublicKey)
 	})
+	if p.TimeoutCertificate != nil {
+		tc := cloneTimeoutCertificate(*p.TimeoutCertificate)
+		sort.Slice(tc.Messages, func(i, j int) bool {
+			return string(tc.Messages[i].ValidatorPublicKey) < string(tc.Messages[j].ValidatorPublicKey)
+		})
+		p.TimeoutCertificate = &tc
+	}
 	if err := p.validateFields(); err != nil { return err }
 	p.Signature = ed25519.Sign(privateKey, p.signingBytes())
 	return nil
@@ -83,6 +114,18 @@ func (p Proposal) Verify(set *ValidatorSet, chainID string, height uint64) error
 	if len(p.Signature) != ed25519.SignatureSize ||
 		!ed25519.Verify(p.ProposerPublicKey, p.signingBytes(), p.Signature) {
 		return ErrInvalidProposal
+	}
+	if p.TimeoutCertificate != nil {
+		if err := p.TimeoutCertificate.Verify(set, p.ChainID, p.Height); err != nil { return ErrInvalidProposal }
+		highestHash, highestRound, err := p.TimeoutCertificate.HighestLock()
+		if err != nil { return ErrInvalidProposal }
+		if highestRound >= 0 {
+			if p.BlockHash != highestHash {
+				if p.ValidRound <= highestRound { return ErrInvalidProposal }
+			} else if p.ValidRound >= 0 && p.ValidRound < highestRound {
+				return ErrInvalidProposal
+			}
+		}
 	}
 	if p.ValidRound >= 0 {
 		ok, err := set.HasQuorum(p.ValidRoundVotes, p.ChainID, p.Height, uint64(p.ValidRound), Prevote, p.BlockHash)
