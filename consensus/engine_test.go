@@ -124,10 +124,8 @@ func TestLaterRoundPrevoteCertificateCanMoveLock(t *testing.T) {
 	tc,err:=BuildTimeoutCertificate(roundOneTimeouts,set,"genesis-dev",7,1);if err!=nil{t.Fatal(err)}
 	certificate:=make([]Vote,0,3)
 	for i:=0;i<3;i++ { certificate=append(certificate,makeVote(t,keys[i],1,Prevote,"block-B")) }
-	p:=proposalForRound(t,keys,validators,2,"block-B")
-	p.ValidRound=1
-	p.ValidRoundVotes=certificate
-	p.TimeoutCertificate=&tc
+	p:=Proposal{ChainID:"genesis-dev",Height:7,Round:2,BlockHash:"block-B",
+		ValidRound:1,ValidRoundVotes:certificate,TimeoutCertificate:&tc}
 	proposer:=NewTestProposerKey(t,keys,validators,2)
 	if err:=SignProposal(&p,proposer);err!=nil { t.Fatal(err) }
 	if err:=engine.AcceptProposal(p,func(string)error{return nil});err!=nil { t.Fatal(err) }
