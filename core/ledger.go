@@ -164,6 +164,31 @@ func (l *Ledger) ApplyBlock(block Block) error {
 	return nil
 }
 
+// BlockByHeight returns a defensive copy of a canonical block.
+func (l *Ledger) BlockByHeight(height uint64) (Block, error) {
+	if height >= uint64(len(l.blocks)) { return Block{}, ErrBlockNotFound }
+	return cloneBlockData(l.blocks[height]), nil
+}
+
+// BlocksRange returns an inclusive, bounded canonical block range.
+func (l *Ledger) BlocksRange(from, to uint64) ([]Block, error) {
+	if to < from || to-from >= MaxLedgerQueryRange { return nil, ErrInvalidRange }
+	if to >= uint64(len(l.blocks)) { return nil, ErrBlockNotFound }
+	out := make([]Block, 0, int(to-from+1))
+	for height:=from; height<=to; height++ { out=append(out, cloneBlockData(l.blocks[height])) }
+	return out,nil
+}
+
+// TransactionByID searches canonical history and returns a defensive copy.
+func (l *Ledger) TransactionByID(id string) (Transaction, TransactionLocation, error) {
+	for _, block := range l.blocks {
+		for index, tx := range block.Transactions {
+			if tx.ID()==id { return cloneTransactionData(tx), TransactionLocation{Height:block.Height,Index:index},nil }
+		}
+	}
+	return Transaction{},TransactionLocation{},ErrTransactionNotFound
+}
+
 // ApplyBlocks validates a contiguous batch against a private copy and
 // publishes it only when every block succeeds.
 func (l *Ledger) ApplyBlocks(blocks []Block) error {
