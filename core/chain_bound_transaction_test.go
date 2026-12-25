@@ -22,7 +22,7 @@ func TestChainBoundTransactionsCannotReplayAcrossLedgers(t *testing.T) {
 	ledgerA, err := NewLedgerForChain("chain-A", allocations)
 	if err != nil { t.Fatal(err) }
 	tx := Transaction{Recipient:recipient, Amount:25, Nonce:1}
-	if err := tx.SignForChain(key, "chain-B", 0, 0); err != nil { t.Fatal(err) }
+	if err := tx.SignForChain(key, "chain-B", 100, 0); err != nil { t.Fatal(err) }
 	genesis := ledgerA.Blocks()[0]
 	block := NewBlock(1, genesis.Hash, []Transaction{tx})
 	if err := ledgerA.ApplyBlock(block); !errors.Is(err, ErrTransactionChainMismatch) {
@@ -31,7 +31,7 @@ func TestChainBoundTransactionsCannotReplayAcrossLedgers(t *testing.T) {
 	if ledgerA.Account(AccountID(sender)).Nonce != 0 { t.Fatal("rejected transaction changed account state") }
 
 	tx = Transaction{Recipient:recipient, Amount:25, Nonce:1}
-	if err := tx.SignForChain(key, "chain-A", 0, 0); err != nil { t.Fatal(err) }
+	if err := tx.SignForChain(key, "chain-A", 100, 0); err != nil { t.Fatal(err) }
 	block = NewBlock(1, genesis.Hash, []Transaction{tx})
 	if err := ledgerA.ApplyBlock(block); err != nil { t.Fatalf("matching chain transaction rejected: %v", err) }
 }
