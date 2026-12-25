@@ -212,7 +212,34 @@ func recoverDurableState(path string, set *ValidatorSet) (*RoundEngine, error) {
 	}
 	for round, cert := range s.TimeoutCertificates {
 		if round != cert.Round || cert.Verify(set, s.ChainID, s.Height) != nil || round >= s.Round { return nil, ErrDurableState }
+		// A recovered certificate must be backed by the exact signed timeout
+		// messages retained in the durable partial-message journal. Otherwise a
+		// checksummed but internally inconsistent state could invent a round
+		// transition that was never assembled from the recorded messages.
+		partial := make(map[string]TimeoutMessage, len(e.timeouts[round]))
+		for _, message := range e.timeouts[round] {
+			partial[string(message.ValidatorPublicKey)] = message
+		}
+		for _, message := range cert.Messages {
+			stored, ok := partial[string(message.ValidatorPublicKey)]
+			if !ok || !bytes.Equal(stored.signingBytes(), message.signingBytes()) ||
+				!bytes.Equal(stored.Signature, message.Signature) {
+				return nil, ErrDurableState
+			}
+		}
 		e.timeoutCertificates[round] = cloneTimeoutCertificate(cert)
+	}
+	// Round advancement is strictly one step per verified timeout certificate.
+	// Therefore every completed round below the recovered current round must
+	// have exactly one durable certificate; partial messages may exist only for
+	// the current round.
+	if uint64(len(e.timeoutCertificates)) != s.Round {
+		return nil, ErrDurableState
+	}
+	for round := range e.timeouts {
+		if round < s.Round {
+			if _, ok := e.timeoutCertificates[round]; !ok { return nil, ErrDurableState }
+		}
 	}
 	for _, item := range s.Evidence {
 		a, b := item.First, item.Second
