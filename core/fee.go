@@ -38,7 +38,7 @@ func multiplyFee(rate, units uint64) (uint64,error) {
 
 func (p FeePolicy) Quote(tx Transaction, resourceUnits uint64) (FeeQuote,error) {
 	if err:=tx.Verify();err!=nil{return FeeQuote{},err}
-	if tx.Version!=TransactionVersionFeeAware {
+	if tx.Version==TransactionVersionLegacy {
 		if p.RequireFeeAware || p.BaseFeePerUnit!=0{return FeeQuote{},ErrFeeAwareRequired}
 		return FeeQuote{ResourceUnits:resourceUnits},nil
 	}
