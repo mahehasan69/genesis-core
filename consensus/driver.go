@@ -93,7 +93,8 @@ func (d *Driver) HandleVote(v Vote) (*Vote, Action, error) {
 		out, signErr := d.signer.SignVote(action.Height, action.Round, Precommit, action.BlockHash)
 		if signErr != nil { return nil, Action{}, signErr }
 		next, addErr := d.engine.AddVote(out)
-		if addErr != nil { return nil, Action{}, addErr }
+		if addErr != nil && !errors.Is(addErr, ErrDuplicateVote) { return nil, Action{}, addErr }
+		if errors.Is(addErr, ErrDuplicateVote) { return &out, Action{}, nil }
 		if next.Kind == ActionCommit { return &out, next, nil }
 		return &out, Action{}, nil
 	}
