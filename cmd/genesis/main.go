@@ -157,8 +157,10 @@ func transfer(args []string) error {
 	body,err:=json.Marshal(tx);if err!=nil{return err}
 	var quote core.FeeQuote
 	if err=apiJSON(baseURL+"/fee-quote",http.MethodPost,body,&quote);err!=nil{return err}
-	if ^uint64(0)-*amount<quote.EstimatedFee || accountResponse.Account.Balance<*amount+quote.EstimatedFee {
-		return fmt.Errorf("insufficient balance: transfer plus estimated fee requires %d; account has %d",*amount+quote.EstimatedFee,accountResponse.Account.Balance)
+	if ^uint64(0)-*amount<quote.EstimatedFee { return errors.New("transfer amount plus estimated fee overflows uint64") }
+	requiredBalance:=*amount+quote.EstimatedFee
+	if accountResponse.Account.Balance<requiredBalance {
+		return fmt.Errorf("insufficient balance: transfer plus estimated fee requires %d; account has %d",requiredBalance,accountResponse.Account.Balance)
 	}
 	fmt.Printf("Chain: %s\nNonce: %d\nTransfer: %d\nEstimated fee: %d\nTransaction ID: %s\n",*chainID,*nonce,*amount,quote.EstimatedFee,tx.ID())
 	return requestJSON(baseURL+"/tx",http.MethodPost,body,os.Stdout)
