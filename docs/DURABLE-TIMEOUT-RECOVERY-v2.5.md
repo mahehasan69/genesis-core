@@ -14,10 +14,14 @@ On startup, the durable engine now verifies that:
 
 A correctly checksummed state file that violates these relationships is rejected with `ErrDurableState`. The engine does not silently repair or reinterpret it.
 
+Timeout equivocations are also retained as signed evidence. The first timeout remains in the per-round journal, the conflicting second timeout is stored as evidence (not admitted to a certificate), and both are validated again during recovery. Durable storage errors still fail closed.
+
 ## Regression coverage
 
 - Recovery rejects a certificate whose signer message is absent from the persisted timeout journal.
 - Recovery rejects a missing certificate for a completed round.
+- Conflicting signed timeout decisions are preserved across restart.
+- Malformed stale-round timeout retries are rejected even when a certificate for that round is already known.
 - Existing timeout quorum, restart, signer-guard, networked timeout, race, and static-analysis tests remain part of CI.
 
 Run:
