@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"errors"
 	"testing"
+	"path/filepath"
+	"os"
 
 	"github.com/mahehasan69/genesis-core/core"
 )
@@ -33,4 +35,25 @@ func TestPoolCapacityNonceAndRemoval(t *testing.T) {
 	if p.Len()!=1||p.Pending(1)[0].ID()!=second.ID(){t.Fatal("included transaction was not removed")}
 	if err=p.Add(makeTx(t,sender,recipient,3,4));err!=nil{t.Fatal(err)}
 	if err=p.Add(makeTx(t,sender,recipient,4,5));!errors.Is(err,ErrFull){t.Fatalf("expected capacity error, got %v",err)}
+}
+
+func TestPersistentPoolSurvivesRestart(t *testing.T) {
+	_,sender,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	recipient,_,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	path:=filepath.Join(t.TempDir(),"state","pending.json")
+	first,err:=Open(path,8,nil);if err!=nil{t.Fatal(err)}
+	tx:=makeTx(t,sender,recipient,1,11)
+	if err=first.Add(tx);err!=nil{t.Fatal(err)}
+	reopened,err:=Open(path,8,nil);if err!=nil{t.Fatal(err)}
+	if reopened.Len()!=1||reopened.Pending(1)[0].ID()!=tx.ID(){t.Fatal("pending transaction was not restored")}
+	block:=core.NewBlock(1,"prev",[]core.Transaction{tx})
+	reopened.RemoveIncluded(block)
+	afterRemoval,err:=Open(path,8,nil);if err!=nil{t.Fatal(err)}
+	if afterRemoval.Len()!=0{t.Fatal("included transaction returned after restart")}
+}
+
+func TestPersistentPoolRejectsCorruptState(t *testing.T) {
+	path:=filepath.Join(t.TempDir(),"pending.json")
+	if err:=os.WriteFile(path,[]byte("{broken"),0600);err!=nil{t.Fatal(err)}
+	if _,err:=Open(path,8,nil);err==nil{t.Fatal("expected corrupt pool state to fail closed")}
 }
