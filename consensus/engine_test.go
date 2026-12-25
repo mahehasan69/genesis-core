@@ -40,6 +40,16 @@ func proposalForRound(t *testing.T, keys []ed25519.PrivateKey, set []Validator, 
 	return Proposal{}
 }
 
+
+func NewTestProposerKey(t *testing.T, keys []ed25519.PrivateKey, validators []Validator, round uint64) ed25519.PrivateKey {
+	t.Helper()
+	set,err:=NewValidatorSet(validators); if err!=nil { t.Fatal(err) }
+	pub:=set.Proposer(7,round).PublicKey
+	for _,key:=range keys { if string(key.Public().(ed25519.PublicKey))==string(pub) { return key } }
+	t.Fatal("proposer key not found")
+	return nil
+}
+
 func TestProposalMustBeSignedBySelectedProposerAndValidateBlock(t *testing.T) {
 	engine,keys,validators:=makeEngine(t)
 	p:=proposalForRound(t,keys,validators,0,"block-A")
@@ -85,6 +95,11 @@ func TestLaterRoundPrevoteQuorumCanMoveLock(t *testing.T) {
 	for i:=0;i<3;i++ { if _,err:=engine.AddVote(makeVote(t,keys[i],0,Prevote,"block-A"));err!=nil { t.Fatal(err) } }
 	if err:=engine.AdvanceRound(1,true);err!=nil { t.Fatal(err) }
 	p:=proposalForRound(t,keys,validators,1,"block-B")
+	p.ValidRound=0
+	p.ValidRoundVotes=make([]Vote,0,3)
+	for i:=0;i<3;i++ { p.ValidRoundVotes=append(p.ValidRoundVotes,makeVote(t,keys[i],0,Prevote,"block-B")) }
+	proposer:=NewTestProposerKey(t,keys,validators,1)
+	if err:=SignProposal(&p,proposer);err!=nil { t.Fatal(err) }
 	if err:=engine.AcceptProposal(p,func(string)error{return nil});err!=nil { t.Fatal(err) }
 	for i:=0;i<3;i++ { if _,err:=engine.AddVote(makeVote(t,keys[i],1,Prevote,"block-B"));err!=nil { t.Fatal(err) } }
 	hash,round:=engine.LockedBlock()
