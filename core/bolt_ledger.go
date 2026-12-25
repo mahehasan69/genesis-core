@@ -107,6 +107,9 @@ func OpenBoltLedger(path string,genesisAllocations map[string]uint64) (*BoltLedg
 		}
 		meta:=tx.Bucket(boltMetaBucket)
 		if meta.Get(boltSchemaKey)==nil {
+			if tx.Bucket(boltBlocksBucket).Stats().KeyN!=0 || tx.Bucket(boltAccountsBucket).Stats().KeyN!=0 || tx.Bucket(boltTransactionsBucket).Stats().KeyN!=0 || meta.Stats().KeyN!=0 {
+				return ErrPersistentLedger
+			}
 			genesis:=NewLedger(store.genesis)
 			if e:=putJSON(meta,boltSchemaKey,boltLedgerSchemaVersion);e!=nil{return e}
 			if e:=putJSON(meta,boltGenesisKey,store.genesis);e!=nil{return e}
