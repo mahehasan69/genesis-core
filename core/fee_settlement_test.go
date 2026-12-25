@@ -42,6 +42,11 @@ func TestBlockSettlementChargesBurnsAndPaysPriorityFee(t *testing.T) {
 	if ledger.Account(AccountID(alice)).Balance+ledger.Account(AccountID(bob)).Balance+ledger.Account(AccountID(proposer)).Balance != 10000-baseBurn {
 		t.Fatal("base fee was not burned from total account balances")
 	}
+	supply, err := ledger.SupplySummary()
+	if err != nil { t.Fatal(err) }
+	if supply.InitialSupply != 10000 || supply.CirculatingSupply != 10000-baseBurn || supply.BurnedSupply != baseBurn || supply.MintedSupply != 0 || !supply.InvariantValid {
+		t.Fatalf("incorrect supply invariant: %+v", supply)
+	}
 }
 
 func TestFeeSettlementRejectsUnderfundedAndWrongBaseFeeAtomically(t *testing.T) {
