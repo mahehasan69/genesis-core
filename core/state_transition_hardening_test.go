@@ -26,17 +26,15 @@ func TestCanonicalLedgerRejectsNegativeAndRegressingTimestamps(t *testing.T) {
 	bob, _, err := ed25519.GenerateKey(nil); if err != nil { t.Fatal(err) }
 	l := NewLedger(map[string]uint64{AccountID(pub): 10})
 	genesis := l.Blocks()[0]
-	for _, ts := range []int64{-1, 0} {
-		b := explicitBlock(1, genesis.Hash, ts)
-		if err := l.ApplyBlock(b); err != nil { t.Fatalf("timestamp %d should be accepted at genesis: %v", ts, err) }
-		if ts == 0 { break }
-		// Reset to genesis to test the negative case independently.
-		l = NewLedger(map[string]uint64{AccountID(pub): 10})
-	}
+	negative := explicitBlock(1, genesis.Hash, -1)
+	if err := l.ApplyBlock(negative); !errors.Is(err, ErrInvalidBlockTimestamp) { t.Fatalf("expected negative timestamp rejection, got %v", err) }
+	zero := explicitBlock(1, genesis.Hash, 0)
+	if err := l.ApplyBlock(zero); err != nil { t.Fatalf("timestamp zero should be valid at genesis: %v", err) }
+	l = NewLedger(map[string]uint64{AccountID(pub): 10})
 	tx := signedAt(t, priv, bob, 1, 1)
 	first := explicitBlock(1, l.Blocks()[0].Hash, 100, tx)
 	if err := l.ApplyBlock(first); err != nil { t.Fatal(err) }
-	beforeRoot, beforeHeight := l.StateRoot(), l.HeightForTest()
+	beforeRoot, beforeHeight := l.StateRoot(), uint64(len(l.blocks)-1)
 	second := explicitBlock(2, first.Hash, 99)
 	if err := l.ApplyBlock(second); !errors.Is(err, ErrInvalidBlockTimestamp) { t.Fatalf("expected timestamp regression rejection, got %v", err) }
 	if l.StateRoot() != beforeRoot || l.HeightForTest() != beforeHeight { t.Fatal("rejected timestamp changed canonical state") }
@@ -88,12 +86,13 @@ func TestExecutionIsIdenticalAcrossLedgerBackends(t *testing.T) {
 	if err := jsonLedger.ApplyBlock(jsonBlock); err != nil { t.Fatal(err) }
 	jsonRecovered, err := OpenPersistentLedger(jsonLedger.path, genesis); if err != nil { t.Fatal(err) }
 
-	boltLedger, err := OpenBoltLedger(filepath.Join(t.TempDir(), "ledger.db"), genesis); if err != nil { t.Fatal(err) }
+	boltPath := filepath.Join(t.TempDir(), "ledger.db")
+	boltLedger, err := OpenBoltLedger(boltPath, genesis); if err != nil { t.Fatal(err) }
 	defer boltLedger.Close()
 	boltBlock := blocks(boltLedger.Blocks()[0].Hash)[0]
 	if err := boltLedger.ApplyBlock(boltBlock); err != nil { t.Fatal(err) }
 	if err := boltLedger.Close(); err != nil { t.Fatal(err) }
-	boltRecovered, err := OpenBoltLedger(boltLedger.db.Path(), genesis)
+	boltRecovered, err := OpenBoltLedger(boltPath, genesis)
 	if err != nil { t.Fatal(err) }
 	defer boltRecovered.Close()
 
