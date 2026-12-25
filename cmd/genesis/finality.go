@@ -39,6 +39,7 @@ func verifyFinalityCommand(args []string)error{
 	chainID:=fs.String("chain-id","","expected chain identifier")
 	trustedHeight:=fs.Uint64("trusted-height",0,"trusted anchor height")
 	trustedHash:=fs.String("trusted-hash","","trusted anchor block hash")
+	expectedValidatorFingerprint:=fs.String("validator-fingerprint","","optional independently trusted validator-set fingerprint")
 	if err:=fs.Parse(args);err!=nil{return err}
 	if *chainID==""{return errors.New("--chain-id is required")}
 	if err:=validateHashHex(*trustedHash);err!=nil{return fmt.Errorf("--trusted-hash %w",err)}
@@ -52,6 +53,7 @@ func verifyFinalityCommand(args []string)error{
 		validators[i]=consensus.Validator{PublicKey:raw,Power:item.Power}
 	}
 	set,err:=consensus.NewValidatorSet(validators);if err!=nil{return fmt.Errorf("validator set: %w",err)}
+	if *expectedValidatorFingerprint!="" { if err:=validateHashHex(*expectedValidatorFingerprint);err!=nil{return fmt.Errorf("--validator-fingerprint %w",err)};if set.Fingerprint()!=*expectedValidatorFingerprint{return errors.New("validator set does not match trusted fingerprint")} }
 	var entries []lightclient.FinalizedHeader
 	if err:=readStrictJSONFile(*headersPath,64<<20,&entries);err!=nil{return fmt.Errorf("read finalized headers: %w",err)}
 	if len(entries)==0 || len(entries)>10000{return errors.New("finalized header range must contain 1 to 10000 entries")}
