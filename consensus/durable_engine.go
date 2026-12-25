@@ -54,6 +54,7 @@ var (
 	ErrDurableState = errors.New("invalid durable consensus state")
 	ErrDurableUnavailable = errors.New("durable consensus engine requires restart after persistence failure")
 	ErrCommitMismatch = errors.New("canonical ledger does not match durable consensus commit")
+	ErrCommitCertificateUnavailable = errors.New("durable engine has no complete commit certificate")
 )
 
 func cloneProposal(p *Proposal) *Proposal {
@@ -343,6 +344,31 @@ func (d *DurableRoundEngine) ApplyTimeoutCertificate(cert TimeoutCertificate) er
 	if err := d.persistNext(next); err != nil { return err }
 	d.engine = next
 	return nil
+}
+
+// CommitCertificate reconstructs a verifiable certificate from the durable
+// precommit journal for the committed block. It never fabricates signatures.
+func (d *DurableRoundEngine) CommitCertificate() (CommitCertificate,error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.poisoned { return CommitCertificate{},ErrDurableUnavailable }
+	if d.engine.committedHash=="" { return CommitCertificate{},ErrCommitCertificateUnavailable }
+	var selectedRound uint64
+	found:=false
+	for round,votes:=range d.engine.precommits {
+		matching:=make([]Vote,0,len(votes))
+		for _,vote:=range votes { if vote.BlockHash==d.engine.committedHash { matching=append(matching,vote) } }
+		cert,err:=BuildCommitCertificate(matching,d.engine.set,d.engine.chainID,d.engine.height,round,d.engine.committedHash)
+		if err==nil {
+			if !found || round<selectedRound { selectedRound=round;found=true }
+		} else if !errors.Is(err,ErrInsufficientQuorum) && !errors.Is(err,ErrInvalidCommitCertificate) {
+			return CommitCertificate{},err
+		}
+	}
+	if !found { return CommitCertificate{},ErrCommitCertificateUnavailable }
+	votes:=make([]Vote,0,len(d.engine.precommits[selectedRound]))
+	for _,vote:=range d.engine.precommits[selectedRound] { if vote.BlockHash==d.engine.committedHash { votes=append(votes,vote) } }
+	return BuildCommitCertificate(votes,d.engine.set,d.engine.chainID,d.engine.height,selectedRound,d.engine.committedHash)
 }
 
 func (d *DurableRoundEngine) Snapshot() RoundSnapshot {
