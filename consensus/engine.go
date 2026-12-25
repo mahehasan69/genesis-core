@@ -176,12 +176,15 @@ func (e *RoundEngine) advanceRound(nextRound uint64, timeoutElapsed bool) error 
 // stores a canonical certificate and advances exactly one round.
 func (e *RoundEngine) AddTimeout(m TimeoutMessage) (TimeoutCertificate, bool, error) {
 	if e.committedHash != "" { return TimeoutCertificate{}, false, ErrAlreadyCommitted }
+	// Authenticate even stale-round retries before returning an already-known
+	// certificate. Otherwise malformed or foreign messages could be reported
+	// to callers as if they had participated in a valid round transition.
+	if err := m.Verify(e.set, e.chainID, e.height); err != nil { return TimeoutCertificate{}, false, err }
 	if m.Round < e.round {
 		if cert, ok := e.timeoutCertificates[m.Round]; ok { return cloneTimeoutCertificate(cert), true, nil }
 		return TimeoutCertificate{}, false, ErrWrongRound
 	}
 	if m.Round != e.round { return TimeoutCertificate{}, false, ErrWrongRound }
-	if err := m.Verify(e.set, e.chainID, e.height); err != nil { return TimeoutCertificate{}, false, err }
 	if cert, ok := e.timeoutCertificates[m.Round]; ok { return cloneTimeoutCertificate(cert), true, nil }
 	for _, old := range e.timeouts[m.Round] {
 		if string(old.ValidatorPublicKey) == string(m.ValidatorPublicKey) {
