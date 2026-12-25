@@ -1,6 +1,7 @@
 package consensus
 
 import (
+	"sync"
 	"crypto/ed25519"
 	"errors"
 	"os"
@@ -102,4 +103,33 @@ func TestDurableEngineRejectsInvalidVoteWithoutPersisting(t *testing.T) {
 	recovered,err:=OpenDurableRoundEngine(path,"genesis-dev",7,set)
 	if err!=nil{t.Fatal(err)}
 	if recovered.Snapshot()!=before{t.Fatal("rejected vote changed durable state")}
+}
+
+
+func TestDurableEngineConcurrentVotesAndRepeatedRecovery(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	d, keys, validators, set := durableFixture(t, path)
+	proposal := proposalForRound(t, keys, validators, 0, "block-concurrent")
+	if err := d.AcceptProposal(proposal, func(string) error { return nil }); err != nil { t.Fatal(err) }
+
+	var wg sync.WaitGroup
+	errs := make(chan error, len(keys))
+	for i := range keys {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, err := d.AddVote(makeVote(t, keys[i], 0, Prevote, "block-concurrent"))
+			if err != nil && !errors.Is(err, ErrDuplicateVote) { errs <- err }
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs { t.Errorf("concurrent vote failed: %v", err) }
+	if d.Snapshot().LockedHash != "block-concurrent" { t.Fatal("concurrent quorum did not lock block") }
+
+	for i := 0; i < 5; i++ {
+		reopened, err := OpenDurableRoundEngine(path, "genesis-dev", 7, set)
+		if err != nil { t.Fatalf("recovery iteration %d: %v", i, err) }
+		if reopened.Snapshot().LockedHash != "block-concurrent" { t.Fatalf("iteration %d lost lock", i) }
+	}
 }
