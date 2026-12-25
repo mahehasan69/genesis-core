@@ -67,7 +67,7 @@ func (g *SignerGuard) recover() error {
 func (g *SignerGuard) SignVote(height,round uint64,step Step,blockHash string)(Vote,error){
  g.mu.Lock();defer g.mu.Unlock()
  if g.closed{return Vote{},ErrSignerClosed}
- v:=Vote{ChainID:g.chainID,Height:height,Round:round,Step:step,BlockHash:blockHash}
+ v:=Vote{ChainID:g.chainID,Height:height,Round:round,Step:step,BlockHash:blockHash,ValidatorPublicKey:append(ed25519.PublicKey(nil),g.publicKey...)}
  if err:=v.validateFields();err!=nil{return Vote{},err}
  k:=signerDecisionKey(height,round,step)
  if old,ok:=g.decisions[k];ok && old!=blockHash{return Vote{},ErrDoubleSign}
