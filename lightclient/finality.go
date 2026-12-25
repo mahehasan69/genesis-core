@@ -14,12 +14,7 @@ import (
 
 var ErrInvalidFinalizedChain = errors.New("invalid finalized header chain")
 
-type ValidatorSetTransition struct {
-	ActivationHeight uint64 `json:"activation_height"`
-	PreviousValidatorSetFingerprint string `json:"previous_validator_set_fingerprint"`
-	NextValidatorSetFingerprint string `json:"next_validator_set_fingerprint"`
-	Validators []consensus.Validator `json:"validators"`
-}
+type ValidatorSetTransition = consensus.ValidatorSetTransition
 
 type FinalizedHeader struct {
 	Header core.BlockHeader `json:"header"`
@@ -52,16 +47,11 @@ func VerifyFinalizedHeaderChainWithTransitions(entries []FinalizedHeader,trusted
 		if header.NextValidatorSetFingerprint=="" {
 			if entry.Transition!=nil{return fmt.Errorf("%w: unexpected transition data at height %d",ErrInvalidFinalizedChain,header.Height)}
 		} else {
-			transition:=entry.Transition
-			if transition==nil || header.Height==^uint64(0) || transition.ActivationHeight!=header.Height+1 ||
-				transition.PreviousValidatorSetFingerprint!=currentSet.Fingerprint() ||
-				transition.NextValidatorSetFingerprint!=header.NextValidatorSetFingerprint {
-				return fmt.Errorf("%w: invalid validator-set transition at height %d",ErrInvalidFinalizedChain,header.Height)
+			if entry.Transition==nil {
+				return fmt.Errorf("%w: missing validator-set transition at height %d",ErrInvalidFinalizedChain,header.Height)
 			}
-			nextSet,err:=consensus.NewValidatorSet(transition.Validators)
-			if err!=nil || nextSet.Fingerprint()!=header.NextValidatorSetFingerprint {
-				return fmt.Errorf("%w: next validator set does not match header commitment at height %d",ErrInvalidFinalizedChain,header.Height)
-			}
+			nextSet,err:=entry.Transition.Verify(header,cert,chainID,currentSet)
+			if err!=nil{return fmt.Errorf("%w: invalid validator-set transition at height %d",ErrInvalidFinalizedChain,header.Height)}
 			currentSet=nextSet
 		}
 		headers[i]=header
