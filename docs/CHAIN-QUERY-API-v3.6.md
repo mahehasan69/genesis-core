@@ -12,6 +12,7 @@ All endpoints are served by the loopback-only operator API. They are not exposed
 | `/account-proof?address=<hex>` | GET | Merkle membership proof against the current account-state root |
 | `/block?height=<n>` | GET | One canonical block |
 | `/block-header?height=<n>` | GET | Compact block header including transaction root |
+| `/block-headers?from=<n>&to=<n>` | GET | Bounded compact header range for trusted-anchor verification |
 | `/blocks?from=<n>&to=<n>` | GET | Inclusive block range, bounded by `MaxLedgerQueryRange` |
 | `/transaction?id=<hex>` | GET | Canonical transaction and block/index location |
 | `/transaction-proof?id=<hex>` | GET | Transaction inclusion proof and committing block header |
