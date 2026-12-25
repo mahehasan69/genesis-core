@@ -44,6 +44,8 @@ func TestEmptyReceiptRootIsCommittedInGenesisHeader(t *testing.T) {
 	genesis,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
 	header:=genesis.Header()
 	if !header.VerifyHash() || header.ReceiptRoot!=receiptRootForReceipts(nil){t.Fatal("genesis header does not commit the canonical empty receipt root")}
+	header.ReceiptRoot=receiptRootForTransactions(nil)
+	if header.VerifyHash(){t.Fatal("header with a non-canonical empty receipt root was accepted")}
 }
 
 func TestLedgerRejectsForgedFullReceiptCommitment(t *testing.T) {
