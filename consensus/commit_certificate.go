@@ -45,7 +45,7 @@ func BuildCommitCertificate(votes []Vote,set *ValidatorSet,chainID string,height
 // non-precommit votes, unknown validators, invalid signatures, and insufficient
 // voting power.
 func(c CommitCertificate)Verify(set *ValidatorSet)error{
-	if set==nil || c.ChainID=="" || c.Height==0 || len(c.Votes)==0 ||
+	if set==nil || c.ChainID=="" || uint64(len(c.ChainID))>math.MaxUint32 || c.Height==0 || len(c.Votes)==0 ||
 		c.ValidatorSetFingerprint!=set.Fingerprint() || len(c.BlockHash)!=64 {
 		return ErrInvalidCommitCertificate
 	}
@@ -70,7 +70,15 @@ func(c CommitCertificate)Verify(set *ValidatorSet)error{
 // Digest returns a deterministic identifier for the exact certificate,
 // including its validator-set fingerprint and every signature.
 func(c CommitCertificate)Digest()(string,error){
-	if c.ChainID=="" || c.Height==0 || len(c.BlockHash)!=64 || len(c.ValidatorSetFingerprint)!=64 || len(c.Votes)==0{return "",ErrInvalidCommitCertificate}
+	if c.ChainID=="" || uint64(len(c.ChainID))>math.MaxUint32 || c.Height==0 || len(c.BlockHash)!=64 || len(c.ValidatorSetFingerprint)!=64 || len(c.Votes)==0{return "",ErrInvalidCommitCertificate}
+	if raw,err:=hex.DecodeString(c.BlockHash);err!=nil || len(raw)!=32 || hex.EncodeToString(raw)!=c.BlockHash{return "",ErrInvalidCommitCertificate}
+	if raw,err:=hex.DecodeString(c.ValidatorSetFingerprint);err!=nil || len(raw)!=32 || hex.EncodeToString(raw)!=c.ValidatorSetFingerprint{return "",ErrInvalidCommitCertificate}
+	var previous []byte
+	for _,vote:=range c.Votes{
+		if vote.ChainID!=c.ChainID || vote.Height!=c.Height || vote.Round!=c.Round || vote.Step!=Precommit || vote.BlockHash!=c.BlockHash || len(vote.ValidatorPublicKey)!=ed25519.PublicKeySize || len(vote.Signature)!=ed25519.SignatureSize{return "",ErrInvalidCommitCertificate}
+		if previous!=nil && bytes.Compare(previous,vote.ValidatorPublicKey)>=0{return "",ErrInvalidCommitCertificate}
+		previous=append(previous[:0],vote.ValidatorPublicKey...)
+	}
 	data:=append([]byte("GENESIS-COMMIT-CERTIFICATE-v1"),0)
 	data=appendField(data,[]byte(c.ChainID))
 	var n [8]byte
