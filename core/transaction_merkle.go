@@ -101,5 +101,5 @@ func VerifyTransactionMerkleProof(root string,proof TransactionMerkleProof) bool
 }
 
 func VerifyTransactionProof(header BlockHeader,proof TransactionMerkleProof) bool {
-	return header.VerifyHash() && VerifyTransactionMerkleProof(header.TransactionRoot,proof)
+	return header.VerifyHash() && proof.TotalLeaves==uint64(header.TransactionCount) && VerifyTransactionMerkleProof(header.TransactionRoot,proof)
 }
