@@ -20,6 +20,7 @@ const (
 	MessageBlockBatch = "block_batch"
 	MessageSyncStatusRequest = "sync_status_request"
 	MessageSyncStatus = "sync_status"
+	MessageTimeoutEvidence = "consensus_timeout_evidence"
 	maxSyncBatch = 100
 	defaultSeenLimit = 10000
 )
@@ -45,6 +46,7 @@ type ServiceConfig struct {
 	ProcessVote func(consensus.Vote) (*consensus.Vote, consensus.Action, error)
 	OnConsensusCommit func(consensus.Action) error
 	ProcessTimeout func(consensus.TimeoutMessage) error
+	ProcessTimeoutEvidence func(consensus.TimeoutEquivocationEvidence) error
 	BlocksFrom func(uint64, int) ([]core.Block, error)
 	ApplySyncedBlock func(core.Block) error
 	// SyncAnchor returns the next expected height and its parent hash before a batch is applied.
@@ -117,7 +119,7 @@ func payloadID(kind string, raw json.RawMessage) string {
 }
 
 func (s *Service) handle(m Message) {
-	if m.Type==MessageTransaction || m.Type==MessageBlock || m.Type==MessageProposal || m.Type==MessageVote || m.Type==MessageTimeout {
+	if m.Type==MessageTransaction || m.Type==MessageBlock || m.Type==MessageProposal || m.Type==MessageVote || m.Type==MessageTimeout || m.Type==MessageTimeoutEvidence {
 		id:=payloadID(m.Type,m.Payload)
 		if !s.remember(id) { return }
 	}
@@ -149,6 +151,15 @@ func (s *Service) handle(m Message) {
 		}
 		if s.cfg.HandleProposal!=nil && s.cfg.HandleProposal(proposal)!=nil { return }
 		_ = s.cfg.Node.Broadcast(m.Type,proposal)
+	case MessageTimeoutEvidence:
+		var evidence consensus.TimeoutEquivocationEvidence
+		if json.Unmarshal(m.Payload, &evidence) != nil ||
+			evidence.Verify(s.cfg.Validators, s.cfg.Node.chainID, evidence.First.Height) != nil { return }
+		// Evidence is independently verifiable; the reporter need not be the
+		// accused validator. Relay valid evidence asynchronously and hand it
+		// to the application for durable archival or governance processing.
+		go func() { _ = s.cfg.Node.Broadcast(m.Type, evidence) }()
+		if s.cfg.ProcessTimeoutEvidence != nil { _ = s.cfg.ProcessTimeoutEvidence(evidence) }
 	case MessageTimeout:
 		var timeout consensus.TimeoutMessage
 		if json.Unmarshal(m.Payload, &timeout) != nil || timeout.Verify(s.cfg.Validators, s.cfg.Node.chainID, timeout.Height) != nil { return }
@@ -329,4 +340,14 @@ func (s *Service) BroadcastTimeout(timeout consensus.TimeoutMessage) error {
 	id := payloadID(MessageTimeout, mustJSON(timeout))
 	if !s.remember(id) { return ErrDuplicateMessage }
 	return s.cfg.Node.Broadcast(MessageTimeout, timeout)
+}
+
+ 
+// BroadcastTimeoutEvidence relays cryptographically verifiable timeout
+// equivocation evidence. Any authenticated peer may report evidence.
+func (s *Service) BroadcastTimeoutEvidence(evidence consensus.TimeoutEquivocationEvidence) error {
+	if err := evidence.Verify(s.cfg.Validators, s.cfg.Node.chainID, evidence.First.Height); err != nil { return err }
+	id := payloadID(MessageTimeoutEvidence, mustJSON(evidence))
+	if !s.remember(id) { return ErrDuplicateMessage }
+	return s.cfg.Node.Broadcast(MessageTimeoutEvidence, evidence)
 }
