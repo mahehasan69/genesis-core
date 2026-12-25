@@ -67,3 +67,17 @@ func TestLedgerRejectsReplayAndNonceGap(t *testing.T) {
 		if err:=ledger.ApplyBlock(next);err!=ErrInvalidNonce{t.Fatalf("nonce %d: expected invalid nonce, got %v",candidate.nonce,err)}
 	}
 }
+
+func TestBlockProducerCommitsNextValidatorSetFingerprint(t *testing.T) {
+	ledger:=NewLedger(nil)
+	fingerprint:="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	producer:=BlockProducer{Ledger:ledger,NextValidatorSetFingerprint:fingerprint}
+	block,err:=producer.Produce(nil,1)
+	if err!=nil{t.Fatal(err)}
+	if block.NextValidatorSetFingerprint!=fingerprint || block.Header().NextValidatorSetFingerprint!=fingerprint || !block.VerifyHash(){t.Fatal("candidate did not commit next validator-set fingerprint")}
+	changed:=block.Header()
+	changed.NextValidatorSetFingerprint="abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+	if changed.VerifyHash(){t.Fatal("changed validator-set commitment retained original header hash")}
+	producer.NextValidatorSetFingerprint="not-a-fingerprint"
+	if _,err:=producer.Produce(nil,1);err!=ErrInvalidBlock{t.Fatalf("malformed next validator fingerprint accepted: %v",err)}
+}
