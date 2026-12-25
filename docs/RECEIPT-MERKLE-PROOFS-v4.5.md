@@ -1,6 +1,6 @@
 # Receipt Merkle Proofs — Genesis 4.5
 
-Genesis blocks now commit a deterministic receipt Merkle root in each block header. The root is domain-separated and ordered by transaction index. The committed receipt leaf currently contains the transaction ID and deterministic execution code (APPLIED or SELF_TRANSFER).
+Genesis blocks now commit a deterministic receipt Merkle root in each block header. The root is domain-separated and ordered by transaction index. The initial 4.5 leaf contained transaction ID and execution code; 4.6 supersedes it with full-field receipt commitments.
 
 ## Verify a receipt
 
@@ -20,7 +20,7 @@ genesis receipt-proof --id <transaction-id> --block-hash <trusted-block-hash>
 
 This historical 4.5 limitation was addressed in 4.6. Current full receipt proofs authenticate all canonical receipt fields, relative to a trusted block header.
 
-The receipt root is included in the block-header hash. The block hash domain advanced to GENESIS-BLOCK-v6, genesis fingerprint domain to GENESIS-GENESIS-CONFIG-v7, JSON ledger schema to 8, and bbolt schema to 7. Existing experimental databases/configurations using the earlier header format are intentionally rejected; create a fresh local testnet database/config for this protocol version.
+The receipt root is included in the block-header hash. The block hash domain advanced to GENESIS-BLOCK-v6, genesis fingerprint domain to GENESIS-GENESIS-CONFIG-v7, JSON ledger schema to 7, and bbolt schema to 8. Existing experimental databases/configurations using the earlier header format are intentionally rejected; create a fresh local testnet database/config for this protocol version.
 
 ## Tests
 
