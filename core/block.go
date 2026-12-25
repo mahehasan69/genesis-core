@@ -82,7 +82,7 @@ func (h BlockHeader) CalculateHash() string {
 func (h BlockHeader) VerifyHash() bool {
 	root,err:=hex.DecodeString(h.TransactionRoot)
 	receiptRoot,receiptErr:=hex.DecodeString(h.ReceiptRoot)
-	if (h.NextValidatorSetFingerprint!="" && !isCanonicalHash(h.NextValidatorSetFingerprint)) || h.Hash=="" || err!=nil || len(root)!=32 || hex.EncodeToString(root)!=h.TransactionRoot || receiptErr!=nil || len(receiptRoot)!=32 || hex.EncodeToString(receiptRoot)!=h.ReceiptRoot ||
+	if (h.NextValidatorSetFingerprint!="" && !validHashString(h.NextValidatorSetFingerprint)) || h.Hash=="" || err!=nil || len(root)!=32 || hex.EncodeToString(root)!=h.TransactionRoot || receiptErr!=nil || len(receiptRoot)!=32 || hex.EncodeToString(receiptRoot)!=h.ReceiptRoot ||
 		(h.TransactionCount==0 && h.TransactionRoot!=transactionMerkleRoot(nil)) ||
 		(h.TransactionCount==0 && h.ReceiptRoot!=receiptRootForReceipts(nil)) ||
 		(h.TransactionCount>0 && h.TransactionRoot==transactionMerkleRoot(nil)) ||
