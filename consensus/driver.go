@@ -115,3 +115,27 @@ func (d *Driver) Close() error {
 	defer d.mu.Unlock()
 	return d.signer.Close()
 }
+
+
+// Timeout signs and durably records this validator's timeout for the current
+// round. The returned message should be broadcast to peers.
+func (d *Driver) Timeout() (TimeoutMessage, TimeoutCertificate, bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	snapshot := d.engine.Snapshot()
+	if snapshot.CommittedHash != "" { return TimeoutMessage{}, TimeoutCertificate{}, false, ErrAlreadyCommitted }
+	m, err := d.signer.SignTimeout(d.height, snapshot.Round)
+	if err != nil { return TimeoutMessage{}, TimeoutCertificate{}, false, err }
+	cert, advanced, err := d.engine.AddTimeout(m)
+	if err != nil && !errors.Is(err, ErrDuplicateVote) { return TimeoutMessage{}, TimeoutCertificate{}, false, err }
+	return m, cert, advanced, nil
+}
+
+// HandleTimeout verifies and durably records a peer timeout. A quorum
+// certificate advances this driver's engine to the next round.
+func (d *Driver) HandleTimeout(m TimeoutMessage) (TimeoutCertificate, bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if m.Height != d.height { return TimeoutCertificate{}, false, ErrInvalidTimeout }
+	return d.engine.AddTimeout(m)
+}
