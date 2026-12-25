@@ -39,7 +39,9 @@ func TestTransactionMerkleProofRejectsTamperingAndMissingIDs(t *testing.T) {
 	block.Hash=block.CalculateHash()
 	proof,err:=block.TransactionProof(tx.ID())
 	if err!=nil { t.Fatal(err) }
-	proof.TransactionID="00"+proof.TransactionID[2:]
+	replacement:="0"
+	if proof.TransactionID[0]=='0' { replacement="1" }
+	proof.TransactionID=replacement+proof.TransactionID[1:]
 	if VerifyTransactionProof(block.Header(),proof) { t.Fatal("tampered transaction ID proof verified") }
 	if _,err:=block.TransactionProof("missing");!errors.Is(err,ErrTransactionProofNotFound) { t.Fatalf("expected missing transaction proof error, got %v",err) }
 }
