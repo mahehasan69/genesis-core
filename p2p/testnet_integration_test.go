@@ -23,11 +23,13 @@ func TestFourIndependentBoltNodesProduceAndSynchronizeARealBlock(t *testing.T) {
 	allocations := map[string]uint64{core.AccountID(pub): 1_000_000}
 
 	ledgers := make([]*core.BoltLedger, 4)
+	dbPaths := make([]string, 4)
 	nodes := make([]*Node, 4)
 	services := make([]*Service, 4)
 	pools := make([]*mempool.Pool, 4)
 	for i := range ledgers {
-		ledger, openErr := core.OpenBoltLedger(filepath.Join(t.TempDir(), "node.db"), allocations)
+		dbPaths[i] = filepath.Join(t.TempDir(), "node.db")
+		ledger, openErr := core.OpenBoltLedger(dbPaths[i], allocations)
 		if openErr != nil { t.Fatalf("open node %d ledger: %v", i, openErr) }
 		ledgers[i] = ledger
 		t.Cleanup(func() { _ = ledger.Close() })
@@ -97,6 +99,11 @@ func TestFourIndependentBoltNodesProduceAndSynchronizeARealBlock(t *testing.T) {
 	waitFor("late node synchronization", func() bool { return ledgers[3].Height()==1 && ledgers[3].StateRoot()==ledgers[0].StateRoot() })
 
 	// Close and reopen the late node's database to verify durable recovery.
-	dbPath := filepath.Join(t.TempDir(), "restart.db")
-	_ = dbPath // The live node's independent database is reopened below through its known path.
+	if err := ledgers[3].Close(); err != nil { t.Fatalf("close late node ledger: %v", err) }
+	recovered, err := core.OpenBoltLedger(dbPaths[3], allocations)
+	if err != nil { t.Fatalf("reopen late node ledger: %v", err) }
+	defer recovered.Close()
+	if recovered.Height()!=1 || recovered.StateRoot()!=ledgers[0].StateRoot() { t.Fatal("late node database did not recover the synchronized canonical state") }
+	recoveredTip, err := recovered.BlockByHeight(1)
+	if err != nil || recoveredTip.Hash!=block.Hash { t.Fatal("late node did not recover the synchronized block") }
 }
