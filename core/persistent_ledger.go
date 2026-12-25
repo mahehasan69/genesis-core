@@ -167,16 +167,25 @@ func (p *PersistentLedger) Blocks() []Block {
 }
 
 func (p *PersistentLedger) ApplyBlock(block Block) error {
+	return p.ApplyBlocks([]Block{block})
+}
+
+// ApplyBlocks validates and commits a complete contiguous batch as one durable
+// ledger generation. A bad block or persistence failure publishes none of it.
+func (p *PersistentLedger) ApplyBlocks(blocks []Block) error {
+	if len(blocks)==0 { return ErrInvalidBlock }
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.poisoned { return ErrPersistentLedgerUnavailable }
 	next := cloneLedger(p.ledger)
-	if err := next.ApplyBlock(cloneBlock(block)); err != nil { return err }
-	if err := p.persist(p.path, persistentState(p.genesis, next)); err != nil {
-		p.poisoned = true
+	for _,block:=range blocks {
+		if err:=next.ApplyBlock(cloneBlock(block));err!=nil{return err}
+	}
+	if err:=p.persist(p.path,persistentState(p.genesis,next));err!=nil {
+		p.poisoned=true
 		return err
 	}
-	p.ledger = next
+	p.ledger=next
 	p.rebuildIndexesLocked()
 	return nil
 }
