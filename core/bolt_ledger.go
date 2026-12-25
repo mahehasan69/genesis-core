@@ -28,11 +28,12 @@ var (
 	boltReceiptsBucket = []byte("receipts")
 	boltSchemaKey = []byte("schema_version")
 	boltGenesisKey = []byte("genesis_allocations")
+	boltChainIDKey = []byte("chain_id")
 	boltHeightKey = []byte("height")
 	boltStateRootKey = []byte("state_root")
 )
 
-const boltLedgerSchemaVersion uint64 = 2
+const boltLedgerSchemaVersion uint64 = 3
 
 // LedgerStore is the read/write surface shared by the JSON prototype and the
 // embedded database implementation.
@@ -56,6 +57,7 @@ type BoltLedger struct {
 	db *bolt.DB
 	ledger *Ledger
 	genesis map[string]uint64
+	chainID string
 	poisoned bool
 	closed bool
 }
@@ -99,12 +101,18 @@ func replaceBucketContents(bucket *bolt.Bucket, values map[string]Account) error
 // deterministic genesis on first use and strictly replays/validates existing
 // block records and indexes on recovery.
 func OpenBoltLedger(path string,genesisAllocations map[string]uint64) (*BoltLedger,error) {
-	if path=="" { return nil,ErrPersistentLedger }
+	return OpenBoltLedgerForChain(path, "", genesisAllocations)
+}
+
+// OpenBoltLedgerForChain binds the embedded ledger to a chain ID and rejects
+// transactions signed for another chain.
+func OpenBoltLedgerForChain(path, chainID string, genesisAllocations map[string]uint64) (*BoltLedger,error) {
+	if path=="" || len(chainID)>256 { return nil,ErrPersistentLedger }
 	dir:=filepath.Dir(path)
 	if err:=os.MkdirAll(dir,0700);err!=nil{return nil,err}
 	db,err:=bolt.Open(path,0600,&bolt.Options{Timeout:2*time.Second})
 	if err!=nil{return nil,err}
-	store:=&BoltLedger{db:db,genesis:cloneAllocations(genesisAllocations)}
+	store:=&BoltLedger{db:db,genesis:cloneAllocations(genesisAllocations),chainID:chainID}
 	err=db.Update(func(tx *bolt.Tx)error{
 		for _,name:=range [][]byte{boltMetaBucket,boltBlocksBucket,boltAccountsBucket,boltTransactionsBucket,boltReceiptsBucket} {
 			if _,e:=tx.CreateBucketIfNotExists(name);e!=nil{return e}
@@ -117,6 +125,7 @@ func OpenBoltLedger(path string,genesisAllocations map[string]uint64) (*BoltLedg
 			genesis:=NewLedger(store.genesis)
 			if e:=putJSON(meta,boltSchemaKey,boltLedgerSchemaVersion);e!=nil{return e}
 			if e:=putJSON(meta,boltGenesisKey,store.genesis);e!=nil{return e}
+			if e:=putJSON(meta,boltChainIDKey,store.chainID);e!=nil{return e}
 			if e:=putJSON(meta,boltHeightKey,uint64(0));e!=nil{return e}
 			if e:=putJSON(meta,boltStateRootKey,genesis.StateRoot());e!=nil{return e}
 			if e:=putJSON(tx.Bucket(boltBlocksBucket),boltHeightKeyBytes(0),genesis.blocks[0]);e!=nil{return e}
@@ -140,11 +149,19 @@ func (p *BoltLedger) recover() (*Ledger,error) {
 		var storedGenesis map[string]uint64
 		if err:=json.Unmarshal(meta.Get(boltGenesisKey),&storedGenesis);err!=nil{return ErrPersistentLedger}
 		if !reflect.DeepEqual(storedGenesis,p.genesis){return ErrGenesisMismatch}
+		var storedChainID string
+		if err:=json.Unmarshal(meta.Get(boltChainIDKey),&storedChainID);err!=nil{return ErrPersistentLedger}
+		if storedChainID != p.chainID { return ErrLedgerChainMismatch }
 		var storedHeight uint64
 		if err:=json.Unmarshal(meta.Get(boltHeightKey),&storedHeight);err!=nil{return ErrPersistentLedger}
 		var storedRoot string
 		if err:=json.Unmarshal(meta.Get(boltStateRootKey),&storedRoot);err!=nil{return ErrPersistentLedger}
 		recovered=NewLedger(storedGenesis)
+		if p.chainID != "" {
+			var e error
+			recovered, e = NewLedgerForChain(p.chainID, storedGenesis)
+			if e != nil { return e }
+		}
 		blocks:=tx.Bucket(boltBlocksBucket)
 		cursor:=blocks.Cursor()
 		key,value:=cursor.First()
