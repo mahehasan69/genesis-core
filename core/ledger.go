@@ -46,7 +46,7 @@ func (l *Ledger) Blocks() []Block {
 }
 
 func (l *Ledger) ApplyBlock(block Block) error {
-	if len(l.blocks)==0 || !block.VerifyHash() { return ErrInvalidBlock }
+	if len(l.blocks)==0 || uint64(len(block.Transactions))>uint64(^uint32(0)) || !block.VerifyHash() { return ErrInvalidBlock }
 	last:=l.blocks[len(l.blocks)-1]
 	if block.Height!=last.Height+1 || block.PreviousHash!=last.Hash { return ErrInvalidBlock }
 	next:=make(map[string]Account,len(l.accounts))
