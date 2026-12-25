@@ -110,3 +110,25 @@ func TestTransferAutomaticallyReadsChainNonceAndFeeQuote(t *testing.T) {
 	insufficientArgs:=[]string{"--key-file",keyPath,"--to",hex.EncodeToString(recipient),"--amount","6000","--api",server.URL}
 	if err:=transfer(insufficientArgs);err==nil { t.Fatal("transfer exceeding balance plus fee was accepted") }
 }
+
+ 
+func TestOperatorQueryCommandsValidateAndCallNodeAPI(t *testing.T) {
+	publicKey:=make([]byte,ed25519.PublicKeySize)
+	publicKey[0]=1
+	address:=hex.EncodeToString(publicKey)
+	called:=false
+	server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		if r.Method!=http.MethodGet || r.URL.Path!="/account" || r.URL.Query().Get("address")!=address {
+			t.Errorf("unexpected account query: %s %s",r.Method,r.URL.String())
+		}
+		called=true
+		w.Header().Set("Content-Type","application/json")
+		_,_ = w.Write([]byte(`{"address":"`+address+`","account":{"balance":10,"nonce":1}}`))
+	}))
+	defer server.Close()
+	if err:=run([]string{"account","--address",address,"--api",server.URL});err!=nil { t.Fatal(err) }
+	if !called { t.Fatal("account query command did not call the node") }
+	if err:=run([]string{"account","--address","bad","--api",server.URL});err==nil { t.Fatal("invalid account address was accepted") }
+	if err:=run([]string{"transaction","--id","bad","--api",server.URL});err==nil { t.Fatal("invalid transaction ID was accepted") }
+	if err:=blocksCommand([]string{"--from=0","--to=2000","--api",server.URL});err==nil { t.Fatal("unbounded block range was accepted") }
+}
