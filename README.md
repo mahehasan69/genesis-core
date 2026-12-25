@@ -29,6 +29,8 @@ Genesis Core is an experimental, original Layer-1 blockchain implementation buil
 - Deterministic genesis block identity across independently initialized nodes
 - Embedded bbolt ledger with separate block, account, transaction-index, receipt, and metadata buckets
 - Deterministic transaction execution receipts with account balance deltas and fixed integer resource units
+- Backward-compatible versioned transactions with domain-separated fee-aware signatures
+- Overflow-safe deterministic fee quotes, fee caps, tip limits, and opt-in mempool fee admission
 - Per-block execution summaries and domain-separated receipt commitments
 - Receipt reconstruction from canonical history and strict bbolt receipt-index verification
 - Atomic multi-block database commits, strict replay recovery, and index integrity checks
@@ -61,4 +63,4 @@ go run ./cmd/genesis
 4. Treat security review and independent audits as prerequisites for any public launch.
 5. Never describe experimental software as secure or production-ready without evidence.
 
-See [Deterministic Execution & Receipts v1.6](docs/EXECUTION-RECEIPTS-v1.6.md), [Embedded Storage Engine v1.5](docs/EMBEDDED-STORAGE-v1.5.md), [Peer-to-Peer State Synchronization v1.4](docs/P2P-SYNC-v1.4.md), [Indexed Ledger & Verified Snapshots v1.3](docs/INDEXED-LEDGER-SNAPSHOTS-v1.3.md), [Persistent Canonical Ledger v1.2](docs/PERSISTENT-LEDGER-v1.2.md), [Durable Consensus Recovery v1.0](docs/DURABLE-CONSENSUS-v1.0.md), [Network & Consensus Hardening v0.9](docs/NETWORK-SECURITY-v0.9.md), [Recovery & Fork Analysis v0.8](docs/RECOVERY-v0.8.md), [Consensus Safety v0.8](docs/CONSENSUS-v0.8.md), [Network Integration v0.7](docs/P2P-v0.5.md), [Protocol v0.1](docs/PROTOCOL-v0.1.md), [Consensus Foundations v0.3](docs/CONSENSUS-v0.3.md), and [Consensus Engine v0.4](docs/CONSENSUS-v0.4.md).
+See [Versioned Transactions & Fee Architecture v1.7](docs/TRANSACTIONS-FEES-v1.7.md), [Deterministic Execution & Receipts v1.6](docs/EXECUTION-RECEIPTS-v1.6.md), [Embedded Storage Engine v1.5](docs/EMBEDDED-STORAGE-v1.5.md), [Peer-to-Peer State Synchronization v1.4](docs/P2P-SYNC-v1.4.md), [Indexed Ledger & Verified Snapshots v1.3](docs/INDEXED-LEDGER-SNAPSHOTS-v1.3.md), [Persistent Canonical Ledger v1.2](docs/PERSISTENT-LEDGER-v1.2.md), [Durable Consensus Recovery v1.0](docs/DURABLE-CONSENSUS-v1.0.md), [Network & Consensus Hardening v0.9](docs/NETWORK-SECURITY-v0.9.md), [Recovery & Fork Analysis v0.8](docs/RECOVERY-v0.8.md), [Consensus Safety v0.8](docs/CONSENSUS-v0.8.md), [Network Integration v0.7](docs/P2P-v0.5.md), [Protocol v0.1](docs/PROTOCOL-v0.1.md), [Consensus Foundations v0.3](docs/CONSENSUS-v0.3.md), and [Consensus Engine v0.4](docs/CONSENSUS-v0.4.md).
