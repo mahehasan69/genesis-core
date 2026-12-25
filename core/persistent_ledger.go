@@ -62,7 +62,7 @@ func cloneBlock(b Block) Block {
 }
 
 func cloneLedger(src *Ledger) *Ledger {
-	out := &Ledger{accounts: make(map[string]Account, len(src.accounts)), blocks: make([]Block, len(src.blocks)), chainID:src.chainID, feePolicy:src.feePolicy}
+	out := &Ledger{accounts: make(map[string]Account, len(src.accounts)), blocks: make([]Block, len(src.blocks)), chainID:src.chainID, feePolicy:src.feePolicy, genesisAllocations:cloneAllocations(src.genesisAllocations)}
 	for k, v := range src.accounts { out.accounts[k] = v }
 	for i, b := range src.blocks { out.blocks[i] = cloneBlock(b) }
 	out.receipts = make(map[string]TransactionReceipt,len(src.receipts))
