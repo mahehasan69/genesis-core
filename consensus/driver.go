@@ -1,0 +1,117 @@
+package consensus
+
+import (
+	"crypto/ed25519"
+	"errors"
+	"sync"
+)
+
+// ErrNotValidator indicates that the local signing key is not in the configured set.
+var ErrNotValidator = errors.New("local key is not a member of the validator set")
+
+// Driver is an application-controlled bridge between durable consensus state
+// and the signer guard. Networking and timeout scheduling remain caller-owned.
+type Driver struct {
+	mu sync.Mutex
+	engine *DurableRoundEngine
+	signer *SignerGuard
+	set *ValidatorSet
+	chainID string
+	height uint64
+	validateBlock func(string) error
+}
+
+type DriverConfig struct {
+	ChainID string
+	Height uint64
+	ValidatorSet *ValidatorSet
+	PrivateKey ed25519.PrivateKey
+	EnginePath string
+	SignerJournalPath string
+	ValidateBlock func(string) error
+}
+
+func OpenDriver(cfg DriverConfig) (*Driver, error) {
+	if cfg.ChainID == "" || cfg.Height == 0 || cfg.ValidatorSet == nil ||
+		len(cfg.PrivateKey) != ed25519.PrivateKeySize || cfg.EnginePath == "" ||
+		cfg.SignerJournalPath == "" || cfg.ValidateBlock == nil {
+		return nil, ErrDurableState
+	}
+	pub := cfg.PrivateKey.Public().(ed25519.PublicKey)
+	if _, ok := cfg.ValidatorSet.Validator(pub); !ok { return nil, ErrNotValidator }
+	engine, err := OpenDurableRoundEngine(cfg.EnginePath, cfg.ChainID, cfg.Height, cfg.ValidatorSet)
+	if err != nil { return nil, err }
+	signer, err := OpenSignerGuard(cfg.SignerJournalPath, cfg.ChainID, cfg.PrivateKey)
+	if err != nil { return nil, err }
+	return &Driver{engine:engine, signer:signer, set:cfg.ValidatorSet,
+		chainID:cfg.ChainID, height:cfg.Height, validateBlock:cfg.ValidateBlock}, nil
+}
+
+// Propose creates and persists the current-round proposal if this key is the
+// deterministic proposer. It then processes the proposal locally and returns
+// the proposal plus this validator's first prevote.
+func (d *Driver) Propose(blockHash string) (Proposal, Vote, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	snapshot := d.engine.Snapshot()
+	if snapshot.CommittedHash != "" { return Proposal{}, Vote{}, ErrAlreadyCommitted }
+	proposer := d.set.Proposer(d.height, snapshot.Round)
+	pub := d.signer.publicKey
+	if string(proposer.PublicKey) != string(pub) { return Proposal{}, Vote{}, ErrInvalidProposal }
+	p := Proposal{ChainID:d.chainID, Height:d.height, Round:snapshot.Round,
+		BlockHash:blockHash, ValidRound:-1}
+	if err := SignProposal(&p, d.signer.privateKey); err != nil { return Proposal{}, Vote{}, err }
+	if err := d.engine.AcceptProposal(p, d.validateBlock); err != nil { return Proposal{}, Vote{}, err }
+	v, err := d.signer.SignVote(d.height, snapshot.Round, Prevote, blockHash)
+	if err != nil { return Proposal{}, Vote{}, err }
+	if _, err = d.engine.AddVote(v); err != nil { return Proposal{}, Vote{}, err }
+	return p, v, nil
+}
+
+// HandleProposal independently validates and durably records a proposal,
+// then returns the local guarded prevote. Callers relay the returned vote.
+func (d *Driver) HandleProposal(p Proposal) (Vote, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if p.Height != d.height { return Vote{}, ErrInvalidProposal }
+	if err := d.engine.AcceptProposal(p, d.validateBlock); err != nil { return Vote{}, err }
+	v, err := d.signer.SignVote(p.Height, p.Round, Prevote, p.BlockHash)
+	if err != nil { return Vote{}, err }
+	if _, err = d.engine.AddVote(v); err != nil { return Vote{}, err }
+	return v, nil
+}
+
+// HandleVote records a verified vote. A prevote quorum produces one guarded
+// precommit; a precommit quorum returns ActionCommit to the application.
+// Returned votes must be broadcast by the caller.
+func (d *Driver) HandleVote(v Vote) (*Vote, Action, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	action, err := d.engine.AddVote(v)
+	if err != nil { return nil, Action{}, err }
+	if action.Kind == ActionPrecommit {
+		out, signErr := d.signer.SignVote(action.Height, action.Round, Precommit, action.BlockHash)
+		if signErr != nil { return nil, Action{}, signErr }
+		next, addErr := d.engine.AddVote(out)
+		if addErr != nil { return nil, Action{}, addErr }
+		if next.Kind == ActionCommit { return &out, next, nil }
+		return &out, Action{}, nil
+	}
+	if action.Kind == ActionCommit { return nil, action, nil }
+	return nil, Action{}, nil
+}
+
+// Snapshot exposes a copy of the durable consensus safety summary.
+func (d *Driver) Snapshot() RoundSnapshot { return d.engine.Snapshot() }
+
+// Reconcile must succeed against the canonical ledger before an application
+// resumes validator duties after a committed height.
+func (d *Driver) Reconcile(height uint64, blockHash string) error {
+	return d.engine.ReconcileCommittedBlock(height, blockHash)
+}
+
+func (d *Driver) Close() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.signer.Close()
+}
