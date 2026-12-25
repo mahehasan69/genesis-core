@@ -129,7 +129,7 @@ func TestSixNodeGossipAndHeartbeatHealth(t *testing.T) {
 		all:=true
 		for i:=range received {if received[i].Load()!=1{all=false}}
 		if all{break}
-		select{case <-deadline:t.Fatalf("six-node gossip incomplete: %v",received);case <-time.After(10*time.Millisecond):}
+		select{case <-deadline:t.Fatalf("six-node gossip incomplete: %d %d %d %d %d %d",received[0].Load(),received[1].Load(),received[2].Load(),received[3].Load(),received[4].Load(),received[5].Load());case <-time.After(10*time.Millisecond):}
 	}
 	if err:=nodes[0].PingPeers();err!=nil{t.Fatal(err)}
 	time.Sleep(30*time.Millisecond)
