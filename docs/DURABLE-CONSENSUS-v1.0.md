@@ -38,3 +38,24 @@ This is a checksummed atomic state checkpoint written on every wrapper transitio
 The existing low-level `RoundEngine` remains available and is not automatically durable. The signer guard remains a separate protection and all validator signing paths must continue to use it. The prototype still lacks complete timeout certificates, nil-vote handling, validator-set transitions, fork choice, safe reorganization, formal safety/liveness proof, production network defenses, and independent security audit.
 
 Do not use this prototype to secure real assets.
+
+
+## v1.1 verification notes
+
+The v1.1 test suite adds concurrent vote submission through the serialized durable wrapper and repeated reopen checks after a quorum lock is persisted. These tests exercise application-level concurrency and recovery determinism; they are not a substitute for power-loss testing on each supported filesystem.
+
+### Crash and storage failure boundaries
+
+The write sequence is: create a temporary file in the target directory, set restrictive permissions, write the complete envelope, synchronize the file, close it, atomically rename it over the target, then synchronize the containing directory. A failure before rename should leave the prior target intact on filesystems that provide the documented same-filesystem atomic-rename behavior. A failure after rename is inherently ambiguous to the running process: the new name may already be visible even if directory synchronization reports an error. Operators must stop the node and recover from disk rather than continue signing based on stale in-memory state.
+
+Atomic rename and fsync guarantees vary by operating system, filesystem, mount options, and storage hardware. The checksum detects accidental corruption but cannot detect a valid older state being maliciously restored. Rollback resistance requires an external monotonic anchor or independently protected checkpoint.
+
+### Application restart procedure
+
+1. Stop consensus signing and network participation before recovery.
+2. Open the durable engine with the expected chain ID, height, and validator set.
+3. Reconcile its committed hash with the application's independently durable canonical block database.
+4. If either side disagrees, keep the validator offline and investigate; do not automatically rewrite either database or select a fork.
+5. Resume only after the application has established that consensus and canonical ledger state agree.
+
+The wrapper does not atomically commit the consensus state file and the application ledger/archive as one transaction. That cross-database commit protocol remains future work.
