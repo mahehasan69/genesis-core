@@ -26,6 +26,7 @@ func TestFourValidatorDriversReachCommitOverAuthenticatedTCP(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 
 	nodes := make([]*Node, count)
+	services := make([]*Service, count)
 	drivers := make([]*consensus.Driver, count)
 	commits := make([]atomic.Int32, count)
 	for i := 0; i < count; i++ {
@@ -47,7 +48,7 @@ func TestFourValidatorDriversReachCommitOverAuthenticatedTCP(t *testing.T) {
 		nodes[i] = node
 		driver := drivers[i]
 		idx := i
-		_, serviceErr := NewService(ServiceConfig{
+		service, serviceErr := NewService(ServiceConfig{
 			Node: node,
 			Validators: set,
 			ProcessProposal: func(p consensus.Proposal) (*consensus.Vote, error) {
@@ -68,6 +69,7 @@ func TestFourValidatorDriversReachCommitOverAuthenticatedTCP(t *testing.T) {
 			},
 		})
 		if serviceErr != nil { t.Fatal(serviceErr) }
+		services[i] = service
 		if err := node.Start("127.0.0.1:0"); err != nil { t.Fatal(err) }
 	}
 	defer func() { for _, node := range nodes { _ = node.Close() } }()
@@ -87,10 +89,8 @@ func TestFourValidatorDriversReachCommitOverAuthenticatedTCP(t *testing.T) {
 	if proposerIndex < 0 { t.Fatal("could not identify deterministic proposer") }
 	proposal, prevote, err := drivers[proposerIndex].Propose("network-block-1")
 	if err != nil { t.Fatal(err) }
-	proposerService := &Service{cfg: ServiceConfig{Node: nodes[proposerIndex], Validators: set},
-		seen: make(map[string]struct{}), order: make([]string, 0, defaultSeenLimit)}
-	if err := proposerService.BroadcastProposal(proposal); err != nil { t.Fatal(err) }
-	if err := proposerService.BroadcastVote(prevote); err != nil { t.Fatal(err) }
+	if err := services[proposerIndex].BroadcastProposal(proposal); err != nil { t.Fatal(err) }
+	if err := services[proposerIndex].BroadcastVote(prevote); err != nil { t.Fatal(err) }
 
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
