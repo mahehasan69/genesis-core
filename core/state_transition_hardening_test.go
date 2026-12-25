@@ -96,7 +96,7 @@ func TestExecutionIsIdenticalAcrossLedgerBackends(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	defer boltRecovered.Close()
 
-	stores := []LedgerStore{memory, jsonRecovered, boltRecovered}
+	stores := []interface { Height() uint64; StateRoot() string; ExecutionSummary(uint64) (ExecutionSummary, error); ReceiptByTxID(string) (TransactionReceipt, error) }{memory, jsonRecovered, boltRecovered}
 	var expectedRoot, expectedBlockHash, expectedReceiptRoot string
 	for i, store := range stores {
 		if store.Height() != 1 { t.Fatalf("backend %d height = %d", i, store.Height()) }
