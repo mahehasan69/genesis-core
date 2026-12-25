@@ -105,3 +105,28 @@ func TestFeeSettlementSurvivesPersistentAndBoltRecovery(t *testing.T) {
 		if r.Account(AccountID(proposer)).Balance==0 {t.Fatal("priority fee not recovered")}
 	})
 }
+
+ 
+func TestBlockHashCommitsProducerAndBaseFee(t *testing.T) {
+	alice, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil { t.Fatal(err) }
+	bob, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil { t.Fatal(err) }
+	producerA, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil { t.Fatal(err) }
+	producerB, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil { t.Fatal(err) }
+	ledger, err := NewLedgerForChain("block-fee-hash-test", map[string]uint64{AccountID(alice):10000})
+	if err != nil { t.Fatal(err) }
+	tx := Transaction{Recipient:bob, Amount:1, Nonce:1}
+	if err := tx.SignForChain(key, "block-fee-hash-test", 100, 1); err != nil { t.Fatal(err) }
+	block, err := (BlockProducer{Ledger:ledger, ChainID:"block-fee-hash-test", ProducerPublicKey:producerA, FeePolicy:DefaultFeePolicy()}).Produce([]Transaction{tx}, 1)
+	if err != nil { t.Fatal(err) }
+	changedProducer := cloneBlockData(block)
+	changedProducer.ProducerPublicKey = append([]byte(nil), producerB...)
+	if changedProducer.CalculateHash() == block.Hash { t.Fatal("producer identity was not committed by block hash") }
+	changedBaseFee := cloneBlockData(block)
+	changedBaseFee.BaseFeePerUnit++
+	if changedBaseFee.CalculateHash() == block.Hash { t.Fatal("base fee was not committed by block hash") }
+	if !block.VerifyHash() { t.Fatal("candidate block hash did not verify") }
+}
