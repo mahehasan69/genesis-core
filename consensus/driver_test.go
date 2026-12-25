@@ -75,7 +75,7 @@ func TestFourValidatorDriverReachesDurableQuorumCommit(t *testing.T) {
 
 func TestDriverRejectsNonValidatorKey(t *testing.T) {
 	pub,priv,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
-	other,_,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	_,other,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
 	set,err:=NewValidatorSet([]Validator{{PublicKey:pub,Power:1}});if err!=nil{t.Fatal(err)}
 	_,err=OpenDriver(DriverConfig{ChainID:"x",Height:1,ValidatorSet:set,PrivateKey:other,
 		EnginePath:filepath.Join(t.TempDir(),"engine"),SignerJournalPath:filepath.Join(t.TempDir(),"signer"),
