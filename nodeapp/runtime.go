@@ -50,7 +50,8 @@ func Open(cfg Config) (*Runtime,error) {
 func (r *Runtime) Start(ctx context.Context) error {
 	if err:=r.Node.Start(r.Config.ListenAddress);err!=nil{return err}
 	if len(r.Config.Seeds)>0 {
-		if err:=r.Service.Bootstrap(r.Config.Seeds);err!=nil { _ = r.Node.Close();return fmt.Errorf("bootstrap peers: %w",err) }
+		// Seeds may start later than this process. Maintenance retries failed dials.
+		_ = r.Service.Bootstrap(r.Config.Seeds)
 	}
 	api:=NewAPIServer(r)
 	if err:=api.Start(r.Config.APIAddress);err!=nil{_ = r.Node.Close();return err}
