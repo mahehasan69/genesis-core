@@ -44,6 +44,7 @@ type peer struct {
 	writer *bufio.Writer
 	mu sync.Mutex
 	id string
+	lastSeen time.Time
 }
 
 type Handler func(Message)
@@ -157,7 +158,7 @@ func (n *Node) handleInbound(conn net.Conn) {
 	if msg.ChainID!=n.chainID { conn.Close();return }
 	var version string
 	if json.Unmarshal(msg.Payload,&version)!=nil || version!=protocolVersion { conn.Close();return }
-	p:=&peer{conn:conn,writer:bufio.NewWriter(conn),id:msg.From}
+	p:=&peer{conn:conn,writer:bufio.NewWriter(conn),id:msg.From,lastSeen:time.Now()}
 	if err=n.register(p);err!=nil {conn.Close();return}
 	hello,_:=n.hello()
 	if err=writeMessage(p,hello);err!=nil {n.remove(p);return}
@@ -178,6 +179,7 @@ func (n *Node) Connect(address string) error {
 	var version string
 	if json.Unmarshal(response.Payload,&version)!=nil || version!=protocolVersion {conn.Close();return ErrInvalidMessage}
 	p.id=response.From
+	p.lastSeen=time.Now()
 	if err=n.register(p);err!=nil{conn.Close();return err}
 	_ = conn.SetDeadline(time.Time{})
 	n.wg.Add(1)
@@ -206,6 +208,17 @@ func (n *Node) readLoop(p *peer,r *bufio.Reader) {
 		msg,err:=readMessage(r)
 		if err!=nil {return}
 		if msg.ChainID!=n.chainID || msg.From!=p.id || msg.Type=="hello" {return}
+		n.mu.Lock()
+		if n.peers[p.id]==p {p.lastSeen=time.Now()}
+		n.mu.Unlock()
+		switch msg.Type {
+		case "genesis_ping":
+			response,err:=n.signMessage("genesis_pong",map[string]int64{"at":time.Now().UnixNano()})
+			if err!=nil || writeMessage(p,response)!=nil {return}
+			continue
+		case "genesis_pong":
+			continue
+		}
 		if n.handler!=nil {n.handler(msg)}
 	}
 }
@@ -228,7 +241,45 @@ func (n *Node) BroadcastBlock(block core.Block) error { return n.Broadcast(Messa
 func (n *Node) BroadcastVote(vote consensus.Vote) error { return n.Broadcast(MessageVote,vote) }
 func (n *Node) BroadcastProposal(proposal consensus.Proposal) error { return n.Broadcast(MessageProposal,proposal) }
 
+type PeerStatus struct { ID string; LastSeen time.Time; IdleFor time.Duration }
+
 func (n *Node) PeerCount() int {n.mu.RLock();defer n.mu.RUnlock();return len(n.peers)}
+
+func (n *Node) PeerStatuses() []PeerStatus {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	now:=time.Now()
+	out:=make([]PeerStatus,0,len(n.peers))
+	for id,p:=range n.peers {out=append(out,PeerStatus{ID:id,LastSeen:p.lastSeen,IdleFor:now.Sub(p.lastSeen)})}
+	return out
+}
+
+// PingPeers sends a signed heartbeat directly to each connected peer.
+func (n *Node) PingPeers() error {
+	n.mu.RLock()
+	peers:=make([]*peer,0,len(n.peers))
+	for _,p:=range n.peers {peers=append(peers,p)}
+	n.mu.RUnlock()
+	var first error
+	for _,p:=range peers {
+		m,err:=n.signMessage("genesis_ping",map[string]int64{"at":time.Now().UnixNano()})
+		if err==nil {err=writeMessage(p,m)}
+		if err!=nil {if first==nil{first=err};n.remove(p)}
+	}
+	return first
+}
+
+// PruneIdlePeers closes peers that have not produced any authenticated traffic in maxIdle.
+func (n *Node) PruneIdlePeers(maxIdle time.Duration) int {
+	if maxIdle<=0{return 0}
+	n.mu.RLock()
+	var stale []*peer
+	now:=time.Now()
+	for _,p:=range n.peers {if now.Sub(p.lastSeen)>maxIdle{stale=append(stale,p)}}
+	n.mu.RUnlock()
+	for _,p:=range stale {n.remove(p)}
+	return len(stale)
+}
 
 func (n *Node) Close() error {
 	var closeErr error
