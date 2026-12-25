@@ -358,7 +358,7 @@ func (d *DurableRoundEngine) CommitCertificate() (CommitCertificate,error) {
 	for round,votes:=range d.engine.precommits {
 		matching:=make([]Vote,0,len(votes))
 		for _,vote:=range votes { if vote.BlockHash==d.engine.committedHash { matching=append(matching,vote) } }
-		cert,err:=BuildCommitCertificate(matching,d.engine.set,d.engine.chainID,d.engine.height,round,d.engine.committedHash)
+		_,err:=BuildCommitCertificate(matching,d.engine.set,d.engine.chainID,d.engine.height,round,d.engine.committedHash)
 		if err==nil {
 			if !found || round<selectedRound { selectedRound=round;found=true }
 		} else if !errors.Is(err,ErrInsufficientQuorum) && !errors.Is(err,ErrInvalidCommitCertificate) {
