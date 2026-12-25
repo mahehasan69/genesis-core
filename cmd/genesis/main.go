@@ -170,7 +170,7 @@ func receiptProofCommand(args []string) error {
 	url:=strings.TrimRight(*api,"/")+"/receipt-proof?id="+*id
 	if err:=apiJSON(url,http.MethodGet,nil,&response);err!=nil{return err}
 	if *expectedBlockHash!="" && response.Header.Hash!=*expectedBlockHash {return errors.New("receipt proof block hash does not match trusted hash")}
-	if response.Receipt.TransactionID!=*id || !core.VerifyReceiptProof(response.Header,response.Proof) || response.Proof.TransactionID!=*id || response.Proof.Code!=response.Receipt.Code {return errors.New("node returned an invalid receipt inclusion proof")}
+	if response.Receipt.TransactionID!=*id || response.Receipt!=response.Proof.Receipt || !core.VerifyReceiptProof(response.Header,response.Proof) || response.Proof.TransactionID!=*id || response.Proof.Code!=response.Receipt.Code {return errors.New("node returned an invalid receipt inclusion proof")}
 	data,err:=json.MarshalIndent(response,"","  ");if err!=nil{return err}
 	_,err=os.Stdout.Write(append(data,'\n'))
 	return err
