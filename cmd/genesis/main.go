@@ -128,7 +128,7 @@ func transfer(args []string) error {
 	amount:=fs.Uint64("amount",0,"transfer amount")
 	nonce:=fs.Uint64("nonce",0,"next sender nonce")
 	chainID:=fs.String("chain-id","genesis-local-v2","transaction signing chain identifier")
-	feeCap:=fs.Uint64("fee-cap",0,"maximum fee per resource unit")
+	feeCap:=fs.Uint64("fee-cap",1000,"maximum fee per resource unit")
 	tip:=fs.Uint64("tip",0,"priority tip per resource unit")
 	api:=fs.String("api","http://127.0.0.1:8545","node HTTP API base URL")
 	if err:=fs.Parse(args);err!=nil{return err}
