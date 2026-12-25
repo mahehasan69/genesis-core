@@ -100,6 +100,17 @@ func (a *APIServer) handler() http.Handler {
 		if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
 		writeJSON(w,summary)
 	})
+	mux.HandleFunc("/fee-quote",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="POST"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		r.Body=http.MaxBytesReader(w,r.Body,1<<20)
+		var tx core.Transaction
+		dec:=json.NewDecoder(r.Body);dec.DisallowUnknownFields()
+		if err:=dec.Decode(&tx);err!=nil{http.Error(w,"invalid transaction JSON: "+err.Error(),http.StatusBadRequest);return}
+		if tx.Version!=core.TransactionVersionChainBound || tx.ChainID!=a.runtime.Config.ChainID {http.Error(w,core.ErrTransactionChainMismatch.Error(),http.StatusBadRequest);return}
+		quote,err:=core.DefaultFeePolicy().Quote(tx,core.EstimateResourceUnits(tx))
+		if err!=nil{http.Error(w,err.Error(),http.StatusBadRequest);return}
+		writeJSON(w,quote)
+	})
 	mux.HandleFunc("/fees",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
 		writeJSON(w,core.DefaultFeePolicy())
