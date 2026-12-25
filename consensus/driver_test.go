@@ -127,3 +127,34 @@ func TestEarlyPrecommitsAreRetainedUntilMatchingLockIsEstablished(t *testing.T) 
 	}
 	if engine.CommittedBlock() != "block-early" { t.Fatal("pending precommits were not committed after lock") }
 }
+
+ 
+func TestDurableRecoveryRetainsEarlyPrecommits(t *testing.T) {
+	keys, set := timeoutFixture(t, 4)
+	path := filepath.Join(t.TempDir(), "engine.json")
+	engine, err := OpenDurableRoundEngine(path, "early-precommit-durable-test", 1, set)
+	if err != nil { t.Fatal(err) }
+	proposer := set.Proposer(1, 0)
+	var proposerKey ed25519.PrivateKey
+	for _, key := range keys { if string(key.Public().(ed25519.PublicKey)) == string(proposer.PublicKey) { proposerKey = key } }
+	if proposerKey == nil { t.Fatal("proposer key not found") }
+	proposal := Proposal{ChainID:"early-precommit-durable-test", Height:1, Round:0, BlockHash:"block-durable", ValidRound:-1}
+	if err := SignProposal(&proposal, proposerKey); err != nil { t.Fatal(err) }
+	if err := engine.AcceptProposal(proposal, func(string) error { return nil }); err != nil { t.Fatal(err) }
+	for i := 0; i < 3; i++ {
+		v := Vote{ChainID:proposal.ChainID, Height:1, Round:0, Step:Precommit, BlockHash:proposal.BlockHash}
+		if err := SignVote(&v, keys[i]); err != nil { t.Fatal(err) }
+		if _, err := engine.AddVote(v); err != nil { t.Fatal(err) }
+	}
+	reopened, err := OpenDurableRoundEngine(path, proposal.ChainID, 1, set)
+	if err != nil { t.Fatal(err) }
+	for i := 0; i < 3; i++ {
+		v := Vote{ChainID:proposal.ChainID, Height:1, Round:0, Step:Prevote, BlockHash:proposal.BlockHash}
+		if err := SignVote(&v, keys[i]); err != nil { t.Fatal(err) }
+		action, err := reopened.AddVote(v)
+		if err != nil { t.Fatal(err) }
+		if i == 2 && (action.Kind != ActionCommit || action.BlockHash != proposal.BlockHash) {
+			t.Fatalf("recovered early precommit quorum did not commit: %+v", action)
+		}
+	}
+}
