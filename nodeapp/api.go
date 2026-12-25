@@ -42,6 +42,15 @@ func (a *APIServer) handler() http.Handler {
 		height:=a.runtime.Ledger.Height();tip,err:=a.runtime.Ledger.BlockByHeight(height);if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
 		writeJSON(w,Status{ChainID:a.runtime.Config.ChainID,NodeID:a.runtime.Node.ID(),Height:height,TipHash:tip.Hash,StateRoot:a.runtime.Ledger.StateRoot(),Peers:a.runtime.Node.PeerCount(),PendingTransactions:a.runtime.Pool.Len(),DevMode:a.runtime.Config.DevMode})
 	})
+	mux.HandleFunc("/account-proof",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		address:=r.URL.Query().Get("address")
+		raw,err:=hex.DecodeString(address)
+		if err!=nil || len(raw)!=32 || hex.EncodeToString(raw)!=address {http.Error(w,"address must be a 32-byte lowercase hex public key",http.StatusBadRequest);return}
+		proof,err:=a.runtime.Ledger.AccountProof(address)
+		if err!=nil{http.Error(w,err.Error(),http.StatusNotFound);return}
+		writeJSON(w,map[string]any{"state_root":a.runtime.Ledger.StateRoot(),"proof":proof})
+	})
 	mux.HandleFunc("/account",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
 		address:=r.URL.Query().Get("address")
