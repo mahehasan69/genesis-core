@@ -7,7 +7,6 @@ import (
 
 var (
 	ErrWrongRound = errors.New("message is for a different round")
-	ErrNoProposal = errors.New("no accepted proposal for this block")
 	ErrRoundTimeoutRequired = errors.New("round advancement requires an elapsed timeout")
 	ErrRoundNotIncreasing = errors.New("new round must be greater than current round")
 	ErrAlreadyCommitted = errors.New("height is already committed")
@@ -72,8 +71,6 @@ func (e *RoundEngine) Evidence() []EquivocationEvidence {
 	return out
 }
 
-// AcceptProposal verifies proposer identity and signature, then invokes the
-// caller's deterministic block-validation function before storing the proposal.
 func (e *RoundEngine) AcceptProposal(p Proposal, validateBlock func(string) error) error {
 	if e.committedHash != "" { return ErrAlreadyCommitted }
 	if p.Round != e.round { return ErrWrongRound }
@@ -91,9 +88,16 @@ func voteKey(v Vote) string {
 	return fmt.Sprintf("%d/%d/%x", v.Round, v.Step, v.ValidatorPublicKey)
 }
 
-// AddVote verifies and records a vote. A quorum of prevotes locks the block
-// and emits a precommit action. A later-round prevote quorum can move the lock.
-// A quorum of precommits commits the block at this height.
+func votesForHash(votes []Vote, hash string) []Vote {
+	filtered := make([]Vote, 0, len(votes))
+	for _, vote := range votes {
+		if vote.BlockHash == hash { filtered = append(filtered, vote) }
+	}
+	return filtered
+}
+
+// AddVote returns a precommit or commit action only after a matching quorum.
+// This is an experimental simplified state machine, not a complete BFT protocol.
 func (e *RoundEngine) AddVote(v Vote) (Action, error) {
 	if e.committedHash != "" { return Action{}, ErrAlreadyCommitted }
 	if v.Height != e.height || v.ChainID != e.chainID { return Action{}, ErrInvalidVote }
@@ -110,19 +114,22 @@ func (e *RoundEngine) AddVote(v Vote) (Action, error) {
 
 	switch v.Step {
 	case Prevote:
+		if e.proposal == nil || e.proposal.BlockHash != v.BlockHash { return Action{}, ErrInvalidProposal }
 		e.prevotes[v.Round] = append(e.prevotes[v.Round], v)
-		has, err := e.set.HasQuorum(e.prevotes[v.Round], e.chainID, e.height, v.Round, Prevote, v.BlockHash)
+		votes := votesForHash(e.prevotes[v.Round], v.BlockHash)
+		has, err := e.set.HasQuorum(votes, e.chainID, e.height, v.Round, Prevote, v.BlockHash)
 		if err != nil || !has { return Action{}, err }
 		if e.lockedHash != "" && e.lockedHash != v.BlockHash && v.Round <= e.lockedRound {
 			return Action{}, nil
 		}
 		e.lockedHash, e.lockedRound = v.BlockHash, v.Round
-		return Action{Kind: ActionPrecommit, Height:e.height, Round:v.Round, BlockHash:v.BlockHash}, nil
+		return Action{Kind:ActionPrecommit, Height:e.height, Round:v.Round, BlockHash:v.BlockHash}, nil
 	case Precommit:
+		if e.lockedHash != v.BlockHash { return Action{}, nil }
 		e.precommits[v.Round] = append(e.precommits[v.Round], v)
-		has, err := e.set.HasQuorum(e.precommits[v.Round], e.chainID, e.height, v.Round, Precommit, v.BlockHash)
+		votes := votesForHash(e.precommits[v.Round], v.BlockHash)
+		has, err := e.set.HasQuorum(votes, e.chainID, e.height, v.Round, Precommit, v.BlockHash)
 		if err != nil || !has { return Action{}, err }
-		if e.lockedHash != "" && e.lockedHash != v.BlockHash { return Action{}, nil }
 		e.committedHash = v.BlockHash
 		return Action{Kind:ActionCommit, Height:e.height, Round:v.Round, BlockHash:v.BlockHash}, nil
 	default:
@@ -130,9 +137,8 @@ func (e *RoundEngine) AddVote(v Vote) (Action, error) {
 	}
 }
 
-// AdvanceRound is called by the host timer after a round deadline expires.
-// It preserves the current lock. The host is responsible for scheduling the
-// timeout; this method itself does not sleep or run background goroutines.
+// The host schedules deadlines and calls AdvanceRound after a timeout.
+// Locks survive round changes. This method does not create timers or goroutines.
 func (e *RoundEngine) AdvanceRound(nextRound uint64, timeoutElapsed bool) error {
 	if e.committedHash != "" { return ErrAlreadyCommitted }
 	if !timeoutElapsed { return ErrRoundTimeoutRequired }
