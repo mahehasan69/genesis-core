@@ -34,6 +34,7 @@ type ServiceConfig struct {
 	ValidateTransaction func(core.Transaction) error
 	AcceptBlock func(core.Block) error
 	HandleVote func(consensus.Vote) error
+	HandleProposal func(consensus.Proposal) error
 	BlocksFrom func(uint64, int) ([]core.Block, error)
 	ApplySyncedBlock func(core.Block) error
 	SeenLimit int
@@ -109,6 +110,11 @@ func (s *Service) handle(m Message) {
 		if json.Unmarshal(m.Payload,&block)!=nil || !block.VerifyHash() { return }
 		if s.cfg.AcceptBlock!=nil && s.cfg.AcceptBlock(block)!=nil { return }
 		_ = s.cfg.Node.Broadcast(m.Type,block)
+	case MessageProposal:
+		var proposal consensus.Proposal
+		if json.Unmarshal(m.Payload,&proposal)!=nil || proposal.Verify(s.cfg.Validators,s.cfg.Node.chainID,proposal.Height)!=nil { return }
+		if s.cfg.HandleProposal!=nil && s.cfg.HandleProposal(proposal)!=nil { return }
+		_ = s.cfg.Node.Broadcast(m.Type,proposal)
 	case MessageVote:
 		var vote consensus.Vote
 		if json.Unmarshal(m.Payload,&vote)!=nil || vote.Verify(s.cfg.Validators)!=nil { return }
@@ -148,6 +154,13 @@ func (s *Service) BroadcastBlock(block core.Block) error {
 	id:=payloadID(MessageBlock,mustJSON(block))
 	if !s.remember(id){return ErrDuplicateMessage}
 	return s.cfg.Node.BroadcastBlock(block)
+}
+
+func (s *Service) BroadcastProposal(proposal consensus.Proposal) error {
+	if err:=proposal.Verify(s.cfg.Validators,s.cfg.Node.chainID,proposal.Height);err!=nil{return err}
+	id:=payloadID(MessageProposal,mustJSON(proposal))
+	if !s.remember(id){return ErrDuplicateMessage}
+	return s.cfg.Node.BroadcastProposal(proposal)
 }
 
 func (s *Service) BroadcastVote(vote consensus.Vote) error {
