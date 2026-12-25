@@ -33,7 +33,7 @@ func TestSelectCandidatesPrioritizesTipsAndPreservesNonceOrder(t *testing.T) {
 }
 
 func TestSelectCandidatesEnforcesLimitsAndBalance(t *testing.T) {
-	pub,priv,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	_,priv,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
 	recipient,_,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
 	pool,err:=New(4,nil);if err!=nil{t.Fatal(err)}
 	for nonce:=uint64(1);nonce<=2;nonce++{
