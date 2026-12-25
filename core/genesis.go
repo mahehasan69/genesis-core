@@ -25,6 +25,12 @@ func CalculateGenesisHash(chainID string, allocations map[string]uint64) (string
 // CalculateGenesisHashWithValidators additionally commits to the initial
 // validator set. Both allocations and validators are canonically sorted.
 func CalculateGenesisHashWithValidators(chainID string, allocations map[string]uint64, validators []GenesisValidator) (string, error) {
+	return CalculateGenesisHashWithValidatorsAndFeePolicy(chainID, allocations, validators, FeePolicy{})
+}
+
+// CalculateGenesisHashWithValidatorsAndFeePolicy commits the initial validator
+// set and the exact transaction fee policy into network identity.
+func CalculateGenesisHashWithValidatorsAndFeePolicy(chainID string, allocations map[string]uint64, validators []GenesisValidator, feePolicy FeePolicy) (string, error) {
 	if chainID == "" || uint64(len(chainID)) > math.MaxUint32 ||
 		uint64(len(allocations)) > math.MaxUint32 || uint64(len(validators)) > math.MaxUint32 {
 		return "", ErrInvalidGenesisConfig
@@ -50,7 +56,7 @@ func CalculateGenesisHashWithValidators(chainID string, allocations map[string]u
 	for i := 1; i < len(validatorsCopy); i++ {
 		if string(validatorsCopy[i-1].PublicKey) == string(validatorsCopy[i].PublicKey) { return "", ErrInvalidGenesisConfig }
 	}
-	data := []byte("GENESIS-GENESIS-CONFIG-v2")
+	data := []byte("GENESIS-GENESIS-CONFIG-v3")
 	var size [4]byte
 	binary.BigEndian.PutUint32(size[:], uint32(len(chainID)))
 	data = append(data, size[:]...)
@@ -70,6 +76,11 @@ func CalculateGenesisHashWithValidators(chainID string, allocations map[string]u
 		binary.BigEndian.PutUint64(amount[:], validator.Power)
 		data = append(data, amount[:]...)
 	}
+	for _, value := range []uint64{feePolicy.BaseFeePerUnit, feePolicy.MaxFeePerUnit, feePolicy.MaxTipPerUnit, feePolicy.MaxTotalFee} {
+		binary.BigEndian.PutUint64(amount[:], value)
+		data = append(data, amount[:]...)
+	}
+	if feePolicy.RequireFeeAware { data = append(data, 1) } else { data = append(data, 0) }
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:]), nil
 }
