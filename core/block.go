@@ -1,6 +1,9 @@
 package core
 
-import "time"
+import (
+	"encoding/hex"
+	"time"
+)
 
 type Block struct {
 	Height       uint64
@@ -69,7 +72,10 @@ func (h BlockHeader) CalculateHash() string {
 }
 
 func (h BlockHeader) VerifyHash() bool {
-	if h.Hash=="" || h.TransactionCount==0 && h.TransactionRoot!=transactionMerkleRoot(nil) ||
+	root,err:=hex.DecodeString(h.TransactionRoot)
+	if h.Hash=="" || err!=nil || len(root)!=32 || hex.EncodeToString(root)!=h.TransactionRoot ||
+		(h.TransactionCount==0 && h.TransactionRoot!=transactionMerkleRoot(nil)) ||
+		(h.TransactionCount>0 && h.TransactionRoot==transactionMerkleRoot(nil)) ||
 		(h.Height!=0 && h.GenesisStateRoot!="") { return false }
 	return h.Hash==h.CalculateHash()
 }
