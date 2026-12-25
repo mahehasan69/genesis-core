@@ -10,12 +10,14 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/mahehasan69/genesis-core/core"
 )
 
 var ErrInvalidConfig = errors.New("invalid Genesis node configuration")
 
 type Config struct {
 	ChainID string `json:"chain_id"`
+	GenesisHash string `json:"genesis_hash"`
 	DataDir string `json:"data_dir"`
 	ListenAddress string `json:"listen_address"`
 	APIAddress string `json:"api_address"`
@@ -33,6 +35,11 @@ func DefaultConfig(dataDir string) Config {
 // allocations are supplied by the operator so every node can share one genesis.
 func Init(configPath string, cfg Config) error {
 	if cfg.ChainID=="" || cfg.DataDir=="" || configPath=="" { return ErrInvalidConfig }
+	if cfg.GenesisAllocations == nil { cfg.GenesisAllocations = map[string]uint64{} }
+	genesisHash, hashErr := core.CalculateGenesisHash(cfg.ChainID, cfg.GenesisAllocations)
+	if hashErr != nil { return ErrInvalidConfig }
+	if cfg.GenesisHash != "" && cfg.GenesisHash != genesisHash { return ErrInvalidConfig }
+	cfg.GenesisHash = genesisHash
 	if cfg.ListenAddress=="" { cfg.ListenAddress="127.0.0.1:26656" }
 	if cfg.APIAddress=="" { cfg.APIAddress="127.0.0.1:8545" }
 	if cfg.PoolCapacity<=0 { cfg.PoolCapacity=10000 }
@@ -54,7 +61,8 @@ func Load(configPath string) (Config,error) {
 	data,err:=os.ReadFile(configPath);if err!=nil{return Config{},err}
 	var cfg Config
 	if err=json.Unmarshal(data,&cfg);err!=nil{return Config{},err}
-	if cfg.ChainID=="" || cfg.DataDir=="" || cfg.ListenAddress=="" || cfg.APIAddress=="" || cfg.PoolCapacity<=0 {return Config{},ErrInvalidConfig}
-	for address:=range cfg.GenesisAllocations { if len(address)!=ed25519.PublicKeySize*2 {return Config{},ErrInvalidConfig}; if _,err:=hex.DecodeString(address);err!=nil{return Config{},ErrInvalidConfig} }
+	if cfg.ChainID=="" || cfg.GenesisHash=="" || cfg.DataDir=="" || cfg.ListenAddress=="" || cfg.APIAddress=="" || cfg.PoolCapacity<=0 {return Config{},ErrInvalidConfig}
+	genesisHash, hashErr := core.CalculateGenesisHash(cfg.ChainID, cfg.GenesisAllocations)
+	if hashErr != nil || genesisHash != cfg.GenesisHash { return Config{},ErrInvalidConfig }
 	return cfg,nil
 }
