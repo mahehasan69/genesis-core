@@ -54,6 +54,7 @@ type Node struct {
 	privateKey ed25519.PrivateKey
 	publicKey ed25519.PublicKey
 	listener net.Listener
+	lifecycleMu sync.Mutex
 	handler Handler
 	mu sync.RWMutex
 	peers map[string]*peer
@@ -71,6 +72,9 @@ func NewNode(chainID string, privateKey ed25519.PrivateKey, handler Handler) (*N
 func (n *Node) ID() string { return hex.EncodeToString(n.publicKey) }
 
 func (n *Node) Start(address string) error {
+	n.lifecycleMu.Lock()
+	defer n.lifecycleMu.Unlock()
+	select {case <-n.closed:return errors.New("node is closed");default:}
 	if n.listener!=nil { return errors.New("node already started") }
 	ln,err:=net.Listen("tcp",address); if err!=nil { return err }
 	n.listener=ln
@@ -80,6 +84,8 @@ func (n *Node) Start(address string) error {
 }
 
 func (n *Node) Addr() string {
+	n.lifecycleMu.Lock()
+	defer n.lifecycleMu.Unlock()
 	if n.listener==nil { return "" }
 	return n.listener.Addr().String()
 }
@@ -167,6 +173,9 @@ func (n *Node) handleInbound(conn net.Conn) {
 }
 
 func (n *Node) Connect(address string) error {
+	n.lifecycleMu.Lock()
+	defer n.lifecycleMu.Unlock()
+	select {case <-n.closed:return errors.New("node is closed");default:}
 	conn,err:=net.DialTimeout("tcp",address,5*time.Second);if err!=nil{return err}
 	_ = conn.SetDeadline(time.Now().Add(5*time.Second))
 	p:=&peer{conn:conn,writer:bufio.NewWriter(conn)}
@@ -284,6 +293,8 @@ func (n *Node) PruneIdlePeers(maxIdle time.Duration) int {
 func (n *Node) Close() error {
 	var closeErr error
 	n.closeOnce.Do(func(){
+		n.lifecycleMu.Lock()
+		defer n.lifecycleMu.Unlock()
 		close(n.closed)
 		if n.listener!=nil {closeErr=n.listener.Close()}
 		n.mu.Lock()
