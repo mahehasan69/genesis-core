@@ -157,7 +157,7 @@ func (s *Service) handle(m Message) {
 		if hex.EncodeToString(vote.ValidatorPublicKey)!=m.From { return }
 		if s.cfg.ProcessVote != nil {
 			out, action, err := s.cfg.ProcessVote(vote)
-			if err != nil && !errors.Is(err, consensus.ErrEquivocation) { return }
+			if err != nil && !errors.Is(err, consensus.ErrEquivocation) && !errors.Is(err, consensus.ErrDuplicateVote) && !errors.Is(err, consensus.ErrAlreadyCommitted) { return }
 			_ = s.cfg.Node.Broadcast(m.Type, vote)
 			if out != nil { _ = s.BroadcastVote(*out) }
 			if action.Kind == consensus.ActionCommit && s.cfg.OnConsensusCommit != nil {
