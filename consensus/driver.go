@@ -107,6 +107,22 @@ func (d *Driver) HandleProposal(p Proposal) (Vote, error) {
 func (d *Driver) HandleVote(v Vote) (*Vote, Action, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
+	// Network relays can legitimately deliver additional precommits after this
+	// node has durably committed. Treat a valid matching precommit as an
+	// idempotent commit notification instead of losing the application callback
+	// behind ErrAlreadyCommitted.
+	snapshot := d.engine.Snapshot()
+	if snapshot.CommittedHash != "" {
+		if v.ChainID != d.chainID || v.Height != d.height || v.Verify(d.set) != nil {
+			return nil, Action{}, ErrInvalidVote
+		}
+		if v.Step == Precommit && v.BlockHash == snapshot.CommittedHash {
+			return nil, Action{Kind: ActionCommit, Height: d.height, Round: v.Round, BlockHash: snapshot.CommittedHash}, nil
+		}
+		return nil, Action{}, ErrAlreadyCommitted
+	}
+
 	action, err := d.engine.AddVote(v)
 	if err != nil { return nil, Action{}, err }
 	if action.Kind == ActionPrecommit {
