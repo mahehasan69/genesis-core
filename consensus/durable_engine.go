@@ -48,7 +48,7 @@ type durableEnvelope struct {
 	SHA256 string
 }
 
-const durableEngineVersion = 4
+const durableEngineVersion = 5
 
 var (
 	ErrDurableState = errors.New("invalid durable consensus state")
@@ -199,7 +199,7 @@ func recoverDurableState(path string, set *ValidatorSet) (*RoundEngine, error) {
 		}
 	}
 	for k, v := range e.seen {
-		if v.Step == Prevote && indexed[k] == "" { return nil, ErrDurableState }
+		if indexed[k] == "" { return nil, ErrDurableState }
 	}
 	e.prevotes, e.precommits = cloneVoteMap(s.Prevotes), cloneVoteMap(s.Precommits)
 	e.timeouts = make(map[uint64][]TimeoutMessage, len(s.Timeouts))
