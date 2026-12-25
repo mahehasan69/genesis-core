@@ -71,6 +71,14 @@ func TestFourValidatorDriverReachesDurableQuorumCommit(t *testing.T) {
 		if s.CommittedHash!="block-1" { t.Fatalf("validator did not commit: %+v",s) }
 		if err:=d.Reconcile(1,"block-1");err!=nil{t.Fatalf("commit reconciliation: %v",err)}
 	}
+	// Late relayed precommits must produce an idempotent commit action rather
+	// than dropping the callback with ErrAlreadyCommitted.
+	for _,v:=range unique {
+		_,action,err:=drivers[0].HandleVote(v)
+		if err!=nil || action.Kind!=ActionCommit || action.BlockHash!="block-1" {
+			t.Fatalf("late matching precommit was not idempotent: action=%+v err=%v",action,err)
+		}
+	}
 }
 
 func TestDriverRejectsNonValidatorKey(t *testing.T) {
