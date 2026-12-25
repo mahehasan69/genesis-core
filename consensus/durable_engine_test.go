@@ -1,0 +1,78 @@
+package consensus
+
+import (
+	"crypto/ed25519"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func durableFixture(t *testing.T, path string) (*DurableRoundEngine, []ed25519.PrivateKey, []Validator, *ValidatorSet) {
+	t.Helper()
+	engine, keys, validators := makeEngine(t)
+	set, err := NewValidatorSet(validators)
+	if err != nil { t.Fatal(err) }
+	durable, err := OpenDurableRoundEngine(path, "genesis-dev", 7, set)
+	if err != nil { t.Fatal(err) }
+	_ = engine
+	return durable, keys, validators, set
+}
+
+func TestDurableEngineRecoversProposalVotesAndLock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "consensus", "state.json")
+	d, keys, _, set := durableFixture(t, path)
+	p := proposalForRound(t, keys, func() []Validator { v:=make([]Validator,len(keys)); for i,k:=range keys { v[i]=Validator{PublicKey:k.Public().(ed25519.PublicKey),Power:1} }; return v }(), 0, "block-durable")
+	if err := d.AcceptProposal(p, func(string) error { return nil }); err != nil { t.Fatal(err) }
+	for i:=0;i<3;i++ {
+		if _,err:=d.AddVote(makeVote(t,keys[i],0,Prevote,"block-durable"));err!=nil{t.Fatal(err)}
+	}
+	for i:=0;i<2;i++ {
+		if _,err:=d.AddVote(makeVote(t,keys[i],0,Precommit,"block-durable"));err!=nil{t.Fatal(err)}
+	}
+	recovered,err:=OpenDurableRoundEngine(path,"genesis-dev",7,set)
+	if err!=nil{t.Fatal(err)}
+	snap:=recovered.Snapshot()
+	if snap.LockedHash!="block-durable" || snap.CommittedHash!="" { t.Fatalf("unexpected recovered safety state: %+v",snap) }
+	if _,err=recovered.AddVote(makeVote(t,keys[2],0,Precommit,"block-durable"));err!=nil{t.Fatal(err)}
+	if recovered.Snapshot().CommittedHash!="block-durable"{t.Fatal("recovered precommit votes did not complete commit")}
+}
+
+func TestDurableEnginePersistsEquivocationEvidence(t *testing.T) {
+	path:=filepath.Join(t.TempDir(),"state.json")
+	d,keys,_,set:=durableFixture(t,path)
+	first:=makeVote(t,keys[0],0,Prevote,"block-A")
+	if _,err:=d.AddVote(first);err!=nil{t.Fatal(err)}
+	second:=makeVote(t,keys[0],0,Prevote,"block-B")
+	if _,err:=d.AddVote(second);!errors.Is(err,ErrEquivocation){t.Fatalf("expected equivocation, got %v",err)}
+	recovered,err:=OpenDurableRoundEngine(path,"genesis-dev",7,set)
+	if err!=nil{t.Fatal(err)}
+	evidence:=recovered.Evidence()
+	if len(evidence)!=1 || evidence[0].First.BlockHash!="block-A" || evidence[0].Second.BlockHash!="block-B"{t.Fatalf("evidence not recovered: %+v",evidence)}
+}
+
+func TestDurableEngineRejectsCorruptStateAndWrongValidatorSet(t *testing.T) {
+	path:=filepath.Join(t.TempDir(),"state.json")
+	d,_,validators,set:=durableFixture(t,path)
+	_ = d
+	data,err:=os.ReadFile(path);if err!=nil{t.Fatal(err)}
+	data[len(data)/2]^=1
+	if err=os.WriteFile(path,data,0600);err!=nil{t.Fatal(err)}
+	if _,err=OpenDurableRoundEngine(path,"genesis-dev",7,set);!errors.Is(err,ErrDurableState){t.Fatalf("expected corrupt state rejection, got %v",err)}
+	other:=append([]Validator(nil),validators...)
+	other[0].Power++
+	otherSet,err:=NewValidatorSet(other);if err!=nil{t.Fatal(err)}
+	if err=os.WriteFile(path,data,0600);err!=nil{t.Fatal(err)}
+	if _,err=OpenDurableRoundEngine(path,"genesis-dev",7,otherSet);!errors.Is(err,ErrDurableState){t.Fatalf("expected validator mismatch, got %v",err)}
+}
+
+func TestDurableEngineDoesNotPublishWhenPersistenceFails(t *testing.T) {
+	path:=filepath.Join(t.TempDir(),"state.json")
+	d,keys,_,_:=durableFixture(t,path)
+	if err:=os.Remove(path);err!=nil{t.Fatal(err)}
+	if err:=os.Mkdir(path,0700);err!=nil{t.Fatal(err)}
+	before:=d.Snapshot()
+	if _,err:=d.AddVote(makeVote(t,keys[0],0,Prevote,"block-A"));err==nil{t.Fatal("expected persistence failure")}
+	after:=d.Snapshot()
+	if before!=after{t.Fatalf("failed durable write changed live state: before=%+v after=%+v",before,after)}
+}
