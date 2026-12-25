@@ -90,3 +90,40 @@ func TestDriverRejectsNonValidatorKey(t *testing.T) {
 		ValidateBlock:func(string)error{return nil}})
 	if err!=ErrNotValidator { t.Fatalf("expected ErrNotValidator, got %v (priv %d)",err,len(priv)) }
 }
+
+ 
+func TestEarlyPrecommitsAreRetainedUntilMatchingLockIsEstablished(t *testing.T) {
+	keys, set := timeoutFixture(t, 4)
+	engine, err := NewRoundEngine("early-precommit-test", 1, set)
+	if err != nil { t.Fatal(err) }
+	proposer := set.Proposer(1, 0)
+	var proposerKey ed25519.PrivateKey
+	for _, key := range keys { if string(key.Public().(ed25519.PublicKey)) == string(proposer.PublicKey) { proposerKey = key } }
+	if proposerKey == nil { t.Fatal("proposer key not found") }
+	proposal := Proposal{ChainID:"early-precommit-test", Height:1, Round:0, BlockHash:"block-early", ValidRound:-1}
+	if err := SignProposal(&proposal, proposerKey); err != nil { t.Fatal(err) }
+	if err := engine.AcceptProposal(proposal, func(string) error { return nil }); err != nil { t.Fatal(err) }
+
+	// Deliver a full precommit quorum before this engine has a prevote lock.
+	for i := 0; i < 3; i++ {
+		vote := Vote{ChainID:"early-precommit-test", Height:1, Round:0, Step:Precommit, BlockHash:"block-early"}
+		if err := SignVote(&vote, keys[i]); err != nil { t.Fatal(err) }
+		if action, err := engine.AddVote(vote); err != nil || action.Kind != ActionNone {
+			t.Fatalf("early precommit should be retained but not counted: action=%+v err=%v", action, err)
+		}
+	}
+	if engine.CommittedBlock() != "" { t.Fatal("engine committed before establishing a prevote lock") }
+
+	for i := 0; i < 3; i++ {
+		vote := Vote{ChainID:"early-precommit-test", Height:1, Round:0, Step:Prevote, BlockHash:"block-early"}
+		if err := SignVote(&vote, keys[i]); err != nil { t.Fatal(err) }
+		action, err := engine.AddVote(vote)
+		if err != nil { t.Fatal(err) }
+		if i == 2 {
+			if action.Kind != ActionCommit || action.BlockHash != "block-early" {
+				t.Fatalf("matching pending precommit quorum was not applied after lock: %+v", action)
+			}
+		}
+	}
+	if engine.CommittedBlock() != "block-early" { t.Fatal("pending precommits were not committed after lock") }
+}
