@@ -215,6 +215,10 @@ func TestReceiptProofCommandVerifiesCommittedReceiptStatus(t *testing.T) {
 	response["proof"]=bad
 	if err:=receiptProofCommand([]string{"--id",tx.ID(),"--api",server.URL});err==nil { t.Fatal("tampered receipt status proof accepted") }
 	response["proof"]=proof
+	altered:=receipt;altered.Amount++
+	response["receipt"]=altered
+	if err:=receiptProofCommand([]string{"--id",tx.ID(),"--api",server.URL});err==nil { t.Fatal("API receipt payload not matching proof was accepted") }
+	response["receipt"]=receipt
 	if err:=receiptProofCommand([]string{"--id",tx.ID(),"--block-hash",hex.EncodeToString(make([]byte,32)),"--api",server.URL});err==nil { t.Fatal("receipt proof for untrusted block hash accepted") }
 }
 
