@@ -26,6 +26,7 @@ type persistentLedgerState struct {
 	Version int
 	GenesisAllocations map[string]uint64
 	Blocks []Block
+	StateRoot string
 }
 
 type persistentLedgerEnvelope struct {
@@ -73,7 +74,7 @@ func cloneLedger(src *Ledger) *Ledger {
 func persistentState(genesis map[string]uint64, ledger *Ledger) persistentLedgerState {
 	blocks := make([]Block, len(ledger.blocks))
 	for i, b := range ledger.blocks { blocks[i] = cloneBlock(b) }
-	return persistentLedgerState{Version:persistentLedgerVersion, GenesisAllocations:cloneAllocations(genesis), Blocks:blocks}
+	return persistentLedgerState{Version:persistentLedgerVersion, GenesisAllocations:cloneAllocations(genesis), Blocks:blocks, StateRoot:ledger.StateRoot()}
 }
 
 func persistLedgerState(path string, state persistentLedgerState) error {
@@ -127,6 +128,7 @@ func recoverPersistentLedger(path string, expectedGenesis map[string]uint64) (*L
 	for _, block := range state.Blocks[1:] {
 		if err := ledger.ApplyBlock(cloneBlock(block)); err != nil { return nil, fmt.Errorf("%w: %v", ErrPersistentLedger, err) }
 	}
+	if state.StateRoot == "" || state.StateRoot != ledger.StateRoot() { return nil, ErrPersistentLedger }
 	return ledger, nil
 }
 
