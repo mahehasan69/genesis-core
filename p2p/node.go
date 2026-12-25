@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"sync"
 	"time"
@@ -122,8 +121,8 @@ func readMessage(r *bufio.Reader) (Message,error) {
 		if !errors.Is(err,bufio.ErrBufferFull) { return Message{},err }
 	}
 	var m Message
-	if err=json.Unmarshal(line,&m);err!=nil{return Message{},ErrInvalidMessage}
-	if err=verifyMessage(m);err!=nil{return Message{},err}
+	if err:=json.Unmarshal(line,&m);err!=nil{return Message{},ErrInvalidMessage}
+	if err:=verifyMessage(m);err!=nil{return Message{},err}
 	return m,nil
 }
 
@@ -198,7 +197,7 @@ func (n *Node) readLoop(p *peer,r *bufio.Reader) {
 	defer n.remove(p)
 	for {
 		msg,err:=readMessage(r)
-		if err!=nil {if !errors.Is(err,io.EOF){};return}
+		if err!=nil {return}
 		if msg.ChainID!=n.chainID || msg.From!=p.id || msg.Type=="hello" {return}
 		if n.handler!=nil {n.handler(msg)}
 	}
