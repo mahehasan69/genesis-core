@@ -43,8 +43,11 @@ func Open(cfg Config) (*Runtime,error) {
 	validatorSet, validatorErr := cfg.InitialValidatorSet()
 	if validatorErr != nil { return nil,ErrInvalidConfig }
 	key,err:=readNodeKey(filepath.Join(cfg.DataDir,"node.key"));if err!=nil{return nil,err}
-	ledger,err:=core.OpenBoltLedger(filepath.Join(cfg.DataDir,"ledger.db"),cfg.GenesisAllocations);if err!=nil{return nil,err}
-	pool,err:=mempool.Open(filepath.Join(cfg.DataDir,"mempool.json"),cfg.PoolCapacity,nil);if err!=nil{_ = ledger.Close();return nil,err}
+	ledger,err:=core.OpenBoltLedgerForChain(filepath.Join(cfg.DataDir,"ledger.db"),cfg.ChainID,cfg.GenesisAllocations);if err!=nil{return nil,err}
+	pool,err:=mempool.Open(filepath.Join(cfg.DataDir,"mempool.json"),cfg.PoolCapacity,func(tx core.Transaction) error {
+		if tx.Version != core.TransactionVersionChainBound || tx.ChainID != cfg.ChainID { return core.ErrTransactionChainMismatch }
+		return nil
+	});if err!=nil{_ = ledger.Close();return nil,err}
 	node,err:=p2p.NewNodeWithGenesis(cfg.ChainID,cfg.GenesisHash,key,nil);if err!=nil{_ = ledger.Close();return nil,err}
 	service,err:=p2p.NewService(p2p.ServiceConfig{Node:node,Pool:pool,Ledger:ledger,AcceptBlock:func(block core.Block)error{
 		if err:=ledger.ApplyBlock(block);err!=nil{return err}
