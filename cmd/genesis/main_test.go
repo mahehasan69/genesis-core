@@ -188,6 +188,34 @@ func TestTransactionProofCommandVerifiesInclusionAndTrustedBlockHash(t *testing.
 }
 
  
+func TestReceiptProofCommandVerifiesCommittedReceiptStatus(t *testing.T) {
+	_,privateKey,err:=ed25519.GenerateKey(rand.Reader)
+	if err!=nil { t.Fatal(err) }
+	recipient,_,err:=ed25519.GenerateKey(rand.Reader)
+	if err!=nil { t.Fatal(err) }
+	tx:=core.Transaction{Recipient:recipient,Amount:7,Nonce:1}
+	if err:=tx.Sign(privateKey);err!=nil { t.Fatal(err) }
+	block:=core.NewBlock(1,"parent",[]core.Transaction{tx})
+	block.Hash=block.CalculateHash()
+	proof,err:=block.ReceiptProof(tx.ID())
+	if err!=nil { t.Fatal(err) }
+	receipt:=core.TransactionReceipt{TransactionID:tx.ID(),Code:core.ReceiptCodeApplied}
+	response:=map[string]any{"header":block.Header(),"receipt":receipt,"proof":proof}
+	server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		if r.URL.Path!="/receipt-proof" || r.URL.Query().Get("id")!=tx.ID(){t.Errorf("unexpected receipt proof request: %s",r.URL.String())}
+		w.Header().Set("Content-Type","application/json")
+		_ = json.NewEncoder(w).Encode(response)
+	}))
+	defer server.Close()
+	args:=[]string{"--id",tx.ID(),"--block-hash",block.Hash,"--api",server.URL}
+	if err:=receiptProofCommand(args);err!=nil { t.Fatalf("valid receipt proof rejected: %v",err) }
+	bad:=proof;bad.Code=core.ReceiptCodeSelfTransfer
+	response["proof"]=bad
+	if err:=receiptProofCommand([]string{"--id",tx.ID(),"--api",server.URL});err==nil { t.Fatal("tampered receipt status proof accepted") }
+	response["proof"]=proof
+	if err:=receiptProofCommand([]string{"--id",tx.ID(),"--block-hash",hex.EncodeToString(make([]byte,32)),"--api",server.URL});err==nil { t.Fatal("receipt proof for untrusted block hash accepted") }
+}
+
 func TestVerifyHeadersCommandChecksTrustedParentChain(t *testing.T) {
 	genesis:=core.NewBlock(0,"",nil)
 	genesis.GenesisStateRoot="trusted-genesis-state"
