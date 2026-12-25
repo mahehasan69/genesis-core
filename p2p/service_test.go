@@ -72,7 +72,7 @@ func TestBlockRequestAndBatchSync(t *testing.T) {
 		return []core.Block{block},nil
 	}})
 	if err!=nil{t.Fatal(err)}
-	_,err=NewService(ServiceConfig{Node:requester,ApplySyncedBlock:func(b core.Block)error{applied<-b;return nil}})
+	_,err=NewService(ServiceConfig{Node:requester,SyncAnchor:func()(uint64,string,error){return 1,"previous",nil},ApplySyncedBlock:func(b core.Block)error{applied<-b;return nil}})
 	if err!=nil{t.Fatal(err)}
 	if err=served.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
 	defer served.Close();defer requester.Close()
@@ -87,9 +87,8 @@ func TestConsensusProposalRouting(t *testing.T) {
 	set,err:=consensus.NewValidatorSet([]consensus.Validator{{PublicKey:pub,Power:1}})
 	if err!=nil{t.Fatal(err)}
 	received:=make(chan consensus.Proposal,1)
-	_,senderKey:=keyPair(t)
 	_,receiverKey:=keyPair(t)
-	sender,err:=NewNode("proposal-chain",senderKey,nil);if err!=nil{t.Fatal(err)}
+	sender,err:=NewNode("proposal-chain",validatorKey,nil);if err!=nil{t.Fatal(err)}
 	receiver,err:=NewNode("proposal-chain",receiverKey,nil);if err!=nil{t.Fatal(err)}
 	_,err=NewService(ServiceConfig{Node:sender,Validators:set});if err!=nil{t.Fatal(err)}
 	_,err=NewService(ServiceConfig{Node:receiver,Validators:set,HandleProposal:func(p consensus.Proposal)error{received<-p;return nil}})
@@ -231,4 +230,43 @@ func TestPeerMaintenanceBootstrapsAndStops(t *testing.T) {
 	}
 	cancel()
 	select{case err:=<-done:if err!=nil{t.Fatal(err)};case <-time.After(time.Second):t.Fatal("maintenance loop did not stop")}
+}
+
+func TestBlockBatchRejectsBrokenAncestryBeforeApplying(t *testing.T) {
+	_,senderKey:=keyPair(t)
+	_,receiverKey:=keyPair(t)
+	sender,err:=NewNode("sync-ancestry",senderKey,nil);if err!=nil{t.Fatal(err)}
+	receiver,err:=NewNode("sync-ancestry",receiverKey,nil);if err!=nil{t.Fatal(err)}
+	applied:=atomic.Int32{}
+	_,err=NewService(ServiceConfig{Node:receiver,SyncAnchor:func()(uint64,string,error){return 4,"parent-3",nil},ApplySyncedBlock:func(core.Block)error{applied.Add(1);return nil}})
+	if err!=nil{t.Fatal(err)}
+	if err=receiver.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	defer sender.Close();defer receiver.Close()
+	if err=sender.Connect(receiver.Addr());err!=nil{t.Fatal(err)}
+	first:=core.NewBlock(4,"parent-3",nil)
+	second:=core.NewBlock(5,"wrong-parent",nil)
+	if err=sender.Broadcast(MessageBlockBatch,[]core.Block{first,second});err!=nil{t.Fatal(err)}
+	time.Sleep(100*time.Millisecond)
+	if applied.Load()!=0{t.Fatalf("partial batch applied despite broken ancestry: %d",applied.Load())}
+}
+
+func TestProposalTransportIdentityMustMatchProposer(t *testing.T) {
+	pub,validatorKey:=keyPair(t)
+	set,err:=consensus.NewValidatorSet([]consensus.Validator{{PublicKey:pub,Power:1}})
+	if err!=nil{t.Fatal(err)}
+	_,attackerKey:=keyPair(t)
+	_,receiverKey:=keyPair(t)
+	attacker,err:=NewNode("identity-chain",attackerKey,nil);if err!=nil{t.Fatal(err)}
+	receiver,err:=NewNode("identity-chain",receiverKey,nil);if err!=nil{t.Fatal(err)}
+	received:=atomic.Int32{}
+	_,err=NewService(ServiceConfig{Node:receiver,Validators:set,HandleProposal:func(consensus.Proposal)error{received.Add(1);return nil}})
+	if err!=nil{t.Fatal(err)}
+	if err=receiver.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	defer attacker.Close();defer receiver.Close()
+	if err=attacker.Connect(receiver.Addr());err!=nil{t.Fatal(err)}
+	p:=consensus.Proposal{ChainID:"identity-chain",Height:1,Round:0,BlockHash:"candidate",ValidRound:-1}
+	if err=consensus.SignProposal(&p,validatorKey);err!=nil{t.Fatal(err)}
+	if err=attacker.Broadcast(MessageProposal,p);err!=nil{t.Fatal(err)}
+	time.Sleep(100*time.Millisecond)
+	if received.Load()!=0{t.Fatal("proposal accepted from a transport identity different from its proposer")}
 }
