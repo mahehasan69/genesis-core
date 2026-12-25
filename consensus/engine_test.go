@@ -8,7 +8,7 @@ import (
 
 func makeTimeout(t *testing.T, key ed25519.PrivateKey, round uint64) TimeoutMessage {
 	t.Helper()
-	m := TimeoutMessage{ChainID:"genesis-dev", Height:7, Round:round}
+	m := TimeoutMessage{ChainID:"genesis-dev", Height:7, Round:round, LockedRound:-1}
 	if err := SignTimeout(&m,key); err != nil { t.Fatal(err) }
 	return m
 }
