@@ -1,0 +1,174 @@
+package core
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sync"
+)
+
+var (
+	ErrPersistentLedger = errors.New("invalid persistent ledger state")
+	ErrPersistentLedgerUnavailable = errors.New("persistent ledger requires restart after storage failure")
+	ErrGenesisMismatch = errors.New("configured genesis allocations do not match persisted ledger")
+)
+
+const persistentLedgerVersion = 1
+
+type persistentLedgerState struct {
+	Version int
+	GenesisAllocations map[string]uint64
+	Blocks []Block
+}
+
+type persistentLedgerEnvelope struct {
+	Payload json.RawMessage
+	SHA256 string
+}
+
+// PersistentLedger stores the canonical block history and rebuilds account
+// state by replaying every block. A failed disk write never publishes the
+// candidate ledger in memory; after any write error the instance is poisoned
+// until reopened because a post-rename sync error is ambiguous.
+type PersistentLedger struct {
+	mu sync.Mutex
+	path string
+	ledger *Ledger
+	genesis map[string]uint64
+	poisoned bool
+	persist func(string, persistentLedgerState) error
+}
+
+func cloneAllocations(src map[string]uint64) map[string]uint64 {
+	out := make(map[string]uint64, len(src))
+	for k, v := range src { out[k] = v }
+	return out
+}
+
+func cloneBlock(b Block) Block {
+	b.Transactions = make([]Transaction, len(b.Transactions))
+	for i, tx := range b.Transactions {
+		b.Transactions[i] = Transaction{
+			Sender: append([]byte(nil), tx.Sender...), Recipient: append([]byte(nil), tx.Recipient...),
+			Amount: tx.Amount, Nonce: tx.Nonce, Signature: append([]byte(nil), tx.Signature...),
+		}
+	}
+	return b
+}
+
+func cloneLedger(src *Ledger) *Ledger {
+	out := &Ledger{accounts: make(map[string]Account, len(src.accounts)), blocks: make([]Block, len(src.blocks))}
+	for k, v := range src.accounts { out.accounts[k] = v }
+	for i, b := range src.blocks { out.blocks[i] = cloneBlock(b) }
+	return out
+}
+
+func persistentState(genesis map[string]uint64, ledger *Ledger) persistentLedgerState {
+	blocks := make([]Block, len(ledger.blocks))
+	for i, b := range ledger.blocks { blocks[i] = cloneBlock(b) }
+	return persistentLedgerState{Version:persistentLedgerVersion, GenesisAllocations:cloneAllocations(genesis), Blocks:blocks}
+}
+
+func persistLedgerState(path string, state persistentLedgerState) error {
+	payload, err := json.Marshal(state)
+	if err != nil { return err }
+	sum := sha256.Sum256(payload)
+	data, err := json.Marshal(persistentLedgerEnvelope{Payload:payload, SHA256:hex.EncodeToString(sum[:])})
+	if err != nil { return err }
+	dir := filepath.Dir(path)
+	if err = os.MkdirAll(dir, 0700); err != nil { return err }
+	tmp, err := os.CreateTemp(dir, ".genesis-ledger-*")
+	if err != nil { return err }
+	name := tmp.Name()
+	defer os.Remove(name)
+	if err = tmp.Chmod(0600); err != nil { _ = tmp.Close(); return err }
+	if _, err = tmp.Write(data); err != nil { _ = tmp.Close(); return err }
+	if err = tmp.Sync(); err != nil { _ = tmp.Close(); return err }
+	if err = tmp.Close(); err != nil { return err }
+	if err = os.Rename(name, path); err != nil { return err }
+	dirFile, err := os.Open(dir)
+	if err != nil { return err }
+	defer dirFile.Close()
+	return dirFile.Sync()
+}
+
+func recoverPersistentLedger(path string, expectedGenesis map[string]uint64) (*Ledger, error) {
+	data, err := os.ReadFile(path)
+	if err != nil { return nil, err }
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var env persistentLedgerEnvelope
+	if err = dec.Decode(&env); err != nil { return nil, fmt.Errorf("%w: %v", ErrPersistentLedger, err) }
+	if err = dec.Decode(new(any)); err != io.EOF { return nil, ErrPersistentLedger }
+	sum := sha256.Sum256(env.Payload)
+	if env.SHA256 != hex.EncodeToString(sum[:]) { return nil, ErrPersistentLedger }
+	pd := json.NewDecoder(bytes.NewReader(env.Payload))
+	pd.DisallowUnknownFields()
+	var state persistentLedgerState
+	if err = pd.Decode(&state); err != nil { return nil, fmt.Errorf("%w: %v", ErrPersistentLedger, err) }
+	if err = pd.Decode(new(any)); err != io.EOF { return nil, ErrPersistentLedger }
+	if state.Version != persistentLedgerVersion || len(state.Blocks) == 0 || !reflect.DeepEqual(state.GenesisAllocations, expectedGenesis) {
+		if !reflect.DeepEqual(state.GenesisAllocations, expectedGenesis) { return nil, ErrGenesisMismatch }
+		return nil, ErrPersistentLedger
+	}
+	genesis := state.Blocks[0]
+	if genesis.Height != 0 || genesis.PreviousHash != "" || len(genesis.Transactions) != 0 || !genesis.VerifyHash() {
+		return nil, ErrPersistentLedger
+	}
+	ledger := NewLedger(state.GenesisAllocations)
+	ledger.blocks[0] = cloneBlock(genesis)
+	for _, block := range state.Blocks[1:] {
+		if err := ledger.ApplyBlock(cloneBlock(block)); err != nil { return nil, fmt.Errorf("%w: %v", ErrPersistentLedger, err) }
+	}
+	return ledger, nil
+}
+
+// OpenPersistentLedger creates a new ledger or strictly recovers an existing
+// one. Existing state is never silently replaced when corrupt or incompatible.
+func OpenPersistentLedger(path string, genesisAllocations map[string]uint64) (*PersistentLedger, error) {
+	if path == "" { return nil, ErrPersistentLedger }
+	genesis := cloneAllocations(genesisAllocations)
+	var ledger *Ledger
+	_, err := os.Stat(path)
+	if err == nil {
+		ledger, err = recoverPersistentLedger(path, genesis)
+	} else if errors.Is(err, os.ErrNotExist) {
+		ledger = NewLedger(genesis)
+		err = persistLedgerState(path, persistentState(genesis, ledger))
+	}
+	if err != nil { return nil, err }
+	return &PersistentLedger{path:path, ledger:ledger, genesis:genesis, persist:persistLedgerState}, nil
+}
+
+func (p *PersistentLedger) Account(id string) Account {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.ledger.Account(id)
+}
+
+func (p *PersistentLedger) Blocks() []Block {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.ledger.Blocks()
+}
+
+func (p *PersistentLedger) ApplyBlock(block Block) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.poisoned { return ErrPersistentLedgerUnavailable }
+	next := cloneLedger(p.ledger)
+	if err := next.ApplyBlock(cloneBlock(block)); err != nil { return err }
+	if err := p.persist(p.path, persistentState(p.genesis, next)); err != nil {
+		p.poisoned = true
+		return err
+	}
+	p.ledger = next
+	return nil
+}
