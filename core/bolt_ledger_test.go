@@ -1,0 +1,63 @@
+package core
+
+import (
+	"errors"
+	"path/filepath"
+	"testing"
+
+	"go.etcd.io/bbolt"
+)
+
+func TestBoltLedgerRestartAndIndexes(t *testing.T) {
+	path:=filepath.Join(t.TempDir(),"data","genesis.db")
+	genesis:=map[string]uint64{"alice":100}
+	ledger,err:=OpenBoltLedger(path,genesis);if err!=nil{t.Fatal(err)}
+	alice,err:=testKeyPair(t);if err!=nil{t.Fatal(err)}
+	bob,err:=testKeyPair(t);if err!=nil{t.Fatal(err)}
+	tx:=Transaction{Recipient:bob.Public().([]byte),Amount:25,Nonce:1}
+	if err:=tx.Sign(alice);err!=nil{t.Fatal(err)}
+	block:=NewBlock(1,ledger.Blocks()[0].Hash,[]Transaction{tx})
+	if err:=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
+	if got:=ledger.Account(AccountID(bob.Public().([]byte))).Balance;got!=25{t.Fatalf("bob balance %d",got)}
+	locationTx,location,err:=ledger.TransactionByID(tx.ID());if err!=nil{t.Fatal(err)}
+	if location.Height!=1 || location.Index!=0 || locationTx.ID()!=tx.ID(){t.Fatal("transaction index mismatch")}
+	root:=ledger.StateRoot()
+	if err:=ledger.Close();err!=nil{t.Fatal(err)}
+	ledger,err=OpenBoltLedger(path,genesis);if err!=nil{t.Fatal(err)}
+	defer ledger.Close()
+	if ledger.Height()!=1 || ledger.StateRoot()!=root{t.Fatal("recovered ledger tip/state mismatch")}
+	if _,_,err:=ledger.TransactionByID(tx.ID());err!=nil{t.Fatal(err)}
+	if got:=ledger.Account(AccountID(bob.Public().([]byte))).Balance;got!=25{t.Fatalf("recovered bob balance %d",got)}
+}
+
+func TestBoltLedgerAtomicBatchAndRollback(t *testing.T) {
+	path:=filepath.Join(t.TempDir(),"genesis.db")
+	ledger,err:=OpenBoltLedger(path,nil);if err!=nil{t.Fatal(err)}
+	defer ledger.Close()
+	genesis:=ledger.Blocks()[0]
+	first:=NewBlock(1,genesis.Hash,nil)
+	second:=NewBlock(2,"wrong-parent",nil)
+	if err:=ledger.ApplyBlocks([]Block{first,second});!errors.Is(err,ErrInvalidBlock){t.Fatalf("expected invalid batch, got %v",err)}
+	if ledger.Height()!=0{t.Fatalf("invalid batch changed height: %d",ledger.Height())}
+	if err:=ledger.ApplyBlocks([]Block{first,NewBlock(2,first.Hash,nil)});err!=nil{t.Fatal(err)}
+	if ledger.Height()!=2{t.Fatalf("expected height 2, got %d",ledger.Height())}
+}
+
+func TestBoltLedgerRejectsWrongGenesisAndCorruptIndex(t *testing.T) {
+	path:=filepath.Join(t.TempDir(),"genesis.db")
+	ledger,err:=OpenBoltLedger(path,map[string]uint64{"alice":10});if err!=nil{t.Fatal(err)}
+	if err:=ledger.Close();err!=nil{t.Fatal(err)}
+	if _,err:=OpenBoltLedger(path,map[string]uint64{"alice":11});!errors.Is(err,ErrGenesisMismatch){t.Fatalf("expected genesis mismatch, got %v",err)}
+	db,err:=bbolt.Open(path,0600,nil);if err!=nil{t.Fatal(err)}
+	err=db.Update(func(tx *bbolt.Tx)error{return tx.Bucket(boltAccountsBucket).Put([]byte("alice"),[]byte("not-json"))})
+	if err!=nil{t.Fatal(err)}
+	if err:=db.Close();err!=nil{t.Fatal(err)}
+	if _,err:=OpenBoltLedger(path,map[string]uint64{"alice":10});!errors.Is(err,ErrPersistentLedger){t.Fatalf("expected corrupt index rejection, got %v",err)}
+}
+
+func TestBoltLedgerCloseIsIdempotent(t *testing.T) {
+	ledger,err:=OpenBoltLedger(filepath.Join(t.TempDir(),"genesis.db"),nil);if err!=nil{t.Fatal(err)}
+	if err:=ledger.Close();err!=nil{t.Fatal(err)}
+	if err:=ledger.Close();err!=nil{t.Fatal(err)}
+	if err:=ledger.ApplyBlock(NewBlock(1,ledger.Blocks()[0].Hash,nil));!errors.Is(err,ErrBoltLedgerClosed){t.Fatalf("expected closed error, got %v",err)}
+}
