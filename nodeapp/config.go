@@ -15,9 +15,15 @@ import (
 
 var ErrInvalidConfig = errors.New("invalid Genesis node configuration")
 
+type GenesisValidatorConfig struct {
+	PublicKey string `json:"public_key"`
+	Power uint64 `json:"power"`
+}
+
 type Config struct {
 	ChainID string `json:"chain_id"`
 	GenesisHash string `json:"genesis_hash"`
+	GenesisValidators []GenesisValidatorConfig `json:"genesis_validators,omitempty"`
 	DataDir string `json:"data_dir"`
 	ListenAddress string `json:"listen_address"`
 	APIAddress string `json:"api_address"`
@@ -25,6 +31,20 @@ type Config struct {
 	GenesisAllocations map[string]uint64 `json:"genesis_allocations"`
 	PoolCapacity int `json:"pool_capacity"`
 	DevMode bool `json:"dev_mode"`
+}
+
+func calculateConfigGenesisHash(cfg Config) (string, error) {
+	validators := make([]core.GenesisValidator, 0, len(cfg.GenesisValidators))
+	for _, validator := range cfg.GenesisValidators {
+		publicKey, err := hex.DecodeString(validator.PublicKey)
+		if err != nil || len(publicKey) != ed25519.PublicKeySize || hex.EncodeToString(publicKey) != validator.PublicKey {
+			return "", ErrInvalidConfig
+		}
+		validators = append(validators, core.GenesisValidator{PublicKey:publicKey, Power:validator.Power})
+	}
+	fingerprint, err := core.CalculateGenesisHashWithValidators(cfg.ChainID, cfg.GenesisAllocations, validators)
+	if err != nil { return "", ErrInvalidConfig }
+	return fingerprint, nil
 }
 
 func DefaultConfig(dataDir string) Config {
@@ -36,7 +56,7 @@ func DefaultConfig(dataDir string) Config {
 func Init(configPath string, cfg Config) error {
 	if cfg.ChainID=="" || cfg.DataDir=="" || configPath=="" { return ErrInvalidConfig }
 	if cfg.GenesisAllocations == nil { cfg.GenesisAllocations = map[string]uint64{} }
-	genesisHash, hashErr := core.CalculateGenesisHash(cfg.ChainID, cfg.GenesisAllocations)
+	genesisHash, hashErr := calculateConfigGenesisHash(cfg)
 	if hashErr != nil { return ErrInvalidConfig }
 	if cfg.GenesisHash != "" && cfg.GenesisHash != genesisHash { return ErrInvalidConfig }
 	cfg.GenesisHash = genesisHash
@@ -62,7 +82,7 @@ func Load(configPath string) (Config,error) {
 	var cfg Config
 	if err=json.Unmarshal(data,&cfg);err!=nil{return Config{},err}
 	if cfg.ChainID=="" || cfg.GenesisHash=="" || cfg.DataDir=="" || cfg.ListenAddress=="" || cfg.APIAddress=="" || cfg.PoolCapacity<=0 {return Config{},ErrInvalidConfig}
-	genesisHash, hashErr := core.CalculateGenesisHash(cfg.ChainID, cfg.GenesisAllocations)
+	genesisHash, hashErr := calculateConfigGenesisHash(cfg)
 	if hashErr != nil || genesisHash != cfg.GenesisHash { return Config{},ErrInvalidConfig }
 	return cfg,nil
 }
