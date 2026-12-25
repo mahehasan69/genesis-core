@@ -36,6 +36,7 @@ type BlockHeader struct {
 	Timestamp int64 `json:"timestamp"`
 	TransactionCount uint32 `json:"transaction_count"`
 	TransactionRoot string `json:"transaction_root"`
+	ReceiptRoot string `json:"receipt_root"`
 	Hash string `json:"hash"`
 	GenesisStateRoot string `json:"genesis_state_root,omitempty"`
 	ProducerPublicKey []byte `json:"producer_public_key,omitempty"`
@@ -44,7 +45,7 @@ type BlockHeader struct {
 
 func (b Block) Header() BlockHeader {
 	return BlockHeader{Height:b.Height,PreviousHash:b.PreviousHash,Timestamp:b.Timestamp,
-		TransactionCount:uint32(len(b.Transactions)),TransactionRoot:transactionMerkleRoot(b.Transactions),
+		TransactionCount:uint32(len(b.Transactions)),TransactionRoot:transactionMerkleRoot(b.Transactions),ReceiptRoot:receiptRootForTransactions(b.Transactions),
 		Hash:b.Hash,GenesisStateRoot:b.GenesisStateRoot,ProducerPublicKey:append([]byte(nil),b.ProducerPublicKey...),
 		BaseFeePerUnit:b.BaseFeePerUnit}
 }
@@ -55,7 +56,7 @@ func (h BlockHeader) CalculateHash() string {
 	data = append(data, []byte(h.PreviousHash)...)
 	data = append(data, 0)
 	data = appendUint64(data, uint64(h.Timestamp))
-	data = append(data, []byte("GENESIS-BLOCK-v4")...)
+	data = append(data, []byte("GENESIS-BLOCK-v5")...)
 	data = append(data, 0)
 	data = append(data, h.ProducerPublicKey...)
 	data = append(data, 0)
@@ -68,12 +69,15 @@ func (h BlockHeader) CalculateHash() string {
 	data = appendUint64(data,uint64(h.TransactionCount))
 	data = append(data,[]byte(h.TransactionRoot)...)
 	data = append(data,0)
+	data = append(data,[]byte(h.ReceiptRoot)...)
+	data = append(data,0)
 	return hashBytes(data)
 }
 
 func (h BlockHeader) VerifyHash() bool {
 	root,err:=hex.DecodeString(h.TransactionRoot)
-	if h.Hash=="" || err!=nil || len(root)!=32 || hex.EncodeToString(root)!=h.TransactionRoot ||
+	receiptRoot,receiptErr:=hex.DecodeString(h.ReceiptRoot)
+	if h.Hash=="" || err!=nil || len(root)!=32 || hex.EncodeToString(root)!=h.TransactionRoot || receiptErr!=nil || len(receiptRoot)!=32 || hex.EncodeToString(receiptRoot)!=h.ReceiptRoot ||
 		(h.TransactionCount==0 && h.TransactionRoot!=transactionMerkleRoot(nil)) ||
 		(h.TransactionCount>0 && h.TransactionRoot==transactionMerkleRoot(nil)) ||
 		(h.Height!=0 && h.GenesisStateRoot!="") { return false }
