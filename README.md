@@ -42,6 +42,10 @@ Genesis Core is an experimental, original Layer-1 blockchain implementation buil
 - Shared ledger-store interface allowing P2P synchronization over JSON or bbolt storage
 - Six-node and eight-node TCP gossip simulations, including partition/rejoin testing
 - Four independent bbolt-backed nodes exercising signed transaction gossip, candidate block production, committed block relay, late-join state synchronization, and restart recovery over real loopback TCP sockets
+- Long-running local node runtime with unique persisted Ed25519 transport identities, per-node bbolt ledgers, durable mempools, static seed reconnect, and graceful shutdown
+- Loopback-only operator HTTP API for status, peers, transaction submission, synchronization requests, and explicitly development-only block production
+- CLI commands for node initialization/startup, wallet generation, signed transfer submission, peer inspection, status, sync, and local development block production
+- Two-runtime integration test covering API submission, P2P propagation, block commitment, state-root agreement, and database restart recovery
 
 The P2P integration now includes experimental static bootstrap, gossip relay, and bounded block request/response. It still lacks dynamic peer discovery, full validator membership/role management, fork choice, robust reorganization handling, and production network protections. The consensus engine is a simplified research prototype. It is not a complete proven BFT protocol: it lacks nil votes, complete timeout certificates, automatic consensus WAL, full in-flight consensus recovery, validator-set transitions, and formal safety/liveness guarantees. It must not secure real assets.
 
@@ -63,7 +67,7 @@ Run the Genesis 2.0 four-node local testnet acceptance test:
 go test ./p2p -run TestFourIndependentBoltNodesProduceAndSynchronizeARealBlock -count=1 -v
 ```
 
-See [Genesis 2.0 Local Testnet Integration](docs/LOCAL-TESTNET-v2.0.md) for its scope and limitations.
+See [Genesis 2.0 Node Runtime](docs/NODE-RUNTIME-v2.0.md), [Genesis 2.0 Local Testnet Integration](docs/LOCAL-TESTNET-v2.0.md) for the four-node acceptance test, and [Genesis 2.0 Node Runtime](docs/NODE-RUNTIME-v2.0.md) for running two independent node processes.
 
 ## Run the local demo
 
