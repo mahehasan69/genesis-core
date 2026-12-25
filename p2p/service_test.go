@@ -87,8 +87,9 @@ func TestConsensusProposalRouting(t *testing.T) {
 	if err!=nil{t.Fatal(err)}
 	received:=make(chan consensus.Proposal,1)
 	_,senderKey:=keyPair(t)
+	_,receiverKey:=keyPair(t)
 	sender,err:=NewNode("proposal-chain",senderKey,nil);if err!=nil{t.Fatal(err)}
-	receiver,err:=NewNode("proposal-chain",senderKey,nil);if err!=nil{t.Fatal(err)}
+	receiver,err:=NewNode("proposal-chain",receiverKey,nil);if err!=nil{t.Fatal(err)}
 	_,err=NewService(ServiceConfig{Node:sender,Validators:set});if err!=nil{t.Fatal(err)}
 	_,err=NewService(ServiceConfig{Node:receiver,Validators:set,HandleProposal:func(p consensus.Proposal)error{received<-p;return nil}})
 	if err!=nil{t.Fatal(err)}
