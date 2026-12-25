@@ -112,3 +112,8 @@ See [Genesis 4.4 Header Chain Verification](docs/HEADER-CHAIN-VERIFICATION-v4.4.
 ### Receipt Merkle proofs (4.5)
 
 Block headers commit an ordered receipt Merkle root. `GET /receipt-proof?id=<transaction-id>` and `genesis receipt-proof --id <transaction-id> [--block-hash <trusted-hash>]` verify transaction identity and execution-code inclusion. The current proof does not yet authenticate every balance/fee field in the full receipt; see [the security boundary](docs/RECEIPT-MERKLE-PROOFS-v4.5.md).
+
+
+### Full receipt commitments (4.6)
+
+Block producers include deterministic execution receipts; validators independently recompute and compare every field before accepting the block. Receipt Merkle proofs now bind balances, fees, sender/recipient, execution units, transaction position, and status. See [Genesis 4.6 full receipt commitments](docs/FULL-RECEIPT-COMMITMENTS-v4.6.md) for the trust boundary and database compatibility changes.
