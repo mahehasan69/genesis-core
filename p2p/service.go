@@ -190,12 +190,14 @@ func (s *Service) handle(m Message) {
 		if applyBatch(blocks)!=nil { return }
 		if len(blocks)==maxSyncBatch {
 			_ = s.cfg.Node.SendToPeer(m.From,MessageBlockRequest,struct { FromHeight uint64 }{expectedHeight})
+		} else {
+			_ = s.cfg.Node.SendToPeer(m.From,MessageSyncStatusRequest,struct{}{})
 		}
 	}
 }
 
 // RequestBlocks asks connected peers for blocks starting at the given height.
-// Responses are broadcast to all connected peers; applications must still verify linkage and state.
+// Requests are broadcast, but each response is addressed only to the requesting peer.
 func (s *Service) RequestBlocks(fromHeight uint64) error {
 	return s.cfg.Node.Broadcast(MessageBlockRequest,struct { FromHeight uint64 }{FromHeight:fromHeight})
 }
