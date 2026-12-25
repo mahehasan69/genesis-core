@@ -156,6 +156,7 @@ func OpenPersistentLedgerForChain(path, chainID string, genesisAllocations map[s
 	if err == nil {
 		ledger, err = recoverPersistentLedger(path, chainID, genesis)
 	} else if errors.Is(err, os.ErrNotExist) {
+		err = nil
 		if chainID == "" { ledger = NewLedger(genesis) } else { ledger, err = NewLedgerForChain(chainID, genesis) }
 		if err == nil { err = persistLedgerState(path, persistentState(genesis, ledger)) }
 	}
