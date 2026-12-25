@@ -12,7 +12,7 @@ The fingerprint now commits to:
 
 The helper rejects malformed keys, zero voting power, duplicate validators, and total voting-power overflow. Validator ordering does not affect the fingerprint, but any membership or power change does.
 
-Node configuration stores the initial validator set under `genesis_validators`. `Init`, `Load`, and `Runtime.Open` recompute the complete fingerprint. The CLI accepts comma-separated `--validators` public keys and a common `--validator-power` value.
+Non-development node configurations are rejected unless at least one initial validator is configured. Development mode may omit validators for isolated local testing. Node configuration stores the initial validator set under `genesis_validators`. `Init`, `Load`, and `Runtime.Open` recompute the complete fingerprint. The CLI accepts comma-separated `--validators` public keys and a common `--validator-power` value.
 
 ## Scope and important limitation
 
