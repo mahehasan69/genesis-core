@@ -58,7 +58,7 @@ Genesis Core is an experimental, original Layer-1 blockchain implementation buil
 - The genesis block header commits to the initial account-state root, so different allocations produce different genesis block hashes
 - Genesis identity also commits to the canonical initial validator public keys and voting power; configuration rejects validator-set tampering
 - Chain-bound transaction version 2 signs the chain ID and is enforced by chain-aware ledgers, persistent storage, runtime mempool, and block production
-- Genesis 3.4 settles fees atomically: senders pay transfer plus fee, base fees are burned, priority tips are credited to the block producer, and receipts record each amount
+- Genesis 3.4 settles fees atomically: senders pay transfer plus fee, base fees are burned, priority tips are credited to the block producer, and receipts record each amount; the fixed fee schedule is also committed into the genesis network fingerprint
 
 The P2P integration now includes experimental static bootstrap, gossip relay, and bounded block request/response. It still lacks dynamic peer discovery, full validator membership/role management, fork choice, robust reorganization handling, and production network protections. The consensus engine is a simplified research prototype. It is not a complete proven BFT protocol: it lacks nil votes, complete timeout/valid-round lock proofs, automatic consensus WAL, full in-flight consensus recovery, validator-set transitions, and formal safety/liveness guarantees. It must not secure real assets.
 
