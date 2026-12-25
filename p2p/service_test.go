@@ -190,6 +190,7 @@ func TestNetworkPartitionAndRejoin(t *testing.T) {
 	if err:=first.Sign(sender);err!=nil{t.Fatal(err)}
 	if err:=services[0].BroadcastTransaction(first);err!=nil{t.Fatal(err)}
 	time.Sleep(150*time.Millisecond)
+	if received[0].Load()!=1||received[1].Load()!=1{t.Fatal("isolated partition did not receive its local transaction")}
 	if received[2].Load()!=0||received[3].Load()!=0{t.Fatal("transaction crossed an isolated network partition")}
 	if err:=nodes[1].Connect(nodes[2].Addr());err!=nil{t.Fatal(err)}
 	second:=core.Transaction{Recipient:recipient,Amount:4,Nonce:2}
@@ -197,8 +198,7 @@ func TestNetworkPartitionAndRejoin(t *testing.T) {
 	if err:=services[0].BroadcastTransaction(second);err!=nil{t.Fatal(err)}
 	deadline:=time.After(3*time.Second)
 	for {
-		all:=true
-		for i:=range received{if received[i].Load()!=1{all=false}}
+		all:=received[0].Load()==2&&received[1].Load()==2&&received[2].Load()==1&&received[3].Load()==1
 		if all{break}
 		select{case <-deadline:t.Fatalf("rejoined network did not converge on new gossip: %d %d %d %d",received[0].Load(),received[1].Load(),received[2].Load(),received[3].Load());case <-time.After(10*time.Millisecond):}
 	}
