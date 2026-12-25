@@ -13,7 +13,10 @@ Genesis Core is an experimental, original Layer-1 blockchain implementation buil
 - Signed proposals and prevote/precommit messages
 - Experimental in-memory consensus rounds, lock tracking, quorum checks, and equivocation evidence
 - Experimental TCP peer transport with signed handshakes, chain-ID separation, and signed message broadcast
-- Experimental network service with static bootstrap, validated transaction/block/vote routing, bounded duplicate suppression, gossip relay, and bounded block request/response
+- Experimental network service with static bootstrap, validated transaction/block/proposal/vote routing, bounded duplicate suppression, gossip relay, and bounded block request/response
+- Bounded transaction pool with optional atomic JSON persistence and restart recovery
+- Signed peer heartbeats, health snapshots, idle-peer pruning, and static-seed reconnection maintenance
+- Six-node TCP gossip simulation
 
 The P2P integration now includes experimental static bootstrap, gossip relay, and bounded block request/response. It still lacks dynamic peer discovery, authenticated validator roles, fork choice, robust reorganization handling, and production network protections. The consensus engine is a simplified research prototype. It is not a complete proven BFT protocol: it lacks nil votes, complete timeout certificates, a durable consensus WAL, validator-set transitions, and formal safety/liveness guarantees. It must not secure real assets.
 
@@ -41,4 +44,4 @@ go run ./cmd/genesis
 4. Treat security review and independent audits as prerequisites for any public launch.
 5. Never describe experimental software as secure or production-ready without evidence.
 
-See [Network Integration v0.6](docs/P2P-v0.5.md), [Protocol v0.1](docs/PROTOCOL-v0.1.md), [Consensus Foundations v0.3](docs/CONSENSUS-v0.3.md), and [Consensus Engine v0.4](docs/CONSENSUS-v0.4.md).
+See [Network Integration v0.7](docs/P2P-v0.5.md), [Protocol v0.1](docs/PROTOCOL-v0.1.md), [Consensus Foundations v0.3](docs/CONSENSUS-v0.3.md), and [Consensus Engine v0.4](docs/CONSENSUS-v0.4.md).
