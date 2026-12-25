@@ -68,7 +68,7 @@ func (tx *Transaction) Sign(privateKey ed25519.PrivateKey) error {
 }
 
 func (tx Transaction) Verify() error {
-	if tx.Version > TransactionVersionFeeAware { return ErrUnsupportedTransactionVersion }
+	if tx.Version > TransactionVersionChainBound { return ErrUnsupportedTransactionVersion }
 	if tx.Version == TransactionVersionLegacy && (tx.ChainID != "" || tx.FeeCapPerUnit != 0 || tx.TipPerUnit != 0) { return ErrInvalidFeeFields }
 	if tx.Version == TransactionVersionFeeAware && (tx.ChainID != "" || tx.TipPerUnit > tx.FeeCapPerUnit) { return ErrInvalidFeeFields }
 	if tx.Version == TransactionVersionChainBound && (tx.ChainID == "" || len(tx.ChainID) > 256 || tx.TipPerUnit > tx.FeeCapPerUnit) { return ErrInvalidFeeFields }
