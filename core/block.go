@@ -79,6 +79,8 @@ func (h BlockHeader) CalculateHash() string {
 	return hashBytes(data)
 }
 
+func validHashString(value string) bool { raw,err:=hex.DecodeString(value); return err==nil && len(raw)==32 && hex.EncodeToString(raw)==value }
+
 func (h BlockHeader) VerifyHash() bool {
 	root,err:=hex.DecodeString(h.TransactionRoot)
 	receiptRoot,receiptErr:=hex.DecodeString(h.ReceiptRoot)
