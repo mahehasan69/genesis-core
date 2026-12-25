@@ -15,7 +15,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -141,4 +140,3 @@ func requestJSON(url,method string,body []byte,out io.Writer) error {
 	return err
 }
 
-var _ = strconv.IntSize
