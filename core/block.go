@@ -80,6 +80,7 @@ func (h BlockHeader) VerifyHash() bool {
 	receiptRoot,receiptErr:=hex.DecodeString(h.ReceiptRoot)
 	if h.Hash=="" || err!=nil || len(root)!=32 || hex.EncodeToString(root)!=h.TransactionRoot || receiptErr!=nil || len(receiptRoot)!=32 || hex.EncodeToString(receiptRoot)!=h.ReceiptRoot ||
 		(h.TransactionCount==0 && h.TransactionRoot!=transactionMerkleRoot(nil)) ||
+		(h.TransactionCount==0 && h.ReceiptRoot!=receiptRootForReceipts(nil)) ||
 		(h.TransactionCount>0 && h.TransactionRoot==transactionMerkleRoot(nil)) ||
 		(h.Height!=0 && h.GenesisStateRoot!="") { return false }
 	return h.Hash==h.CalculateHash()
@@ -88,8 +89,9 @@ func (h BlockHeader) VerifyHash() bool {
 func (b Block) CalculateHash() string { return b.Header().CalculateHash() }
 
 func (b Block) VerifyHash() bool {
-	if b.Hash == "" || uint64(len(b.Transactions)) > uint64(^uint32(0)) || (b.Height != 0 && b.GenesisStateRoot != "") {
+	if b.Hash == "" || uint64(len(b.Transactions)) > uint64(^uint32(0)) || (b.Height != 0 && b.GenesisStateRoot != "") || (len(b.Receipts)>0 && len(b.Receipts)!=len(b.Transactions)) {
 		return false
 	}
+	if len(b.Receipts)>0 { for i,receipt:=range b.Receipts { if receipt.TransactionID!=b.Transactions[i].ID() || receipt.TransactionIndex!=uint32(i) { return false } } }
 	return b.Header().VerifyHash()
 }
