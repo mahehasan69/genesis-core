@@ -138,7 +138,7 @@ func (l *Ledger) ExecutionSummary(height uint64) (ExecutionSummary,error) {
 		summary.TotalBaseFeeBurned+=receipt.BaseFeeBurned
 		summary.TotalPriorityFees+=receipt.PriorityFeePaid
 	}
-	summary.ReceiptRoot=receiptRootForReceipts(receipts)
+	summary.ReceiptRoot=block.Header().ReceiptRoot
 	return summary,nil
 }
 
