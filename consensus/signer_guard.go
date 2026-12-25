@@ -38,6 +38,7 @@ type signerDecision struct {
 }
 
 func signerDecisionKey(height, round uint64, step Step) string { return fmt.Sprintf("%d/%d/%d",height,round,step) }
+func timeoutDecisionValue(lockedRound int64, lockedHash string) string { return fmt.Sprintf("__GENESIS_TIMEOUT__/%d/%s", lockedRound, lockedHash) }
 
 func OpenSignerGuard(path, chainID string, privateKey ed25519.PrivateKey) (*SignerGuard,error) {
  if path=="" || chainID=="" || len(privateKey)!=ed25519.PrivateKeySize { return nil,ErrInvalidVote }
@@ -59,8 +60,10 @@ func (g *SignerGuard) recover() error {
   if err:=json.Unmarshal(scanner.Bytes(),&d);err!=nil{return fmt.Errorf("signer journal line %d corrupt: %w",line,err)}
   if d.ChainID!=g.chainID || d.PublicKey!=hex.EncodeToString(g.publicKey) || d.Height==0 || (d.Step!=Prevote && d.Step!=Precommit && d.Step!=TimeoutStep) || (d.Step==TimeoutStep && (d.Version!=2 || d.BlockHash!="__GENESIS_TIMEOUT__" || d.LockedRound < -1 || (d.LockedRound==-1 && d.LockedHash!="") || (d.LockedRound>=0 && d.LockedHash==""))) || (d.Step!=TimeoutStep && d.BlockHash=="") {return fmt.Errorf("signer journal line %d has incompatible context",line)}
   k:=signerDecisionKey(d.Height,d.Round,d.Step)
-  if old,ok:=g.decisions[k];ok && old!=d.BlockHash{return fmt.Errorf("conflicting signer journal decisions at line %d",line)}
-  g.decisions[k]=d.BlockHash
+  value := d.BlockHash
+  if d.Step == TimeoutStep { value = timeoutDecisionValue(d.LockedRound, d.LockedHash) }
+  if old,ok:=g.decisions[k];ok && old!=value{return fmt.Errorf("conflicting signer journal decisions at line %d",line)}
+  g.decisions[k]=value
  }
  if err:=scanner.Err();err!=nil{return fmt.Errorf("read signer journal: %w",err)}
  _,err:=g.file.Seek(0,2);return err
@@ -98,8 +101,9 @@ func (g *SignerGuard) SignTimeout(height, round uint64, lockedHash string, locke
 	if g.closed { return TimeoutMessage{}, ErrSignerClosed }
 	if height == 0 || lockedRound < -1 || (lockedRound == -1 && lockedHash != "") || (lockedRound >= 0 && (lockedHash == "" || uint64(lockedRound) > round)) { return TimeoutMessage{}, ErrInvalidTimeout }
 	const marker = "__GENESIS_TIMEOUT__"
+	decisionValue := timeoutDecisionValue(lockedRound, lockedHash)
 	k := signerDecisionKey(height, round, TimeoutStep)
-	if old, ok := g.decisions[k]; ok && old != marker { return TimeoutMessage{}, ErrDoubleSign }
+	if old, ok := g.decisions[k]; ok && old != decisionValue { return TimeoutMessage{}, ErrDoubleSign }
 	if _, ok := g.decisions[k]; !ok {
 		d := signerDecision{Version:2, ChainID:g.chainID, PublicKey:hex.EncodeToString(g.publicKey),
 			Height:height, Round:round, Step:TimeoutStep, BlockHash:marker, LockedRound:lockedRound, LockedHash:lockedHash}
@@ -108,7 +112,7 @@ func (g *SignerGuard) SignTimeout(height, round uint64, lockedHash string, locke
 		n, err := g.file.Write(data); if err != nil { return TimeoutMessage{}, err }
 		if n != len(data) { return TimeoutMessage{}, errors.New("short signer journal write") }
 		if err = g.file.Sync(); err != nil { return TimeoutMessage{}, err }
-		g.decisions[k] = marker
+		g.decisions[k] = decisionValue
 	}
 	m := TimeoutMessage{ChainID:g.chainID, Height:height, Round:round, LockedRound:lockedRound, LockedHash:lockedHash}
 	if err := SignTimeout(&m, g.privateKey); err != nil { return TimeoutMessage{}, err }
