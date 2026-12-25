@@ -34,9 +34,8 @@ func TestChainBoundTransactionsCannotReplayAcrossLedgers(t *testing.T) {
 
 	tx = Transaction{Recipient:recipient, Amount:25, Nonce:1}
 	if err := tx.SignForChain(key, "chain-A", 100, 0); err != nil { t.Fatal(err) }
-	block = NewBlock(1, genesis.Hash, []Transaction{tx})
-	block.BaseFeePerUnit = DefaultFeePolicy().BaseFeePerUnit
-	block.Hash = block.CalculateHash()
+	block,err=(BlockProducer{Ledger:ledgerA,ChainID:"chain-A",FeePolicy:DefaultFeePolicy()}).Produce([]Transaction{tx},1)
+	if err != nil { t.Fatalf("matching chain transaction candidate rejected: %v",err) }
 	if err := ledgerA.ApplyBlock(block); err != nil { t.Fatalf("matching chain transaction rejected: %v", err) }
 }
 
