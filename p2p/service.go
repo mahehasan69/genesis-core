@@ -18,6 +18,8 @@ import (
 const (
 	MessageBlockRequest = "block_request"
 	MessageBlockBatch = "block_batch"
+	MessageSyncStatusRequest = "sync_status_request"
+	MessageSyncStatus = "sync_status"
 	maxSyncBatch = 100
 	defaultSeenLimit = 10000
 )
@@ -41,7 +43,15 @@ type ServiceConfig struct {
 	ApplySyncedBlock func(core.Block) error
 	// SyncAnchor returns the next expected height and its parent hash before a batch is applied.
 	SyncAnchor func() (uint64, string, error)
+	Ledger *core.PersistentLedger
+	OnSyncConflict func(local, remote SyncStatus)
 	SeenLimit int
+}
+
+type SyncStatus struct {
+	Height uint64 `json:"height"`
+	TipHash string `json:"tip_hash"`
+	StateRoot string `json:"state_root"`
 }
 
 type Service struct {
@@ -126,26 +136,57 @@ func (s *Service) handle(m Message) {
 		if hex.EncodeToString(vote.ValidatorPublicKey)!=m.From { return }
 		if s.cfg.HandleVote!=nil && s.cfg.HandleVote(vote)!=nil { return }
 		_ = s.cfg.Node.Broadcast(m.Type,vote)
+	case MessageSyncStatusRequest:
+		status,err:=s.localSyncStatus()
+		if err==nil { _ = s.cfg.Node.SendToPeer(m.From,MessageSyncStatus,status) }
+	case MessageSyncStatus:
+		var remote SyncStatus
+		if json.Unmarshal(m.Payload,&remote)!=nil || remote.TipHash=="" || remote.StateRoot=="" { return }
+		local,err:=s.localSyncStatus()
+		if err!=nil { return }
+		if remote.Height==local.Height && (remote.TipHash!=local.TipHash || remote.StateRoot!=local.StateRoot) {
+			if s.cfg.OnSyncConflict!=nil { s.cfg.OnSyncConflict(local,remote) }
+			return
+		}
+		if remote.Height>local.Height {
+			_ = s.cfg.Node.SendToPeer(m.From,MessageBlockRequest,struct { FromHeight uint64 }{local.Height+1})
+		}
 	case MessageBlockRequest:
 		var request struct { FromHeight uint64 }
-		if json.Unmarshal(m.Payload,&request)!=nil || s.cfg.BlocksFrom==nil { return }
-		blocks,err:=s.cfg.BlocksFrom(request.FromHeight,maxSyncBatch)
+		if json.Unmarshal(m.Payload,&request)!=nil || request.FromHeight==0 { return }
+		var blocks []core.Block
+		var err error
+		if s.cfg.Ledger!=nil {
+			height:=s.cfg.Ledger.Height()
+			if request.FromHeight<=height {
+				to:=request.FromHeight+maxSyncBatch-1
+				if to>height { to=height }
+				blocks,err=s.cfg.Ledger.BlocksRange(request.FromHeight,to)
+			}
+		} else if s.cfg.BlocksFrom!=nil {
+			blocks,err=s.cfg.BlocksFrom(request.FromHeight,maxSyncBatch)
+		} else { return }
 		if err!=nil || len(blocks)>maxSyncBatch { return }
-		_ = s.cfg.Node.Broadcast(MessageBlockBatch,blocks)
+		_ = s.cfg.Node.SendToPeer(m.From,MessageBlockBatch,blocks)
 	case MessageBlockBatch:
 		var blocks []core.Block
-		if json.Unmarshal(m.Payload,&blocks)!=nil || len(blocks)==0 || len(blocks)>maxSyncBatch || s.cfg.ApplySyncedBlock==nil || s.cfg.SyncAnchor==nil { return }
-		expectedHeight, parentHash, err := s.cfg.SyncAnchor()
+		apply:=s.cfg.ApplySyncedBlock
+		anchor:=s.cfg.SyncAnchor
+		if s.cfg.Ledger!=nil {
+			if apply==nil { apply=s.cfg.Ledger.ApplyBlock }
+			if anchor==nil { anchor=func()(uint64,string,error){h:=s.cfg.Ledger.Height();tip,e:=s.cfg.Ledger.BlockByHeight(h);return h+1,tip.Hash,e} }
+		}
+		if json.Unmarshal(m.Payload,&blocks)!=nil || len(blocks)==0 || len(blocks)>maxSyncBatch || apply==nil || anchor==nil { return }
+		expectedHeight, parentHash, err := anchor()
 		if err!=nil || expectedHeight==0 || parentHash=="" { return }
-		// Validate the complete batch before applying any block, preventing a malformed
-		// tail from causing a partially accepted response.
 		for _,block:=range blocks {
 			if block.Height!=expectedHeight || block.PreviousHash!=parentHash || !block.VerifyHash() { return }
 			expectedHeight++
 			parentHash=block.Hash
 		}
-		for _,block:=range blocks {
-			if s.cfg.ApplySyncedBlock(block)!=nil { return }
+		for _,block:=range blocks { if apply(block)!=nil { return } }
+		if len(blocks)==maxSyncBatch {
+			_ = s.cfg.Node.SendToPeer(m.From,MessageBlockRequest,struct { FromHeight uint64 }{expectedHeight})
 		}
 	}
 }
@@ -211,4 +252,29 @@ func (s *Service) RunPeerMaintenance(ctx context.Context, seeds []string, interv
 		case <-ticker.C:
 		}
 	}
+}
+
+
+// localSyncStatus returns a validated local tip summary. A ledger is preferred;
+// callbacks allow embedding applications to provide an equivalent source.
+func (s *Service) localSyncStatus() (SyncStatus,error) {
+	if s.cfg.Ledger!=nil {
+		height:=s.cfg.Ledger.Height()
+		tip,err:=s.cfg.Ledger.BlockByHeight(height)
+		if err!=nil{return SyncStatus{},err}
+		return SyncStatus{Height:height,TipHash:tip.Hash,StateRoot:s.cfg.Ledger.StateRoot()},nil
+	}
+	if s.cfg.SyncAnchor!=nil {
+		next,parent,err:=s.cfg.SyncAnchor()
+		if err!=nil || next==0 || parent=="" { return SyncStatus{},ErrInvalidPayload }
+		return SyncStatus{Height:next-1,TipHash:parent,StateRoot:"external-state-root-unavailable"},nil
+	}
+	return SyncStatus{},ErrInvalidPayload
+}
+
+// SyncWithPeers requests authenticated chain summaries from connected peers.
+// A higher peer can then serve bounded, individually addressed block batches.
+func (s *Service) SyncWithPeers() error {
+	if s.cfg.Ledger==nil { return errors.New("state synchronization requires a persistent ledger") }
+	return s.cfg.Node.Broadcast(MessageSyncStatusRequest,struct{}{})
 }
