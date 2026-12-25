@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -179,6 +178,3 @@ func validateGenesis(block core.Block) error {
 	return nil
 }
 
-// Ensure the imported io package remains used for explicit EOF-related API
-// compatibility if the scanner implementation changes.
-var _ = io.EOF
