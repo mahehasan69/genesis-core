@@ -54,8 +54,9 @@ func cloneAllocations(src map[string]uint64) map[string]uint64 {
 }
 
 func cloneBlock(b Block) Block {
-	b.Transactions = make([]Transaction, len(b.Transactions))
-	for i, tx := range b.Transactions {
+	original := b.Transactions
+	b.Transactions = make([]Transaction, len(original))
+	for i, tx := range original {
 		b.Transactions[i] = Transaction{
 			Sender: append([]byte(nil), tx.Sender...), Recipient: append([]byte(nil), tx.Recipient...),
 			Amount: tx.Amount, Nonce: tx.Nonce, Signature: append([]byte(nil), tx.Signature...),
