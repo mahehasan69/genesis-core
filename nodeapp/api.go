@@ -119,6 +119,19 @@ func (a *APIServer) handler() http.Handler {
 		if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
 		writeJSON(w,map[string]any{"header":block.Header(),"proof":proof})
 	})
+	mux.HandleFunc("/receipt-proof",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		id:=r.URL.Query().Get("id")
+		if len(id)!=64 {http.Error(w,"transaction ID must be 32-byte lowercase hex",http.StatusBadRequest);return}
+		if raw,err:=hex.DecodeString(id);err!=nil || hex.EncodeToString(raw)!=id {http.Error(w,"transaction ID must be 32-byte lowercase hex",http.StatusBadRequest);return}
+		receipt,err:=a.runtime.Ledger.ReceiptByTxID(id)
+		if err!=nil{http.Error(w,err.Error(),http.StatusNotFound);return}
+		block,err:=a.runtime.Ledger.BlockByHeight(receipt.BlockHeight)
+		if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
+		proof,err:=block.ReceiptProof(id)
+		if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
+		writeJSON(w,map[string]any{"header":block.Header(),"receipt":receipt,"proof":proof})
+	})
 	mux.HandleFunc("/receipt",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
 		id:=r.URL.Query().Get("id")
