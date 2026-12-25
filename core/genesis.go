@@ -11,26 +11,46 @@ import (
 
 var ErrInvalidGenesisConfig = errors.New("invalid genesis configuration")
 
+type GenesisValidator struct {
+	PublicKey []byte
+	Power uint64
+}
+
 // CalculateGenesisHash returns a canonical, domain-separated commitment to a
-// chain identifier and its initial Ed25519 account allocations.
+// chain identifier and its initial account allocations.
 func CalculateGenesisHash(chainID string, allocations map[string]uint64) (string, error) {
-	if chainID == "" || uint64(len(chainID)) > math.MaxUint32 || uint64(len(allocations)) > math.MaxUint32 {
+	return CalculateGenesisHashWithValidators(chainID, allocations, nil)
+}
+
+// CalculateGenesisHashWithValidators additionally commits to the initial
+// validator set. Both allocations and validators are canonically sorted.
+func CalculateGenesisHashWithValidators(chainID string, allocations map[string]uint64, validators []GenesisValidator) (string, error) {
+	if chainID == "" || uint64(len(chainID)) > math.MaxUint32 ||
+		uint64(len(allocations)) > math.MaxUint32 || uint64(len(validators)) > math.MaxUint32 {
 		return "", ErrInvalidGenesisConfig
 	}
-	type allocation struct {
-		address []byte
-		balance uint64
-	}
+	type allocation struct { address []byte; balance uint64 }
 	items := make([]allocation, 0, len(allocations))
 	for address, balance := range allocations {
 		raw, err := hex.DecodeString(address)
-		if err != nil || len(raw) != 32 || hex.EncodeToString(raw) != address {
-			return "", ErrInvalidGenesisConfig
-		}
+		if err != nil || len(raw) != 32 || hex.EncodeToString(raw) != address { return "", ErrInvalidGenesisConfig }
 		items = append(items, allocation{address: raw, balance: balance})
 	}
 	sort.Slice(items, func(i, j int) bool { return string(items[i].address) < string(items[j].address) })
-	data := []byte("GENESIS-GENESIS-CONFIG-v1")
+	validatorsCopy := make([]GenesisValidator, len(validators))
+	var totalPower uint64
+	for i, validator := range validators {
+		if len(validator.PublicKey) != 32 || validator.Power == 0 || math.MaxUint64-totalPower < validator.Power {
+			return "", ErrInvalidGenesisConfig
+		}
+		totalPower += validator.Power
+		validatorsCopy[i] = GenesisValidator{PublicKey: append([]byte(nil), validator.PublicKey...), Power: validator.Power}
+	}
+	sort.Slice(validatorsCopy, func(i, j int) bool { return string(validatorsCopy[i].PublicKey) < string(validatorsCopy[j].PublicKey) })
+	for i := 1; i < len(validatorsCopy); i++ {
+		if string(validatorsCopy[i-1].PublicKey) == string(validatorsCopy[i].PublicKey) { return "", ErrInvalidGenesisConfig }
+	}
+	data := []byte("GENESIS-GENESIS-CONFIG-v2")
 	var size [4]byte
 	binary.BigEndian.PutUint32(size[:], uint32(len(chainID)))
 	data = append(data, size[:]...)
@@ -41,6 +61,13 @@ func CalculateGenesisHash(chainID string, allocations map[string]uint64) (string
 	for _, item := range items {
 		data = append(data, item.address...)
 		binary.BigEndian.PutUint64(amount[:], item.balance)
+		data = append(data, amount[:]...)
+	}
+	binary.BigEndian.PutUint32(size[:], uint32(len(validatorsCopy)))
+	data = append(data, size[:]...)
+	for _, validator := range validatorsCopy {
+		data = append(data, validator.PublicKey...)
+		binary.BigEndian.PutUint64(amount[:], validator.Power)
 		data = append(data, amount[:]...)
 	}
 	sum := sha256.Sum256(data)
