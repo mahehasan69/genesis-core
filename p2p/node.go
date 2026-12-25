@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	protocolVersion = "genesis-p2p-v0.7"
+	protocolVersion = "genesis-p2p-v0.8"
 	maxFrameBytes = 1 << 20
 	MessageTransaction = "transaction"
 	MessageBlock = "block"
@@ -30,6 +30,7 @@ var (
 	ErrInvalidMessage = errors.New("invalid p2p message")
 	ErrChainMismatch = errors.New("peer belongs to a different chain")
 	ErrPeerExists = errors.New("peer is already connected")
+	ErrGenesisMismatch = errors.New("peer belongs to a different genesis configuration")
 )
 
 type Message struct {
@@ -50,8 +51,14 @@ type peer struct {
 
 type Handler func(Message)
 
+type helloPayload struct {
+	Version string `json:"version"`
+	GenesisHash string `json:"genesis_hash"`
+}
+
 type Node struct {
 	chainID string
+	genesisHash string
 	privateKey ed25519.PrivateKey
 	publicKey ed25519.PublicKey
 	listener net.Listener
@@ -65,9 +72,19 @@ type Node struct {
 }
 
 func NewNode(chainID string, privateKey ed25519.PrivateKey, handler Handler) (*Node,error) {
+	return NewNodeWithGenesis(chainID, "", privateKey, handler)
+}
+
+// NewNodeWithGenesis binds the authenticated peer handshake to a canonical
+// genesis fingerprint as well as the chain identifier.
+func NewNodeWithGenesis(chainID, genesisHash string, privateKey ed25519.PrivateKey, handler Handler) (*Node,error) {
 	if chainID=="" || len(privateKey)!=ed25519.PrivateKeySize { return nil,ErrInvalidMessage }
+	if genesisHash != "" {
+		raw, err := hex.DecodeString(genesisHash)
+		if err != nil || len(raw) != 32 || hex.EncodeToString(raw) != genesisHash { return nil,ErrInvalidMessage }
+	}
 	pub:=append(ed25519.PublicKey(nil),privateKey.Public().(ed25519.PublicKey)...)
-	return &Node{chainID:chainID,privateKey:append(ed25519.PrivateKey(nil),privateKey...),publicKey:pub,handler:handler,peers:make(map[string]*peer),closed:make(chan struct{})},nil
+	return &Node{chainID:chainID,genesisHash:genesisHash,privateKey:append(ed25519.PrivateKey(nil),privateKey...),publicKey:pub,handler:handler,peers:make(map[string]*peer),closed:make(chan struct{})},nil
 }
 
 func (n *Node) ID() string { return hex.EncodeToString(n.publicKey) }
@@ -92,7 +109,7 @@ func (n *Node) Addr() string {
 }
 
 func messageBytes(m Message) []byte {
-	out:=[]byte("GENESIS-P2P-MESSAGE-v0.7")
+	out:=[]byte("GENESIS-P2P-MESSAGE-v0.8")
 	var size [4]byte
 	binary.BigEndian.PutUint32(size[:],uint32(len(m.Type))); out=append(out,size[:]...); out=append(out,m.Type...)
 	binary.BigEndian.PutUint32(size[:],uint32(len(m.ChainID))); out=append(out,size[:]...); out=append(out,m.ChainID...)
@@ -141,7 +158,9 @@ func readMessage(r *bufio.Reader) (Message,error) {
 	return m,nil
 }
 
-func (n *Node) hello() (Message,error) { return n.signMessage("hello",protocolVersion) }
+func (n *Node) hello() (Message,error) {
+	return n.signMessage("hello", helloPayload{Version:protocolVersion, GenesisHash:n.genesisHash})
+}
 
 func (n *Node) acceptLoop() {
 	defer n.wg.Done()
@@ -163,8 +182,9 @@ func (n *Node) handleInbound(conn net.Conn) {
 	msg,err:=readMessage(r)
 	if err!=nil || msg.Type!="hello" { conn.Close();return }
 	if msg.ChainID!=n.chainID { conn.Close();return }
-	var version string
-	if json.Unmarshal(msg.Payload,&version)!=nil || version!=protocolVersion { conn.Close();return }
+	var hello helloPayload
+	if json.Unmarshal(msg.Payload,&hello)!=nil || hello.Version!=protocolVersion { conn.Close();return }
+	if hello.GenesisHash != n.genesisHash { conn.Close();return }
 	p:=&peer{conn:conn,writer:bufio.NewWriter(conn),id:msg.From,lastSeen:time.Now()}
 	if err=n.register(p);err!=nil {conn.Close();return}
 	hello,_:=n.hello()
@@ -186,8 +206,9 @@ func (n *Node) Connect(address string) error {
 	response,err:=readMessage(r)
 	if err!=nil || response.Type!="hello" {conn.Close();if err!=nil{return err};return ErrInvalidMessage}
 	if response.ChainID!=n.chainID {conn.Close();return ErrChainMismatch}
-	var version string
-	if json.Unmarshal(response.Payload,&version)!=nil || version!=protocolVersion {conn.Close();return ErrInvalidMessage}
+	var hello helloPayload
+	if json.Unmarshal(response.Payload,&hello)!=nil || hello.Version!=protocolVersion {conn.Close();return ErrInvalidMessage}
+	if hello.GenesisHash != n.genesisHash {conn.Close();return ErrGenesisMismatch}
 	p.id=response.From
 	p.lastSeen=time.Now()
 	if err=n.register(p);err!=nil{conn.Close();return err}
