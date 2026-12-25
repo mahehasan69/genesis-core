@@ -127,6 +127,9 @@ func transfer(args []string) error {
 	to:=fs.String("to","","recipient public key in hex")
 	amount:=fs.Uint64("amount",0,"transfer amount")
 	nonce:=fs.Uint64("nonce",0,"next sender nonce")
+	chainID:=fs.String("chain-id","genesis-local-v2","transaction signing chain identifier")
+	feeCap:=fs.Uint64("fee-cap",0,"maximum fee per resource unit")
+	tip:=fs.Uint64("tip",0,"priority tip per resource unit")
 	api:=fs.String("api","http://127.0.0.1:8545","node HTTP API base URL")
 	if err:=fs.Parse(args);err!=nil{return err}
 	if *to=="" || *amount==0 || *nonce==0{return errors.New("to, positive amount, and positive nonce are required")}
@@ -134,7 +137,7 @@ func transfer(args []string) error {
 	keyText,err:=os.ReadFile(*keyPath);if err!=nil{return err}
 	privateKey,err:=hex.DecodeString(strings.TrimSpace(string(keyText)));if err!=nil || len(privateKey)!=ed25519.PrivateKeySize{return errors.New("wallet key file must contain a hex Ed25519 private key")}
 	tx:=core.Transaction{Recipient:recipient,Amount:*amount,Nonce:*nonce}
-	if err=tx.Sign(ed25519.PrivateKey(privateKey));err!=nil{return err}
+	if err=tx.SignForChain(ed25519.PrivateKey(privateKey),*chainID,*feeCap,*tip);err!=nil{return err}
 	body,err:=json.Marshal(tx);if err!=nil{return err}
 	fmt.Printf("Transaction ID: %s\n",tx.ID())
 	return requestJSON(strings.TrimRight(*api,"/")+"/tx",http.MethodPost,body,os.Stdout)
