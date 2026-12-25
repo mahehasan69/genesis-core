@@ -164,6 +164,20 @@ func (l *Ledger) ApplyBlock(block Block) error {
 	return nil
 }
 
+// ApplyBlocks validates a contiguous batch against a private copy and
+// publishes it only when every block succeeds.
+func (l *Ledger) ApplyBlocks(blocks []Block) error {
+	if len(blocks)==0 { return ErrInvalidBlock }
+	next := cloneLedger(l)
+	for _, block := range blocks {
+		if err := next.ApplyBlock(cloneBlockData(block)); err != nil { return err }
+	}
+	l.accounts = next.accounts
+	l.blocks = next.blocks
+	l.receipts = next.receipts
+	return nil
+}
+
 // StateRoot returns a deterministic SHA-256 commitment to the complete
 // account state. Account identifiers are sorted so map iteration order cannot
 // affect the result.
