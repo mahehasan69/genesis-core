@@ -47,7 +47,7 @@ func TestPersistentPoolSurvivesRestart(t *testing.T) {
 	reopened,err:=Open(path,8,nil);if err!=nil{t.Fatal(err)}
 	if reopened.Len()!=1||reopened.Pending(1)[0].ID()!=tx.ID(){t.Fatal("pending transaction was not restored")}
 	block:=core.NewBlock(1,"prev",[]core.Transaction{tx})
-	reopened.RemoveIncluded(block)
+	if err=reopened.RemoveIncluded(block);err!=nil{t.Fatal(err)}
 	afterRemoval,err:=Open(path,8,nil);if err!=nil{t.Fatal(err)}
 	if afterRemoval.Len()!=0{t.Fatal("included transaction returned after restart")}
 }
