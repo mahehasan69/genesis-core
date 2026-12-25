@@ -36,7 +36,7 @@ func readNodeKey(path string) (ed25519.PrivateKey,error) {
 
 func Open(cfg Config) (*Runtime,error) {
 	if cfg.ChainID=="" || cfg.GenesisHash=="" || cfg.DataDir=="" {return nil,ErrInvalidConfig}
-	genesisHash, hashErr := core.CalculateGenesisHash(cfg.ChainID, cfg.GenesisAllocations)
+	genesisHash, hashErr := calculateConfigGenesisHash(cfg)
 	if hashErr != nil || genesisHash != cfg.GenesisHash { return nil,ErrInvalidConfig }
 	key,err:=readNodeKey(filepath.Join(cfg.DataDir,"node.key"));if err!=nil{return nil,err}
 	ledger,err:=core.OpenBoltLedger(filepath.Join(cfg.DataDir,"ledger.db"),cfg.GenesisAllocations);if err!=nil{return nil,err}
