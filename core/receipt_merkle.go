@@ -36,7 +36,7 @@ func emptyReceiptRoot() [32]byte { return sha256.Sum256([]byte("GENESIS-RECEIPT-
 func receiptRootForReceipts(receipts []TransactionReceipt) string {
 	if len(receipts)==0 { root:=emptyReceiptRoot();return hex.EncodeToString(root[:]) }
 	level:=make([][32]byte,len(receipts))
-	for i,r:=range receipts { level[i]=receiptLeafHash(r.TransactionID,r.Code) }
+	for i,r:=range receipts { level[i]=receiptLeafHash(r) }
 	for len(level)>1 {
 		next:=make([][32]byte,0,(len(level)+1)/2)
 		for i:=0;i<len(level);i+=2 { right:=level[i];if i+1<len(level){right=level[i+1]};next=append(next,receiptNodeHash(level[i],right)) }
@@ -55,19 +55,28 @@ func receiptRootForTransactions(txs []Transaction) string {
 	return receiptRootForReceipts(receipts)
 }
 
+func blockReceiptRoot(block Block) string {
+	if len(block.Transactions)==0 { return receiptRootForReceipts(nil) }
+	if len(block.Receipts)==len(block.Transactions) { return receiptRootForReceipts(block.Receipts) }
+	return receiptRootForTransactions(block.Transactions)
+}
+
 func (b Block) ReceiptProof(id string) (ReceiptMerkleProof,error) {
-	receipts:=make([]TransactionReceipt,len(b.Transactions))
-	index:=-1
-	for i,tx:=range b.Transactions {
-		code:=ReceiptCodeApplied
-		if AccountID(tx.Sender)==AccountID(tx.Recipient) { code=ReceiptCodeSelfTransfer }
-		receipts[i]=TransactionReceipt{TransactionID:tx.ID(),Code:code}
-		if tx.ID()==id { index=i }
+	receipts:=b.Receipts
+	if len(receipts)!=len(b.Transactions) {
+		receipts=make([]TransactionReceipt,len(b.Transactions))
+		for i,tx:=range b.Transactions {
+			code:=ReceiptCodeApplied
+			if AccountID(tx.Sender)==AccountID(tx.Recipient) { code=ReceiptCodeSelfTransfer }
+			receipts[i]=TransactionReceipt{TransactionID:tx.ID(),Code:code}
+		}
 	}
+	index:=-1
+	for i,r:=range receipts { if r.TransactionID==id { index=i } }
 	if index<0 { return ReceiptMerkleProof{},ErrReceiptProofNotFound }
 	level:=make([][32]byte,len(receipts))
 	for i,r:=range receipts { level[i]=receiptLeafHash(r.TransactionID,r.Code) }
-	proof:=ReceiptMerkleProof{TransactionID:id,Code:receipts[index].Code,Index:uint64(index),TotalLeaves:uint64(len(receipts)),Siblings:make([]MerkleSibling,0)}
+	proof:=ReceiptMerkleProof{TransactionID:id,Code:receipts[index].Code,Receipt:receipts[index],Index:uint64(index),TotalLeaves:uint64(len(receipts)),Siblings:make([]MerkleSibling,0)}
 	position:=index
 	for len(level)>1 {
 		sibling:=position^1;if sibling>=len(level){sibling=position}
@@ -87,7 +96,8 @@ func VerifyReceiptProof(header BlockHeader, proof ReceiptMerkleProof) bool {
 	width:=proof.TotalLeaves;depth:=0
 	for width>1 { depth++;width=(width+1)/2 }
 	if len(proof.Siblings)!=depth { return false }
-	current:=receiptLeafHash(proof.TransactionID,proof.Code)
+	if proof.Receipt.TransactionID!=proof.TransactionID || proof.Receipt.Code!=proof.Code || proof.Receipt.BlockHeight!=header.Height || proof.Receipt.TransactionIndex!=uint32(proof.Index) || proof.Receipt.Status!=ReceiptStatusSuccess { return false }
+	current:=receiptLeafHash(proof.Receipt)
 	position:=proof.Index;width=proof.TotalLeaves
 	for _,s:=range proof.Siblings {
 		raw,e:=hex.DecodeString(s.Hash);if e!=nil || len(raw)!=32 || hex.EncodeToString(raw)!=s.Hash{return false}
