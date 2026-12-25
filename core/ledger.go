@@ -88,6 +88,7 @@ func (l *Ledger) ApplyBlock(block Block) error {
 		next[id] = account
 	}
 	newReceipts := make(map[string]TransactionReceipt, len(block.Transactions))
+	orderedReceipts := make([]TransactionReceipt,0,len(block.Transactions))
 	for index, tx := range block.Transactions {
 		if err := tx.Verify(); err != nil { return err }
 		if l.chainID != "" && (tx.Version != TransactionVersionChainBound || tx.ChainID != l.chainID) {
@@ -155,6 +156,11 @@ func (l *Ledger) ApplyBlock(block Block) error {
 		next[senderID] = sender
 		if !self { next[recipientID] = recipient }
 		newReceipts[id] = receipt
+		orderedReceipts=append(orderedReceipts,receipt)
+	}
+	if len(block.Receipts)>0 || l.chainID!="" {
+		if len(block.Receipts)!=len(orderedReceipts) { return ErrInvalidBlock }
+		for i,receipt:=range orderedReceipts { if block.Receipts[i]!=receipt { return ErrInvalidBlock } }
 	}
 
 	l.accounts = next
