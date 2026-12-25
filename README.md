@@ -126,4 +126,4 @@ Block producers include deterministic execution receipts; validators independent
 
 ### Offline light-client CLI verification (4.8)
 
-`genesis verify-finality` verifies a JSON finalized-header range against an operator-supplied trusted block hash and validator set. It validates every signed commit certificate and header link. See [Genesis 4.8](docs/OFFLINE-LIGHTCLIENT-CLI-v4.8.md). Validator-set transitions and anchor discovery remain out of scope.
+`genesis verify-finality` verifies a JSON finalized-header range against an operator-supplied trusted block hash and validator set; `--validator-fingerprint` can pin the validator file to an independently trusted set hash. It validates every signed commit certificate and header link. See [Genesis 4.8](docs/OFFLINE-LIGHTCLIENT-CLI-v4.8.md). Validator-set transitions and anchor discovery remain out of scope.
