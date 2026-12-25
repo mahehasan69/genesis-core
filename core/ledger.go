@@ -2,7 +2,6 @@ package core
 
 import (
 	"errors"
-	"sort"
 	"math"
 )
 
@@ -203,26 +202,6 @@ func (l *Ledger) ApplyBlocks(blocks []Block) error {
 	l.blocks = next.blocks
 	l.receipts = next.receipts
 	return nil
-}
-
-// StateRoot returns a deterministic SHA-256 commitment to the complete
-// account state. Account identifiers are sorted so map iteration order cannot
-// affect the result.
-func (l *Ledger) StateRoot() string {
-	ids := make([]string, 0, len(l.accounts))
-	for id := range l.accounts {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	data := []byte("GENESIS-ACCOUNT-STATE-v1")
-	for _, id := range ids {
-		data = appendUint64(data, uint64(len(id)))
-		data = append(data, []byte(id)...)
-		account := l.accounts[id]
-		data = appendUint64(data, account.Balance)
-		data = appendUint64(data, account.Nonce)
-	}
-	return hashBytes(data)
 }
 
 func cloneTransactionData(tx Transaction) Transaction {
