@@ -17,10 +17,12 @@ var (
 const (
 	TransactionVersionLegacy uint8 = 0
 	TransactionVersionFeeAware uint8 = 1
+	TransactionVersionChainBound uint8 = 2
 )
 
 type Transaction struct {
 	Version uint8
+	ChainID string
 	FeeCapPerUnit uint64
 	TipPerUnit uint64
 	Sender    []byte
@@ -37,6 +39,13 @@ func (tx Transaction) signingBytes() []byte {
 		out = append(out, tx.Version)
 		out = appendUint64(out, tx.FeeCapPerUnit)
 		out = appendUint64(out, tx.TipPerUnit)
+	} else if tx.Version == TransactionVersionChainBound {
+		out = append(out, []byte("GENESIS-TX-v2")...)
+		out = append(out, tx.Version)
+		out = appendUint64(out, uint64(len(tx.ChainID)))
+		out = append(out, []byte(tx.ChainID)...)
+		out = appendUint64(out, tx.FeeCapPerUnit)
+		out = appendUint64(out, tx.TipPerUnit)
 	}
 	out = append(out, tx.Sender...)
 	out = append(out, tx.Recipient...)
@@ -47,6 +56,7 @@ func (tx Transaction) signingBytes() []byte {
 
 func (tx *Transaction) Sign(privateKey ed25519.PrivateKey) error {
 	tx.Version = TransactionVersionLegacy
+	tx.ChainID = ""
 	tx.FeeCapPerUnit = 0
 	tx.TipPerUnit = 0
 	if len(privateKey) != ed25519.PrivateKeySize {
@@ -59,8 +69,9 @@ func (tx *Transaction) Sign(privateKey ed25519.PrivateKey) error {
 
 func (tx Transaction) Verify() error {
 	if tx.Version > TransactionVersionFeeAware { return ErrUnsupportedTransactionVersion }
-	if tx.Version == TransactionVersionLegacy && (tx.FeeCapPerUnit != 0 || tx.TipPerUnit != 0) { return ErrInvalidFeeFields }
-	if tx.Version == TransactionVersionFeeAware && tx.TipPerUnit > tx.FeeCapPerUnit { return ErrInvalidFeeFields }
+	if tx.Version == TransactionVersionLegacy && (tx.ChainID != "" || tx.FeeCapPerUnit != 0 || tx.TipPerUnit != 0) { return ErrInvalidFeeFields }
+	if tx.Version == TransactionVersionFeeAware && (tx.ChainID != "" || tx.TipPerUnit > tx.FeeCapPerUnit) { return ErrInvalidFeeFields }
+	if tx.Version == TransactionVersionChainBound && (tx.ChainID == "" || len(tx.ChainID) > 256 || tx.TipPerUnit > tx.FeeCapPerUnit) { return ErrInvalidFeeFields }
 	if len(tx.Sender) != ed25519.PublicKeySize || len(tx.Recipient) != ed25519.PublicKeySize {
 		return ErrInvalidPublicKey
 	}
@@ -89,5 +100,20 @@ func (tx *Transaction) SignFeeAware(privateKey ed25519.PrivateKey, feeCapPerUnit
 	tx.TipPerUnit=tipPerUnit
 	tx.Sender=append([]byte(nil),privateKey.Public().(ed25519.PublicKey)...)
 	tx.Signature=ed25519.Sign(privateKey,tx.signingBytes())
+	return nil
+}
+
+ 
+// SignForChain creates a fee-aware transaction whose signature is bound to one
+// exact chain identifier, preventing cross-chain replay.
+func (tx *Transaction) SignForChain(privateKey ed25519.PrivateKey, chainID string, feeCapPerUnit, tipPerUnit uint64) error {
+	if len(privateKey) != ed25519.PrivateKeySize { return ErrInvalidSignature }
+	if chainID == "" || len(chainID) > 256 || tipPerUnit > feeCapPerUnit { return ErrInvalidFeeFields }
+	tx.Version = TransactionVersionChainBound
+	tx.ChainID = chainID
+	tx.FeeCapPerUnit = feeCapPerUnit
+	tx.TipPerUnit = tipPerUnit
+	tx.Sender = append([]byte(nil), privateKey.Public().(ed25519.PublicKey)...)
+	tx.Signature = ed25519.Sign(privateKey, tx.signingBytes())
 	return nil
 }
