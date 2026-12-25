@@ -84,6 +84,8 @@ func cloneRoundEngine(e *RoundEngine) *RoundEngine {
 	out.seen = make(map[string]Vote, len(e.seen))
 	for k, v := range e.seen { out.seen[k] = cloneVote(v) }
 	out.evidence = make([]EquivocationEvidence, len(e.evidence))
+	out.timeouts = make(map[uint64][]TimeoutMessage, len(e.timeouts))
+	out.timeoutCertificates = make(map[uint64]TimeoutCertificate, len(e.timeoutCertificates))
 	for round, messages := range e.timeouts {
 		out.timeouts[round] = make([]TimeoutMessage, len(messages))
 		for i, m := range messages { out.timeouts[round][i] = cloneTimeoutMessage(m) }
