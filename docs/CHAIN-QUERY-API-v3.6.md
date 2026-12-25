@@ -1,0 +1,37 @@
+# Genesis 3.6 — Read-Only Chain Query API
+
+Genesis 3.6 expands the local operator HTTP API with bounded read-only chain queries.
+
+## Endpoints
+
+All endpoints are served by the loopback-only operator API. They are not exposed to remote interfaces because remote API authentication and authorization are not yet implemented.
+
+| Endpoint | Method | Purpose |
+|---|---|---|
+| `/account?address=<hex>` | GET | Account balance and nonce |
+| `/block?height=<n>` | GET | One canonical block |
+| `/blocks?from=<n>&to=<n>` | GET | Inclusive block range, bounded by `MaxLedgerQueryRange` |
+| `/transaction?id=<hex>` | GET | Canonical transaction and block/index location |
+| `/receipt?id=<hex>` | GET | Execution and fee settlement receipt |
+| `/block-summary?height=<n>` | GET | Per-block transfer, resource and fee summary |
+| `/supply` | GET | Initial, circulating, burned and minted supply invariant |
+| `/fees` | GET | Active deterministic fee policy |
+
+Address and transaction identifiers are validated as lowercase hexadecimal. Heights must parse as unsigned integers. Block ranges are bounded by the ledger query limit; unknown blocks, transactions and receipts return not-found responses.
+
+## Tests
+
+The API integration test creates a real bbolt chain, signs a chain-bound transaction, produces and applies a fee-settled block, and exercises account, block, range, transaction, receipt and summary queries. It also checks malformed input and missing block behavior.
+
+Run:
+
+```sh
+go test ./nodeapp -run 'ReadOnlyChainQuery|OperatorAPI' -count=1 -v
+go test ./...
+go test -race ./...
+go vet ./...
+```
+
+## Security boundary
+
+The HTTP API intentionally binds only to loopback. Do not expose it through a reverse proxy or public interface until authentication, authorization, request quotas, API versioning and operational security controls are implemented.
