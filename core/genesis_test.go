@@ -50,3 +50,37 @@ func TestGenesisBlockHashCommitsInitialAccountState(t *testing.T) {
 	if leftGenesis.Hash == rightGenesis.Hash { t.Fatal("different genesis allocations produced the same genesis block hash") }
 	if !leftGenesis.VerifyHash() || !rightGenesis.VerifyHash() { t.Fatal("genesis block hash verification failed") }
 }
+
+ 
+func TestGenesisHashCommitsCanonicalValidatorSet(t *testing.T) {
+	pubA := make([]byte, 32)
+	pubB := make([]byte, 32)
+	pubA[0], pubB[0] = 3, 4
+	validatorsA := []GenesisValidator{{PublicKey:pubA, Power:2}, {PublicKey:pubB, Power:3}}
+	validatorsB := []GenesisValidator{{PublicKey:pubB, Power:3}, {PublicKey:pubA, Power:2}}
+	h1, err := CalculateGenesisHashWithValidators("validator-genesis", nil, validatorsA)
+	if err != nil { t.Fatal(err) }
+	h2, err := CalculateGenesisHashWithValidators("validator-genesis", nil, validatorsB)
+	if err != nil { t.Fatal(err) }
+	if h1 != h2 { t.Fatal("validator ordering changed genesis fingerprint") }
+	changedPower, err := CalculateGenesisHashWithValidators("validator-genesis", nil, []GenesisValidator{{PublicKey:pubA, Power:1}, {PublicKey:pubB, Power:3}})
+	if err != nil { t.Fatal(err) }
+	if h1 == changedPower { t.Fatal("validator power was not committed") }
+	changedSet, err := CalculateGenesisHashWithValidators("validator-genesis", nil, []GenesisValidator{{PublicKey:pubA, Power:2}})
+	if err != nil { t.Fatal(err) }
+	if h1 == changedSet { t.Fatal("validator membership was not committed") }
+}
+
+func TestGenesisHashRejectsInvalidValidatorSet(t *testing.T) {
+	key := make([]byte, 32)
+	cases := [][]GenesisValidator{
+		{{PublicKey:key, Power:0}},
+		{{PublicKey:key, Power:1}, {PublicKey:key, Power:2}},
+		{{PublicKey:key[:31], Power:1}},
+	}
+	for i, validators := range cases {
+		if _, err := CalculateGenesisHashWithValidators("validator-genesis", nil, validators); err == nil {
+			t.Fatalf("invalid validator set case %d was accepted", i)
+		}
+	}
+}
