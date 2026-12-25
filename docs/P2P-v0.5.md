@@ -5,7 +5,9 @@
 ## Implemented
 
 - Static bootstrap addresses through `Service.Bootstrap`.
+- Bounded in-memory transaction pool with signature checks, transaction-ID deduplication, per-sender nonce conflict checks, capacity limits, and removal of included transactions.
 - Application service attached before a node starts or connects.
+- Optional mempool integration; the application supplies policy checks and removes transactions after block inclusion.
 - Validated transaction, block, and consensus-vote message routing.
 - Bounded duplicate-message cache (default 10,000 message IDs).
 - Gossip relay for accepted transactions, blocks, and votes.
@@ -21,6 +23,10 @@ Block synchronization is deliberately a small request/response primitive. It doe
 ## Configuration
 
 Create the `Node`, attach it with `NewService`, then start the node and bootstrap configured seed addresses. Attaching after start/connect is rejected. Use stable, operator-controlled bootstrap addresses for local testing only.
+
+## Mempool boundaries
+
+The pool is volatile and bounded by item count, not a persistent or fee-market mempool. It does not reserve balances, infer the next valid account nonce from ledger state, evict by fee, or guarantee transaction ordering. Configure a policy callback against current application state and rebuild the pool after restart.
 
 ## Still missing
 
