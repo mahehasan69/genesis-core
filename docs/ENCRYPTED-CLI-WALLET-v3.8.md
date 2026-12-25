@@ -9,7 +9,7 @@ Genesis 3.8 replaces plaintext CLI private-key files with password-encrypted wal
 - Random 12-byte GCM nonce.
 - Wallet version, KDF, iteration count, public address, salt, nonce and ciphertext are stored in strict JSON.
 - The wallet public address is authenticated as AEAD associated data and checked against the decrypted private key.
-- Wallet files are created exclusively with mode 0600; their contents and containing directory entry are synced. Existing files are never overwritten.
+- Wallet files are created exclusively with mode 0600; their contents are synced and the containing directory is synced on a best-effort basis where the operating system permits. Existing files are never overwritten.
 
 ## CLI usage
 
