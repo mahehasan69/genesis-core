@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/mahehasan69/genesis-core/core"
+	"github.com/mahehasan69/genesis-core/consensus"
 )
 
 var ErrInvalidConfig = errors.New("invalid Genesis node configuration")
@@ -46,6 +47,23 @@ func calculateConfigGenesisHash(cfg Config) (string, error) {
 	fingerprint, err := core.CalculateGenesisHashWithValidators(cfg.ChainID, cfg.GenesisAllocations, validators)
 	if err != nil { return "", ErrInvalidConfig }
 	return fingerprint, nil
+}
+
+// InitialValidatorSet converts the genesis validator declarations into the
+// canonical consensus validator set. Development-only configs may omit it.
+func (cfg Config) InitialValidatorSet() (*consensus.ValidatorSet, error) {
+	validators := make([]consensus.Validator, 0, len(cfg.GenesisValidators))
+	for _, validator := range cfg.GenesisValidators {
+		publicKey, err := hex.DecodeString(validator.PublicKey)
+		if err != nil || len(publicKey) != ed25519.PublicKeySize || hex.EncodeToString(publicKey) != validator.PublicKey {
+			return nil, ErrInvalidConfig
+		}
+		validators = append(validators, consensus.Validator{PublicKey:ed25519.PublicKey(publicKey), Power:validator.Power})
+	}
+	if len(validators) == 0 { return nil, nil }
+	set, err := consensus.NewValidatorSet(validators)
+	if err != nil { return nil, ErrInvalidConfig }
+	return set, nil
 }
 
 func DefaultConfig(dataDir string) Config {
