@@ -1,0 +1,240 @@
+package consensus
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sync"
+)
+
+// DurableRoundEngine applies consensus transitions to a private copy, persists
+// the complete resulting state, and only then publishes that state in memory.
+// It is a local crash-recovery layer, not a proven BFT protocol.
+type DurableRoundEngine struct {
+	mu sync.Mutex
+	path string
+	engine *RoundEngine
+}
+
+type durableEngineState struct {
+	Version int
+	ChainID string
+	Height uint64
+	Round uint64
+	ValidatorSet string
+	Proposal *Proposal
+	LockedHash string
+	LockedRound uint64
+	CommittedHash string
+	Prevotes map[uint64][]Vote
+	Precommits map[uint64][]Vote
+	Seen map[string]Vote
+	Evidence []EquivocationEvidence
+}
+
+type durableEnvelope struct {
+	Payload json.RawMessage
+	SHA256 string
+}
+
+const durableEngineVersion = 1
+
+var ErrDurableState = errors.New("invalid durable consensus state")
+
+func cloneProposal(p *Proposal) *Proposal {
+	if p == nil { return nil }
+	out := *p
+	out.ProposerPublicKey = append([]byte(nil), p.ProposerPublicKey...)
+	out.Signature = append([]byte(nil), p.Signature...)
+	out.ValidRoundVotes = make([]Vote, len(p.ValidRoundVotes))
+	for i, v := range p.ValidRoundVotes { out.ValidRoundVotes[i] = cloneVote(v) }
+	return &out
+}
+
+func cloneVoteMap(src map[uint64][]Vote) map[uint64][]Vote {
+	out := make(map[uint64][]Vote, len(src))
+	for round, votes := range src {
+		out[round] = make([]Vote, len(votes))
+		for i, v := range votes { out[round][i] = cloneVote(v) }
+	}
+	return out
+}
+
+func cloneRoundEngine(e *RoundEngine) *RoundEngine {
+	out := *e
+	out.proposal = cloneProposal(e.proposal)
+	out.prevotes = cloneVoteMap(e.prevotes)
+	out.precommits = cloneVoteMap(e.precommits)
+	out.seen = make(map[string]Vote, len(e.seen))
+	for k, v := range e.seen { out.seen[k] = cloneVote(v) }
+	out.evidence = make([]EquivocationEvidence, len(e.evidence))
+	for i, item := range e.evidence {
+		out.evidence[i] = EquivocationEvidence{First: cloneVote(item.First), Second: cloneVote(item.Second)}
+	}
+	return &out
+}
+
+func stateFromEngine(e *RoundEngine) durableEngineState {
+	state := durableEngineState{
+		Version: durableEngineVersion, ChainID: e.chainID, Height: e.height,
+		Round: e.round, ValidatorSet: e.set.Fingerprint(), Proposal: cloneProposal(e.proposal),
+		LockedHash: e.lockedHash, LockedRound: e.lockedRound, CommittedHash: e.committedHash,
+		Prevotes: cloneVoteMap(e.prevotes), Precommits: cloneVoteMap(e.precommits),
+		Seen: make(map[string]Vote, len(e.seen)), Evidence: make([]EquivocationEvidence, len(e.evidence)),
+	}
+	for k, v := range e.seen { state.Seen[k] = cloneVote(v) }
+	for i, item := range e.evidence {
+		state.Evidence[i] = EquivocationEvidence{First: cloneVote(item.First), Second: cloneVote(item.Second)}
+	}
+	return state
+}
+
+func persistDurableState(path string, state durableEngineState) error {
+	payload, err := json.Marshal(state)
+	if err != nil { return err }
+	sum := sha256.Sum256(payload)
+	data, err := json.Marshal(durableEnvelope{Payload: payload, SHA256: hex.EncodeToString(sum[:])})
+	if err != nil { return err }
+	dir := filepath.Dir(path)
+	if err = os.MkdirAll(dir, 0700); err != nil { return err }
+	tmp, err := os.CreateTemp(dir, ".genesis-engine-*")
+	if err != nil { return err }
+	name := tmp.Name()
+	defer os.Remove(name)
+	if err = tmp.Chmod(0600); err != nil { _ = tmp.Close(); return err }
+	if _, err = tmp.Write(data); err != nil { _ = tmp.Close(); return err }
+	if err = tmp.Sync(); err != nil { _ = tmp.Close(); return err }
+	if err = tmp.Close(); err != nil { return err }
+	if err = os.Rename(name, path); err != nil { return err }
+	d, err := os.Open(dir)
+	if err != nil { return err }
+	defer d.Close()
+	return d.Sync()
+}
+
+func recoverDurableState(path string, set *ValidatorSet) (*RoundEngine, error) {
+	data, err := os.ReadFile(path)
+	if err != nil { return nil, err }
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var env durableEnvelope
+	if err = dec.Decode(&env); err != nil { return nil, fmt.Errorf("%w: %v", ErrDurableState, err) }
+	if err = dec.Decode(new(any)); err != io.EOF { return nil, ErrDurableState }
+	sum := sha256.Sum256(env.Payload)
+	if env.SHA256 != hex.EncodeToString(sum[:]) { return nil, ErrDurableState }
+	pd := json.NewDecoder(bytes.NewReader(env.Payload))
+	pd.DisallowUnknownFields()
+	var s durableEngineState
+	if err = pd.Decode(&s); err != nil { return nil, fmt.Errorf("%w: %v", ErrDurableState, err) }
+	if err = pd.Decode(new(any)); err != io.EOF { return nil, ErrDurableState }
+	if s.Version != durableEngineVersion || s.ChainID == "" || s.Height == 0 ||
+		s.ValidatorSet != set.Fingerprint() || s.LockedRound > s.Round ||
+		(s.LockedHash == "" && s.LockedRound != 0) ||
+		(s.CommittedHash != "" && s.CommittedHash != s.LockedHash) {
+		return nil, ErrDurableState
+	}
+	e, err := NewRoundEngine(s.ChainID, s.Height, set)
+	if err != nil { return nil, err }
+	e.round, e.lockedHash, e.lockedRound, e.committedHash = s.Round, s.LockedHash, s.LockedRound, s.CommittedHash
+	e.proposal = cloneProposal(s.Proposal)
+	if e.proposal != nil {
+		if e.proposal.Round != e.round || e.proposal.Verify(set, e.chainID, e.height) != nil { return nil, ErrDurableState }
+	}
+	for round, votes := range s.Prevotes {
+		for _, v := range votes {
+			if round != v.Round || v.Step != Prevote || v.ChainID != e.chainID || v.Height != e.height || v.Verify(set) != nil { return nil, ErrDurableState }
+		}
+	}
+	for round, votes := range s.Precommits {
+		for _, v := range votes {
+			if round != v.Round || v.Step != Precommit || v.ChainID != e.chainID || v.Height != e.height || v.Verify(set) != nil { return nil, ErrDurableState }
+		}
+	}
+	e.prevotes, e.precommits = cloneVoteMap(s.Prevotes), cloneVoteMap(s.Precommits)
+	e.seen = make(map[string]Vote, len(s.Seen))
+	for k, v := range s.Seen {
+		if k != voteKey(v) || v.ChainID != e.chainID || v.Height != e.height || v.Verify(set) != nil { return nil, ErrDurableState }
+		e.seen[k] = cloneVote(v)
+	}
+	for _, item := range s.Evidence {
+		a, b := item.First, item.Second
+		if a.Verify(set) != nil || b.Verify(set) != nil || voteKey(a) != voteKey(b) ||
+			a.ChainID != e.chainID || b.ChainID != e.chainID || a.Height != e.height ||
+			b.Height != e.height || a.BlockHash == b.BlockHash {
+			return nil, ErrDurableState
+		}
+		e.evidence = append(e.evidence, EquivocationEvidence{First: cloneVote(a), Second: cloneVote(b)})
+	}
+	return e, nil
+}
+
+// OpenDurableRoundEngine loads an existing state or creates and durably stores
+// a fresh engine. Existing files are never silently overwritten on corruption.
+func OpenDurableRoundEngine(path, chainID string, height uint64, set *ValidatorSet) (*DurableRoundEngine, error) {
+	if path == "" || set == nil || set.Len() == 0 { return nil, ErrDurableState }
+	var engine *RoundEngine
+	_, err := os.Stat(path)
+	if err == nil {
+		engine, err = recoverDurableState(path, set)
+	} else if errors.Is(err, os.ErrNotExist) {
+		engine, err = NewRoundEngine(chainID, height, set)
+		if err == nil { err = persistDurableState(path, stateFromEngine(engine)) }
+	} else { return nil, err }
+	if err != nil { return nil, err }
+	if engine.chainID != chainID || engine.height != height { return nil, ErrDurableState }
+	return &DurableRoundEngine{path:path, engine:engine}, nil
+}
+
+// AcceptProposal persists the validated proposal before publishing it.
+func (d *DurableRoundEngine) AcceptProposal(p Proposal, validateBlock func(string) error) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	next := cloneRoundEngine(d.engine)
+	if err := next.AcceptProposal(p, validateBlock); err != nil { return err }
+	if err := persistDurableState(d.path, stateFromEngine(next)); err != nil { return err }
+	d.engine = next
+	return nil
+}
+
+// AddVote persists the resulting vote, lock, commit, or equivocation evidence
+// before publishing the transition. An error leaves the previous engine intact.
+func (d *DurableRoundEngine) AddVote(v Vote) (Action, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	next := cloneRoundEngine(d.engine)
+	action, err := next.AddVote(v)
+	if err != nil && !errors.Is(err, ErrEquivocation) { return Action{}, err }
+	if err = persistDurableState(d.path, stateFromEngine(next)); err != nil { return Action{}, err }
+	d.engine = next
+	if err != nil { return Action{}, err }
+	return action, nil
+}
+
+// AdvanceRound persists the new round before making it visible.
+func (d *DurableRoundEngine) AdvanceRound(round uint64, timeoutElapsed bool) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	next := cloneRoundEngine(d.engine)
+	if err := next.AdvanceRound(round, timeoutElapsed); err != nil { return err }
+	if err := persistDurableState(d.path, stateFromEngine(next)); err != nil { return err }
+	d.engine = next
+	return nil
+}
+
+func (d *DurableRoundEngine) Snapshot() RoundSnapshot {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.engine.Snapshot()
+}
+
+func (d *DurableRoundEngine) Evidence() []EquivocationEvidence {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.engine.Evidence()
+}
