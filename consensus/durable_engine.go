@@ -20,6 +20,8 @@ type DurableRoundEngine struct {
 	mu sync.Mutex
 	path string
 	engine *RoundEngine
+	persist func(string, durableEngineState) error
+	poisoned bool
 }
 
 type durableEngineState struct {
@@ -45,7 +47,10 @@ type durableEnvelope struct {
 
 const durableEngineVersion = 1
 
-var ErrDurableState = errors.New("invalid durable consensus state")
+var (
+	ErrDurableState = errors.New("invalid durable consensus state")
+	ErrDurableUnavailable = errors.New("durable consensus engine requires restart after persistence failure")
+)
 
 func cloneProposal(p *Proposal) *Proposal {
 	if p == nil { return nil }
@@ -205,7 +210,18 @@ func OpenDurableRoundEngine(path, chainID string, height uint64, set *ValidatorS
 	} else { return nil, err }
 	if err != nil { return nil, err }
 	if engine.chainID != chainID || engine.height != height { return nil, ErrDurableState }
-	return &DurableRoundEngine{path:path, engine:engine}, nil
+	return &DurableRoundEngine{path:path, engine:engine, persist: persistDurableState}, nil
+}
+
+func (d *DurableRoundEngine) persistNext(next *RoundEngine) error {
+	if d.poisoned { return ErrDurableUnavailable }
+	if err := d.persist(d.path, stateFromEngine(next)); err != nil {
+		// A directory-sync error may occur after rename. Disk can therefore
+		// contain either generation; require recovery before another transition.
+		d.poisoned = true
+		return err
+	}
+	return nil
 }
 
 // AcceptProposal persists the validated proposal before publishing it.
@@ -214,7 +230,7 @@ func (d *DurableRoundEngine) AcceptProposal(p Proposal, validateBlock func(strin
 	defer d.mu.Unlock()
 	next := cloneRoundEngine(d.engine)
 	if err := next.AcceptProposal(p, validateBlock); err != nil { return err }
-	if err := persistDurableState(d.path, stateFromEngine(next)); err != nil { return err }
+	if err := d.persistNext(next); err != nil { return err }
 	d.engine = next
 	return nil
 }
@@ -227,7 +243,7 @@ func (d *DurableRoundEngine) AddVote(v Vote) (Action, error) {
 	next := cloneRoundEngine(d.engine)
 	action, transitionErr := next.AddVote(v)
 	if transitionErr != nil && !errors.Is(transitionErr, ErrEquivocation) { return Action{}, transitionErr }
-	if err := persistDurableState(d.path, stateFromEngine(next)); err != nil { return Action{}, err }
+	if err := d.persistNext(next); err != nil { return Action{}, err }
 	d.engine = next
 	if transitionErr != nil { return Action{}, transitionErr }
 	return action, nil
@@ -239,7 +255,7 @@ func (d *DurableRoundEngine) AdvanceRound(round uint64, timeoutElapsed bool) err
 	defer d.mu.Unlock()
 	next := cloneRoundEngine(d.engine)
 	if err := next.AdvanceRound(round, timeoutElapsed); err != nil { return err }
-	if err := persistDurableState(d.path, stateFromEngine(next)); err != nil { return err }
+	if err := d.persistNext(next); err != nil { return err }
 	d.engine = next
 	return nil
 }
