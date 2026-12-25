@@ -1,0 +1,102 @@
+package consensus
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"path/filepath"
+	"testing"
+)
+
+func timeoutFixture(t *testing.T, n int) ([]ed25519.PrivateKey, *ValidatorSet) {
+	t.Helper()
+	keys := make([]ed25519.PrivateKey, n)
+	validators := make([]Validator, n)
+	for i := range keys {
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil { t.Fatal(err) }
+		keys[i] = priv
+		validators[i] = Validator{PublicKey:pub, Power:1}
+	}
+	set, err := NewValidatorSet(validators)
+	if err != nil { t.Fatal(err) }
+	return keys, set
+}
+
+func signedTimeout(t *testing.T, key ed25519.PrivateKey, round uint64) TimeoutMessage {
+	t.Helper()
+	m := TimeoutMessage{ChainID:"timeout-test", Height:7, Round:round}
+	if err := SignTimeout(&m, key); err != nil { t.Fatal(err) }
+	return m
+}
+
+func TestTimeoutCertificateRequiresStrictlyMoreThanTwoThirds(t *testing.T) {
+	keys, set := timeoutFixture(t, 3)
+	two := []TimeoutMessage{signedTimeout(t, keys[0], 0), signedTimeout(t, keys[1], 0)}
+	if _, err := BuildTimeoutCertificate(two, set, "timeout-test", 7, 0); err != ErrInsufficientQuorum {
+		t.Fatalf("exactly two-thirds must not form quorum, got %v", err)
+	}
+	three := append(two, signedTimeout(t, keys[2], 0))
+	cert, err := BuildTimeoutCertificate(three, set, "timeout-test", 7, 0)
+	if err != nil { t.Fatal(err) }
+	if err := cert.Verify(set, "timeout-test", 7); err != nil { t.Fatal(err) }
+}
+
+func TestTimeoutCertificateRejectsDuplicateAndTamperedMessages(t *testing.T) {
+	keys, set := timeoutFixture(t, 4)
+	a := signedTimeout(t, keys[0], 2)
+	b := signedTimeout(t, keys[1], 2)
+	c := signedTimeout(t, keys[2], 2)
+	duplicate := []TimeoutMessage{a, b, a}
+	if _, err := BuildTimeoutCertificate(duplicate, set, "timeout-test", 7, 2); err == nil {
+		t.Fatal("duplicate signer accepted")
+	}
+	c.Signature[0] ^= 0xff
+	if _, err := BuildTimeoutCertificate([]TimeoutMessage{a,b,c}, set, "timeout-test", 7, 2); err == nil {
+		t.Fatal("tampered timeout accepted")
+	}
+}
+
+func TestDurableTimeoutQuorumAdvancesAndRecovers(t *testing.T) {
+	keys, set := timeoutFixture(t, 4)
+	path := filepath.Join(t.TempDir(), "engine.json")
+	engine, err := OpenDurableRoundEngine(path, "timeout-test", 7, set)
+	if err != nil { t.Fatal(err) }
+	for i := 0; i < 2; i++ {
+		_, advanced, err := engine.AddTimeout(signedTimeout(t, keys[i], 0))
+		if err != nil { t.Fatal(err) }
+		if advanced { t.Fatal("two of four advanced round") }
+	}
+	cert, advanced, err := engine.AddTimeout(signedTimeout(t, keys[2], 0))
+	if err != nil { t.Fatal(err) }
+	if !advanced { t.Fatal("three of four did not advance round") }
+	if err := cert.Verify(set, "timeout-test", 7); err != nil { t.Fatal(err) }
+	if got := engine.Snapshot().Round; got != 1 { t.Fatalf("round=%d, want 1", got) }
+
+	reopened, err := OpenDurableRoundEngine(path, "timeout-test", 7, set)
+	if err != nil { t.Fatal(err) }
+	if got := reopened.Snapshot().Round; got != 1 { t.Fatalf("recovered round=%d, want 1", got) }
+	_, advanced, err = reopened.AddTimeout(signedTimeout(t, keys[3], 0))
+	if err != nil { t.Fatal(err) }
+	if !advanced { t.Fatal("recovered certificate not recognized") }
+}
+
+func TestSignerGuardPersistsTimeoutDecision(t *testing.T) {
+	_, set := timeoutFixture(t, 1)
+	key := ed25519.PrivateKey(nil)
+	_ = set
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil { t.Fatal(err) }
+	_ = pub
+	path := filepath.Join(t.TempDir(), "signer.jsonl")
+	g, err := OpenSignerGuard(path, "timeout-test", key)
+	if err != nil { t.Fatal(err) }
+	first, err := g.SignTimeout(7, 3)
+	if err != nil { t.Fatal(err) }
+	if err := g.Close(); err != nil { t.Fatal(err) }
+	g, err = OpenSignerGuard(path, "timeout-test", key)
+	if err != nil { t.Fatal(err) }
+	defer g.Close()
+	second, err := g.SignTimeout(7, 3)
+	if err != nil { t.Fatal(err) }
+	if string(first.Signature) != string(second.Signature) { t.Fatal("retry did not reproduce deterministic signature") }
+}
