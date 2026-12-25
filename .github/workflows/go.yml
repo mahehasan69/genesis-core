@@ -16,7 +16,9 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: '1.23'
-      - name: Run unit tests
+      - name: Build operator CLI
+        run: go build ./cmd/genesis
+      - name: Run unit and integration tests
         run: go test ./...
       - name: Run race detector
         run: go test -race ./...
