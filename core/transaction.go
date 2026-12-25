@@ -94,6 +94,7 @@ func AccountID(publicKey []byte) string {
 
 func (tx *Transaction) SignFeeAware(privateKey ed25519.PrivateKey, feeCapPerUnit, tipPerUnit uint64) error {
 	if len(privateKey)!=ed25519.PrivateKeySize { return ErrInvalidSignature }
+	tx.ChainID = ""
 	if tipPerUnit>feeCapPerUnit { return ErrInvalidFeeFields }
 	tx.Version=TransactionVersionFeeAware
 	tx.FeeCapPerUnit=feeCapPerUnit
