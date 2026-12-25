@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	protocolVersion = "genesis-p2p-v0.5"
+	protocolVersion = "genesis-p2p-v0.6"
 	maxFrameBytes = 1 << 20
 	MessageTransaction = "transaction"
 	MessageBlock = "block"
@@ -92,7 +92,7 @@ func (n *Node) Addr() string {
 }
 
 func messageBytes(m Message) []byte {
-	out:=[]byte("GENESIS-P2P-MESSAGE-v0.5")
+	out:=[]byte("GENESIS-P2P-MESSAGE-v0.6")
 	var size [4]byte
 	binary.BigEndian.PutUint32(size[:],uint32(len(m.Type))); out=append(out,size[:]...); out=append(out,m.Type...)
 	binary.BigEndian.PutUint32(size[:],uint32(len(m.ChainID))); out=append(out,size[:]...); out=append(out,m.ChainID...)
