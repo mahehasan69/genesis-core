@@ -12,8 +12,9 @@ Genesis Core is an experimental, original Layer-1 blockchain implementation buil
 - Deterministic validator sets and weighted proposer selection
 - Signed proposals and prevote/precommit messages
 - Experimental in-memory consensus rounds, lock tracking, quorum checks, and equivocation evidence
+- Experimental TCP peer transport with signed handshakes, chain-ID separation, and signed message broadcast
 
-The consensus engine is a simplified research prototype. It is not a complete proven BFT protocol: it lacks nil votes, valid-round certificates, a durable consensus WAL, networking, validator-set transitions, and formal safety/liveness guarantees. It must not secure real assets.
+The P2P package is transport plumbing only; it does not yet implement peer discovery, gossip routing, block synchronization, or validator authorization. The consensus engine is a simplified research prototype. It is not a complete proven BFT protocol: it lacks nil votes, valid-round certificates, a durable consensus WAL, networking, validator-set transitions, and formal safety/liveness guarantees. It must not secure real assets.
 
 ## Requirements
 
@@ -39,4 +40,4 @@ go run ./cmd/genesis
 4. Treat security review and independent audits as prerequisites for any public launch.
 5. Never describe experimental software as secure or production-ready without evidence.
 
-See [Protocol v0.1](docs/PROTOCOL-v0.1.md), [Consensus Foundations v0.3](docs/CONSENSUS-v0.3.md), and [Consensus Engine v0.4](docs/CONSENSUS-v0.4.md).
+See [P2P Transport v0.5](docs/P2P-v0.5.md), [Protocol v0.1](docs/PROTOCOL-v0.1.md), [Consensus Foundations v0.3](docs/CONSENSUS-v0.3.md), and [Consensus Engine v0.4](docs/CONSENSUS-v0.4.md).
