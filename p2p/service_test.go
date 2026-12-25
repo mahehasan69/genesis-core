@@ -3,6 +3,7 @@ package p2p
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"context"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -146,4 +147,21 @@ func TestPruneIdlePeer(t *testing.T) {
 	a.mu.Unlock()
 	if got:=a.PruneIdlePeers(time.Minute);got!=1{t.Fatalf("expected one stale peer removed, got %d",got)}
 	if a.PeerCount()!=0{t.Fatal("stale peer remains connected")}
+}
+
+func TestPeerMaintenanceBootstrapsAndStops(t *testing.T) {
+	seed:=testNode(t,"maintenance-chain",nil)
+	client:=testNode(t,"maintenance-chain",nil)
+	if err:=seed.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	defer seed.Close();defer client.Close()
+	service,err:=NewService(ServiceConfig{Node:client});if err!=nil{t.Fatal(err)}
+	ctx,cancel:=context.WithCancel(context.Background())
+	done:=make(chan error,1)
+	go func(){done<-service.RunPeerMaintenance(ctx,[]string{seed.Addr()},20*time.Millisecond,100*time.Millisecond)}()
+	deadline:=time.After(2*time.Second)
+	for client.PeerCount()!=1 {
+		select{case <-deadline:cancel();t.Fatal("maintenance did not connect to seed");case <-time.After(5*time.Millisecond):}
+	}
+	cancel()
+	select{case err:=<-done:if err!=nil{t.Fatal(err)};case <-time.After(time.Second):t.Fatal("maintenance loop did not stop")}
 }
