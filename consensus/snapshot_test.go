@@ -42,3 +42,12 @@ func TestRoundSnapshotPreservesCommitState(t *testing.T){
 	restored,err:=LoadRoundEngine(path,set);if err!=nil{t.Fatal(err)}
 	if restored.CommittedBlock()!="block-A"{t.Fatal("commit marker not restored")}
 }
+
+func TestValidatorFingerprintIsOrderIndependent(t *testing.T) {
+	_,_,validators:=makeEngine(t)
+	forward,err:=NewValidatorSet(validators);if err!=nil{t.Fatal(err)}
+	reversed:=append([]Validator(nil),validators...)
+	for i,j:=0,len(reversed)-1;i<j;i,j=i+1,j-1{reversed[i],reversed[j]=reversed[j],reversed[i]}
+	backward,err:=NewValidatorSet(reversed);if err!=nil{t.Fatal(err)}
+	if forward.Fingerprint()!=backward.Fingerprint(){t.Fatal("canonical validator set fingerprint changed with input order")}
+}
