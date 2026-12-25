@@ -22,11 +22,12 @@ genesis verify-finality \
   --validators validators.json \
   --chain-id my-chain \
   --trusted-height 0 \
-  --trusted-hash <trusted-genesis-block-hash>
+  --trusted-hash <trusted-genesis-block-hash> \\
+  --validator-fingerprint <trusted-validator-set-fingerprint>
 ```
 
 The CLI rejects unknown JSON fields and trailing data, limits the validator file to 1 MiB and the header file to 64 MiB, limits validator sets to 4096 entries and header ranges to 10000 entries, checks every certificate and header link, and prints a verification result plus a deterministic digest.
 
 ## Trust boundary
 
-The verifier does not discover or authenticate the trusted anchor for the operator. The trusted hash and validator set must be obtained through a secure, independent process. This version applies one fixed validator set to the whole range; it does not verify validator-set transitions. Do not treat it as production-grade mainnet light-client security until validator-set transition proofs, trust-period/weak-subjectivity policy, and external protocol review are complete.
+The optional `--validator-fingerprint` pins the supplied validator file to an independently trusted set fingerprint. The verifier does not discover or authenticate the trusted anchor or fingerprint for the operator. The trusted hash and validator set must be obtained through a secure, independent process. This version applies one fixed validator set to the whole range; it does not verify validator-set transitions. Do not treat it as production-grade mainnet light-client security until validator-set transition proofs, trust-period/weak-subjectivity policy, and external protocol review are complete.
