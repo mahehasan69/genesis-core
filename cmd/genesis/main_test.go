@@ -134,3 +134,27 @@ func TestOperatorQueryCommandsValidateAndCallNodeAPI(t *testing.T) {
 	if err:=run([]string{"transaction","--id","bad","--api",server.URL});err==nil { t.Fatal("invalid transaction ID was accepted") }
 	if err:=blocksCommand([]string{"--from=0","--to=2000","--api",server.URL});err==nil { t.Fatal("unbounded block range was accepted") }
 }
+
+ 
+func TestAccountProofCommandVerifiesMerkleProofAndTrustedRoot(t *testing.T) {
+	publicKey:=make([]byte,ed25519.PublicKeySize)
+	publicKey[0]=9
+	address:=hex.EncodeToString(publicKey)
+	ledger:=core.NewLedger(map[string]uint64{address:321})
+	proof,err:=ledger.AccountProof(address)
+	if err!=nil { t.Fatal(err) }
+	response:=map[string]any{"state_root":ledger.StateRoot(),"proof":proof}
+	server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		w.Header().Set("Content-Type","application/json")
+		_ = json.NewEncoder(w).Encode(response)
+	}))
+	defer server.Close()
+	args:=[]string{"--address",address,"--root",ledger.StateRoot(),"--api",server.URL}
+	if err:=accountProofCommand(args);err!=nil { t.Fatalf("valid account proof was rejected: %v",err) }
+	badProof:=proof
+	badProof.Account.Balance++
+	response["proof"]=badProof
+	if err:=accountProofCommand([]string{"--address",address,"--api",server.URL});err==nil { t.Fatal("tampered account proof was accepted") }
+	response["proof"]=proof
+	if err:=accountProofCommand([]string{"--address",address,"--root",hex.EncodeToString(make([]byte,32)),"--api",server.URL});err==nil { t.Fatal("proof against an unexpected trusted root was accepted") }
+}
