@@ -58,8 +58,14 @@ func (d *Driver) Propose(blockHash string) (Proposal, Vote, error) {
 	proposer := d.set.Proposer(d.height, snapshot.Round)
 	pub := d.signer.publicKey
 	if string(proposer.PublicKey) != string(pub) { return Proposal{}, Vote{}, ErrInvalidProposal }
+	var timeoutCertificate *TimeoutCertificate
+	if snapshot.Round > 0 {
+		cert, ok := d.engine.TimeoutCertificate(snapshot.Round-1)
+		if !ok { return Proposal{}, Vote{}, ErrInvalidProposal }
+		timeoutCertificate = &cert
+	}
 	p := Proposal{ChainID:d.chainID, Height:d.height, Round:snapshot.Round,
-		BlockHash:blockHash, ValidRound:-1}
+		BlockHash:blockHash, ValidRound:-1, TimeoutCertificate:timeoutCertificate}
 	if err := SignProposal(&p, d.signer.privateKey); err != nil { return Proposal{}, Vote{}, err }
 	if err := d.engine.AcceptProposal(p, d.validateBlock); err != nil { return Proposal{}, Vote{}, err }
 	v, err := d.signer.SignVote(d.height, snapshot.Round, Prevote, blockHash)
