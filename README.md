@@ -132,3 +132,8 @@ Block producers include deterministic execution receipts; validators independent
 ### Dynamic validator-set transition verification (4.9)
 
 Finalized headers can commit to the fingerprint of a next validator set. The current set's commit certificate authorizes that header commitment, and the new set activates exactly at the following height. The offline light-client verifier validates the transition payload and requires subsequent certificates from the new set. See [Genesis 4.9](docs/DYNAMIC-VALIDATOR-TRANSITIONS-v4.9.md). This does not yet define staking, governance, slashing, rewards, or validator-update transaction rules.
+
+
+### Validator driver height handoff (4.10)
+
+`Driver.OpenNextHeight` checks the old driver's durable commit, canonical ledger reconciliation, the old-set commit certificate, the header's next-set commitment, exact activation height, and membership of the new local key before opening a new durable driver. See [Genesis 4.10](docs/VALIDATOR-DRIVER-HANDOFF-v4.10.md). Network-wide activation and validator governance remain separate work.
