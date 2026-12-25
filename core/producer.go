@@ -32,6 +32,7 @@ type BlockProducer struct {
 func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Block,error) {
 	if p.Ledger==nil { return Block{},errors.New("ledger is required") }
 	if timestamp<0 { return Block{},ErrInvalidBlockTimestamp }
+	if p.NextValidatorSetFingerprint!="" && !validHashString(p.NextValidatorSetFingerprint) { return Block{},ErrInvalidBlock }
 	height:=p.Ledger.Height()
 	if height==math.MaxUint64 { return Block{},ErrInvalidBlock }
 	previous,err:=p.Ledger.BlockByHeight(height)
