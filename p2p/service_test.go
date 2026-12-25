@@ -101,3 +101,49 @@ func TestConsensusProposalRouting(t *testing.T) {
 	if err=sender.BroadcastProposal(proposal);err!=nil{t.Fatal(err)}
 	select{case got:=<-received:if got.BlockHash!=proposal.BlockHash{t.Fatal("wrong proposal routed")};case <-time.After(2*time.Second):t.Fatal("proposal was not routed")}
 }
+
+func TestSixNodeGossipAndHeartbeatHealth(t *testing.T) {
+	const count=6
+	nodes:=make([]*Node,count)
+	services:=make([]*Service,count)
+	var received [count]atomic.Int32
+	for i:=0;i<count;i++ {
+		_,key:=keyPair(t)
+		n,err:=NewNode("genesis-six-node",key,nil);if err!=nil{t.Fatal(err)}
+		nodes[i]=n
+		idx:=i
+		s,err:=NewService(ServiceConfig{Node:n,ValidateTransaction:func(core.Transaction)error{received[idx].Add(1);return nil}})
+		if err!=nil{t.Fatal(err)}
+		services[i]=s
+		if err=n.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	}
+	defer func(){for _,n:=range nodes{_ = n.Close()}}()
+	for i:=1;i<count;i++ {if err:=nodes[i-1].Connect(nodes[i].Addr());err!=nil{t.Fatal(err)}}
+	_,sender:=keyPair(t);recipient,_:=keyPair(t)
+	tx:=core.Transaction{Recipient:recipient,Amount:9,Nonce:1}
+	if err:=tx.Sign(sender);err!=nil{t.Fatal(err)}
+	if err:=services[0].BroadcastTransaction(tx);err!=nil{t.Fatal(err)}
+	deadline:=time.After(4*time.Second)
+	for {
+		all:=true
+		for i:=range received {if received[i].Load()!=1{all=false}}
+		if all{break}
+		select{case <-deadline:t.Fatalf("six-node gossip incomplete: %v",received);case <-time.After(10*time.Millisecond):}
+	}
+	if err:=nodes[0].PingPeers();err!=nil{t.Fatal(err)}
+	time.Sleep(30*time.Millisecond)
+	if len(nodes[0].PeerStatuses())!=1{t.Fatal("peer health snapshot missing connected peer")}
+	if pruned:=nodes[0].PruneIdlePeers(time.Hour);pruned!=0{t.Fatalf("healthy peer was pruned: %d",pruned)}
+}
+
+func TestPruneIdlePeer(t *testing.T) {
+	a:=testNode(t,"prune-chain",nil);b:=testNode(t,"prune-chain",nil)
+	if err:=b.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	defer a.Close();defer b.Close()
+	if err:=a.Connect(b.Addr());err!=nil{t.Fatal(err)}
+	a.mu.Lock()
+	for _,p:=range a.peers{p.lastSeen=time.Now().Add(-time.Hour)}
+	a.mu.Unlock()
+	if got:=a.PruneIdlePeers(time.Minute);got!=1{t.Fatalf("expected one stale peer removed, got %d",got)}
+	if a.PeerCount()!=0{t.Fatal("stale peer remains connected")}
+}
