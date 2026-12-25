@@ -16,7 +16,7 @@ Production is deliberately non-committing. It returns a candidate block; consens
 
 ## Execution correctness fixes
 
-Canonical ledger execution now rejects nonce gaps and replays. Persistent block cloning preserves transaction version, fee cap, and tip fields, preventing fee-aware signatures from being damaged during persistence/recovery.
+Canonical ledger execution rejects nonce gaps and replays. Genesis 1.9 additionally enforces non-negative, non-regressing timestamps and guards chain-height/nonce overflow at the canonical ledger boundary. Persistent block cloning preserves transaction version, fee cap, and tip fields, preventing fee-aware signatures from being damaged during persistence/recovery. See [State Transition & Execution Hardening v1.9](STATE-TRANSITION-HARDENING-v1.9.md).
 
 ## Scope and limitations
 
