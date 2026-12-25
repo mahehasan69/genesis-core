@@ -117,3 +117,8 @@ Block headers commit an ordered receipt Merkle root. `GET /receipt-proof?id=<tra
 ### Full receipt commitments (4.6)
 
 Block producers include deterministic execution receipts; validators independently recompute and compare every field before accepting the block. Receipt Merkle proofs now bind balances, fees, sender/recipient, execution units, transaction position, and status. See [Genesis 4.6 full receipt commitments](docs/FULL-RECEIPT-COMMITMENTS-v4.6.md) for the trust boundary and database compatibility changes.
+
+
+### Validator-signed commit certificates (4.7)
+
+`consensus.CommitCertificate` verifies canonical signed precommit sets against a validator-set fingerprint and strict greater-than-two-thirds weighted quorum. See [Genesis 4.7](docs/COMMIT-CERTIFICATES-v4.7.md). This primitive is not yet a complete light client or validator-set transition protocol.
