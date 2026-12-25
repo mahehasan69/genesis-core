@@ -39,6 +39,11 @@ type ServiceConfig struct {
 	AcceptBlock func(core.Block) error
 	HandleVote func(consensus.Vote) error
 	HandleProposal func(consensus.Proposal) error
+	// ProcessProposal and ProcessVote connect a local validator driver to the
+	// authenticated transport. Returned local votes are broadcast by Service.
+	ProcessProposal func(consensus.Proposal) (*consensus.Vote, error)
+	ProcessVote func(consensus.Vote) (*consensus.Vote, consensus.Action, error)
+	OnConsensusCommit func(consensus.Action) error
 	BlocksFrom func(uint64, int) ([]core.Block, error)
 	ApplySyncedBlock func(core.Block) error
 	// SyncAnchor returns the next expected height and its parent hash before a batch is applied.
@@ -130,12 +135,29 @@ func (s *Service) handle(m Message) {
 		var proposal consensus.Proposal
 		if json.Unmarshal(m.Payload,&proposal)!=nil || proposal.Verify(s.cfg.Validators,s.cfg.Node.chainID,proposal.Height)!=nil { return }
 		if hex.EncodeToString(proposal.ProposerPublicKey)!=m.From { return }
+		if s.cfg.ProcessProposal != nil {
+			vote, err := s.cfg.ProcessProposal(proposal)
+			if err != nil { return }
+			_ = s.cfg.Node.Broadcast(m.Type, proposal)
+			if vote != nil { _ = s.BroadcastVote(*vote) }
+			return
+		}
 		if s.cfg.HandleProposal!=nil && s.cfg.HandleProposal(proposal)!=nil { return }
 		_ = s.cfg.Node.Broadcast(m.Type,proposal)
 	case MessageVote:
 		var vote consensus.Vote
 		if json.Unmarshal(m.Payload,&vote)!=nil || vote.Verify(s.cfg.Validators)!=nil { return }
 		if hex.EncodeToString(vote.ValidatorPublicKey)!=m.From { return }
+		if s.cfg.ProcessVote != nil {
+			out, action, err := s.cfg.ProcessVote(vote)
+			if err != nil && !errors.Is(err, consensus.ErrEquivocation) { return }
+			_ = s.cfg.Node.Broadcast(m.Type, vote)
+			if out != nil { _ = s.BroadcastVote(*out) }
+			if action.Kind == consensus.ActionCommit && s.cfg.OnConsensusCommit != nil {
+				_ = s.cfg.OnConsensusCommit(action)
+			}
+			return
+		}
 		if s.cfg.HandleVote!=nil && s.cfg.HandleVote(vote)!=nil { return }
 		_ = s.cfg.Node.Broadcast(m.Type,vote)
 	case MessageSyncStatusRequest:
