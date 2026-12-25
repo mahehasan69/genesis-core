@@ -58,10 +58,16 @@ func TestFourValidatorsAdvanceRoundFromNetworkedTimeoutQuorum(t *testing.T) {
 			if err := nodes[i].Connect(nodes[j].Addr()); err != nil { t.Fatal(err) }
 		}
 	}
+	// All validators persist their timeout for the same round before any
+	// network delivery can cause a peer to advance into the next round.
+	timeouts := make([]consensus.TimeoutMessage, count)
 	for i := range drivers {
 		timeout, _, _, err := drivers[i].Timeout()
 		if err != nil { t.Fatal(err) }
-		if err := services[i].BroadcastTimeout(timeout); err != nil { t.Fatal(err) }
+		timeouts[i] = timeout
+	}
+	for i := range services {
+		if err := services[i].BroadcastTimeout(timeouts[i]); err != nil { t.Fatal(err) }
 	}
 	deadline := time.Now().Add(5*time.Second)
 	for time.Now().Before(deadline) {
