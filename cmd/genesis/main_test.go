@@ -40,7 +40,9 @@ func TestEncryptedWalletRejectsTamperingAndMalformedFormat(t *testing.T) {
 	if err!=nil { t.Fatal(err) }
 	var wallet encryptedWallet
 	if err:=json.Unmarshal(data,&wallet);err!=nil { t.Fatal(err) }
-	wallet.Ciphertext="0"+wallet.Ciphertext[1:]
+	replacement:="0"
+	if wallet.Ciphertext[0]=='0' { replacement="1" }
+	wallet.Ciphertext=replacement+wallet.Ciphertext[1:]
 	tampered,err:=json.Marshal(wallet)
 	if err!=nil { t.Fatal(err) }
 	if _,err:=decryptWallet(tampered,"correct horse battery staple");err==nil { t.Fatal("tampered wallet was accepted") }
