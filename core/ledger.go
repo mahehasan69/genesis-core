@@ -59,7 +59,7 @@ func (l *Ledger) ApplyBlock(block Block) error {
 		senderID:=AccountID(tx.Sender); recipientID:=AccountID(tx.Recipient)
 		sender:=next[senderID]; recipient:=next[recipientID]
 		self:=senderID==recipientID
-		if err:=validateExecutionArithmetic(sender,recipient,tx.Amount,self);err!=nil{return err}
+		if tx.Nonce != sender.Nonce+1 { return ErrInvalidNonce }; if err:=validateExecutionArithmetic(sender,recipient,tx.Amount,self);err!=nil{return err}
 		receipt:=TransactionReceipt{TransactionID:id,BlockHeight:block.Height,TransactionIndex:uint32(index),Status:ReceiptStatusSuccess,Code:ReceiptCodeApplied,Sender:senderID,Recipient:recipientID,Amount:tx.Amount,ResourceUnits:executionUnits(self),SenderBalanceBefore:sender.Balance,SenderBalanceAfter:sender.Balance,RecipientBalanceBefore:recipient.Balance,RecipientBalanceAfter:recipient.Balance}
 		if self {
 			receipt.Code=ReceiptCodeSelfTransfer
