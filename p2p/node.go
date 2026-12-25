@@ -11,11 +11,17 @@ import (
 	"net"
 	"sync"
 	"time"
+
+	"github.com/mahehasan69/genesis-core/consensus"
+	"github.com/mahehasan69/genesis-core/core"
 )
 
 const (
 	protocolVersion = "genesis-p2p-v0.5"
 	maxFrameBytes = 1 << 20
+	MessageTransaction = "transaction"
+	MessageBlock = "block"
+	MessageVote = "consensus_vote"
 )
 
 var (
@@ -214,6 +220,11 @@ func (n *Node) Broadcast(kind string,payload any) error {
 	for _,p:=range peers {if err:=writeMessage(p,m);err!=nil{if first==nil{first=fmt.Errorf("send to peer %s: %w",p.id,err)};n.remove(p)}}
 	return first
 }
+
+// Typed broadcast helpers keep the wire message kinds consistent across nodes.
+func (n *Node) BroadcastTransaction(tx core.Transaction) error { return n.Broadcast(MessageTransaction,tx) }
+func (n *Node) BroadcastBlock(block core.Block) error { return n.Broadcast(MessageBlock,block) }
+func (n *Node) BroadcastVote(vote consensus.Vote) error { return n.Broadcast(MessageVote,vote) }
 
 func (n *Node) PeerCount() int {n.mu.RLock();defer n.mu.RUnlock();return len(n.peers)}
 
