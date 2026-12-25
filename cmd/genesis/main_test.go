@@ -6,9 +6,13 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/mahehasan69/genesis-core/core"
 )
 
 func TestPBKDF2SHA256KnownVector(t *testing.T) {
@@ -59,4 +63,45 @@ func TestWalletRequiresStrongPasswordLength(t *testing.T) {
 	_,privateKey,err:=ed25519.GenerateKey(rand.Reader)
 	if err!=nil { t.Fatal(err) }
 	if _,_,err:=encryptWallet(privateKey,"short");err==nil { t.Fatal("short wallet password was accepted") }
+}
+
+ 
+func TestTransferAutomaticallyReadsChainNonceAndFeeQuote(t *testing.T) {
+	password:="correct horse battery staple"
+	t.Setenv("GENESIS_WALLET_PASSWORD",password)
+	walletPublic,walletPrivate,err:=ed25519.GenerateKey(rand.Reader)
+	if err!=nil { t.Fatal(err) }
+	recipient,_,err:=ed25519.GenerateKey(rand.Reader)
+	if err!=nil { t.Fatal(err) }
+	walletData,_,err:=encryptWallet(walletPrivate,password)
+	if err!=nil { t.Fatal(err) }
+	keyPath:=filepath.Join(t.TempDir(),"wallet.json")
+	if err:=os.WriteFile(keyPath,walletData,0600);err!=nil { t.Fatal(err) }
+	var submitted core.Transaction
+	server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		w.Header().Set("Content-Type","application/json")
+		switch r.URL.Path {
+		case "/status":
+			_ = json.NewEncoder(w).Encode(map[string]string{"chain_id":"wallet-transfer-test"})
+		case "/account":
+			if r.URL.Query().Get("address")!=hex.EncodeToString(walletPublic) { t.Errorf("account query used wrong address") }
+			_ = json.NewEncoder(w).Encode(map[string]any{"account":map[string]uint64{"balance":5000,"nonce":7}})
+		case "/fee-quote":
+			var tx core.Transaction
+			if err:=json.NewDecoder(r.Body).Decode(&tx);err!=nil { t.Error(err);http.Error(w,"bad tx",400);return }
+			if err:=tx.Verify();err!=nil { t.Error(err);http.Error(w,"invalid signature",400);return }
+			if tx.ChainID!="wallet-transfer-test" || tx.Nonce!=8 { t.Errorf("fee quote received wrong chain or nonce: %+v",tx) }
+			_ = json.NewEncoder(w).Encode(core.FeeQuote{ResourceUnits:80,BaseFeePerUnit:1,EstimatedFee:80})
+		case "/tx":
+			if err:=json.NewDecoder(r.Body).Decode(&submitted);err!=nil { t.Error(err);http.Error(w,"bad tx",400);return }
+			_ = json.NewEncoder(w).Encode(map[string]string{"status":"accepted"})
+		default:
+			http.NotFound(w,r)
+		}
+	}))
+	defer server.Close()
+	args:=[]string{"--key-file",keyPath,"--to",hex.EncodeToString(recipient),"--amount","100","--api",server.URL}
+	if err:=transfer(args);err!=nil { t.Fatal(err) }
+	if submitted.Nonce!=8 || submitted.ChainID!="wallet-transfer-test" || submitted.Amount!=100 { t.Fatalf("unexpected submitted transaction: %+v",submitted) }
+	if err:=transfer(append(args,"--nonce=7"));err==nil { t.Fatal("stale manually supplied nonce was accepted") }
 }
