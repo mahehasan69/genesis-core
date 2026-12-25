@@ -149,10 +149,11 @@ func (s *Service) handle(m Message) {
 		var timeout consensus.TimeoutMessage
 		if json.Unmarshal(m.Payload, &timeout) != nil || timeout.Verify(s.cfg.Validators, s.cfg.Node.chainID, timeout.Height) != nil { return }
 		if hex.EncodeToString(timeout.ValidatorPublicKey) != m.From { return }
-		// Relay every authenticated timeout before local state processing. A
-		// peer may already have advanced after its own quorum; it must still
-		// forward valid messages so slower peers can assemble the same cert.
-		_ = s.cfg.Node.Broadcast(m.Type, timeout)
+		// Relay every authenticated timeout without blocking this peer's read
+		// loop. Simultaneous full-mesh relays can otherwise form a cycle of
+		// synchronous socket writes and prevent validators from reading the
+		// remaining votes needed to assemble the quorum certificate.
+		go func() { _ = s.cfg.Node.Broadcast(m.Type, timeout) }()
 		if s.cfg.ProcessTimeout != nil { _ = s.cfg.ProcessTimeout(timeout) }
 	case MessageVote:
 		var vote consensus.Vote
