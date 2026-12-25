@@ -39,7 +39,7 @@ func TestTwoRuntimeNodesExchangeTransactionAndCommitBlock(t *testing.T) {
 
 	waitUntil(t,"peer connection",func()bool{return first.Node.PeerCount()==1&&second.Node.PeerCount()==1})
 	tx:=core.Transaction{Recipient:recipient,Amount:321,Nonce:1}
-	if err:=tx.Sign(walletKey);err!=nil{t.Fatal(err)}
+	if err:=tx.SignForChain(walletKey, firstCfg.ChainID, 0, 0);err!=nil{t.Fatal(err)}
 	body,err:=json.Marshal(tx);if err!=nil{t.Fatal(err)}
 	response,err:=http.Post("http://"+second.API.Addr()+"/tx","application/json",bytes.NewReader(body));if err!=nil{t.Fatal(err)}
 	if response.StatusCode!=http.StatusOK{t.Fatalf("transaction endpoint returned %s",response.Status)}
