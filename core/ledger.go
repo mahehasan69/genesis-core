@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"sort"
+	"math"
 )
 
 var (
@@ -22,6 +23,7 @@ type Ledger struct {
 	accounts map[string]Account
 	blocks   []Block
 	chainID string
+	feePolicy FeePolicy
 	receipts map[string]TransactionReceipt
 }
 
@@ -42,6 +44,7 @@ func NewLedgerForChain(chainID string, genesisAllocations map[string]uint64) (*L
 	if chainID == "" || len(chainID) > 256 { return nil, ErrInvalidGenesisConfig }
 	ledger := NewLedger(genesisAllocations)
 	ledger.chainID = chainID
+	ledger.feePolicy = FeePolicy{RequireFeeAware:true}
 	return ledger, nil
 }
 
@@ -75,7 +78,7 @@ func (l *Ledger) ApplyBlock(block Block) error {
 	if last.Height == ^uint64(0) || block.Height != last.Height+1 || block.PreviousHash != last.Hash {
 		return ErrInvalidBlock
 	}
-	if block.Timestamp < 0 || block.Timestamp < last.Timestamp {
+	if block.Timestamp < 0 || block.Timestamp < last.Timestamp || block.BaseFeePerUnit != l.feePolicy.BaseFeePerUnit {
 		return ErrInvalidBlockTimestamp
 	}
 
@@ -107,30 +110,38 @@ func (l *Ledger) ApplyBlock(block Block) error {
 		if tx.Nonce != sender.Nonce+1 {
 			return ErrInvalidNonce
 		}
-		if err := validateExecutionArithmetic(sender, recipient, tx.Amount, self); err != nil {
-			return err
-		}
+		units := executionUnits(self)
+		quote, feeErr := l.feePolicy.Quote(tx, units)
+		if feeErr != nil { return feeErr }
+		if math.MaxUint64-tx.Amount < quote.EstimatedFee { return ErrFeeOverflow }
+		totalDebit := tx.Amount + quote.EstimatedFee
+		if sender.Nonce == math.MaxUint64 { return ErrNonceOverflow }
+		if sender.Balance < totalDebit { return ErrInsufficientFunds }
+		if !self && math.MaxUint64-recipient.Balance < tx.Amount { return ErrInvalidAmount }
+		producerID := AccountID(block.ProducerPublicKey)
+		if quote.PriorityFee > 0 && len(block.ProducerPublicKey) != 32 { return ErrInvalidBlock }
+		producer := next[producerID]
+		if quote.PriorityFee > 0 && math.MaxUint64-producer.Balance < quote.PriorityFee { return ErrFeeOverflow }
 
 		receipt := TransactionReceipt{
 			TransactionID: id, BlockHeight: block.Height, TransactionIndex: uint32(index),
 			Status: ReceiptStatusSuccess, Code: ReceiptCodeApplied, Sender: senderID,
-			Recipient: recipientID, Amount: tx.Amount, ResourceUnits: executionUnits(self),
+			Recipient: recipientID, Amount: tx.Amount, ResourceUnits: units,
+			FeeCharged: quote.EstimatedFee, BaseFeeBurned: quote.BaseFeePerUnit * units, PriorityFeePaid: quote.PriorityFee,
 			SenderBalanceBefore: sender.Balance, SenderBalanceAfter: sender.Balance,
 			RecipientBalanceBefore: recipient.Balance, RecipientBalanceAfter: recipient.Balance,
 		}
-		if self {
-			receipt.Code = ReceiptCodeSelfTransfer
-			sender.Nonce = tx.Nonce
-			next[senderID] = sender
-		} else {
-			sender.Balance -= tx.Amount
-			sender.Nonce = tx.Nonce
-			recipient.Balance += tx.Amount
-			receipt.SenderBalanceAfter = sender.Balance
-			receipt.RecipientBalanceAfter = recipient.Balance
-			next[senderID] = sender
-			next[recipientID] = recipient
+		if self { receipt.Code = ReceiptCodeSelfTransfer }
+		sender.Balance -= totalDebit
+		sender.Nonce = tx.Nonce
+		if !self { recipient.Balance += tx.Amount }
+		if quote.PriorityFee > 0 {
+			if producerID == senderID { sender.Balance += quote.PriorityFee } else if producerID == recipientID && !self { recipient.Balance += quote.PriorityFee } else { producer.Balance += quote.PriorityFee; next[producerID] = producer }
 		}
+		receipt.SenderBalanceAfter = sender.Balance
+		if self { receipt.RecipientBalanceAfter = sender.Balance } else { receipt.RecipientBalanceAfter = recipient.Balance }
+		next[senderID] = sender
+		if !self { next[recipientID] = recipient }
 		newReceipts[id] = receipt
 	}
 
