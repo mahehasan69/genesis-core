@@ -1,0 +1,84 @@
+package consensus
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"path/filepath"
+	"testing"
+)
+
+func TestFourValidatorDriverReachesDurableQuorumCommit(t *testing.T) {
+	const chainID = "driver-test"
+	privateKeys := make([]ed25519.PrivateKey, 4)
+	validators := make([]Validator, 4)
+	for i := range validators {
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil { t.Fatal(err) }
+		privateKeys[i] = priv
+		validators[i] = Validator{PublicKey:pub, Power:1}
+	}
+	set, err := NewValidatorSet(validators)
+	if err != nil { t.Fatal(err) }
+	drivers := make([]*Driver, 4)
+	for i := range drivers {
+		dir := filepath.Join(t.TempDir(), "validator")
+		drivers[i], err = OpenDriver(DriverConfig{ChainID:chainID, Height:1,
+			ValidatorSet:set, PrivateKey:privateKeys[i],
+			EnginePath:filepath.Join(dir,"engine.json"),
+			SignerJournalPath:filepath.Join(dir,"signer.jsonl"),
+			ValidateBlock:func(hash string)error{if hash!="block-1"{t.Fatalf("unexpected hash %q",hash)};return nil}})
+		if err != nil { t.Fatal(err) }
+		defer drivers[i].Close()
+	}
+	proposer := set.Proposer(1,0)
+	proposerIndex := -1
+	for i,key := range privateKeys { if string(key.Public().(ed25519.PublicKey))==string(proposer.PublicKey){proposerIndex=i} }
+	if proposerIndex<0 { t.Fatal("proposer key not found") }
+	proposal, proposerVote, err := drivers[proposerIndex].Propose("block-1")
+	if err != nil { t.Fatal(err) }
+	prevotes := make([]Vote,0,4)
+	prevotes=append(prevotes,proposerVote)
+	for i,d := range drivers {
+		if i==proposerIndex { continue }
+		v,err:=d.HandleProposal(proposal);if err!=nil{t.Fatal(err)}
+		prevotes=append(prevotes,v)
+	}
+	precommits := make([]Vote,0,4)
+	// Deliver each prevote to every other validator. The first quorum causes
+	// each validator to persist and return exactly one precommit.
+	for i,v := range prevotes {
+		for j,d := range drivers {
+			if i==j { continue }
+			out,_,err:=d.HandleVote(v)
+			if err!=nil && err!=ErrDuplicateVote { t.Fatalf("validator %d prevote: %v",j,err) }
+			if out!=nil { precommits=append(precommits,*out) }
+		}
+	}
+	// A validator may only emit once; deduplicate by validator identity.
+	unique:=map[string]Vote{}
+	for _,v:=range precommits { unique[string(v.ValidatorPublicKey)]=v }
+	if len(unique)<3 { t.Fatalf("expected at least 3 precommits, got %d",len(unique)) }
+	var committed int
+	for _,v:=range unique {
+		for _,d:=range drivers {
+			_,action,err:=d.HandleVote(v)
+			if err==nil && action.Kind==ActionCommit { committed++ }
+		}
+	}
+	if committed==0 { t.Fatal("no validator reached quorum commit") }
+	for _,d:=range drivers {
+		s:=d.Snapshot()
+		if s.CommittedHash!="block-1" { t.Fatalf("validator did not commit: %+v",s) }
+		if err:=d.Reconcile(1,"block-1");err!=nil{t.Fatalf("commit reconciliation: %v",err)}
+	}
+}
+
+func TestDriverRejectsNonValidatorKey(t *testing.T) {
+	pub,priv,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	other,_,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	set,err:=NewValidatorSet([]Validator{{PublicKey:pub,Power:1}});if err!=nil{t.Fatal(err)}
+	_,err=OpenDriver(DriverConfig{ChainID:"x",Height:1,ValidatorSet:set,PrivateKey:other,
+		EnginePath:filepath.Join(t.TempDir(),"engine"),SignerJournalPath:filepath.Join(t.TempDir(),"signer"),
+		ValidateBlock:func(string)error{return nil}})
+	if err!=ErrNotValidator { t.Fatalf("expected ErrNotValidator, got %v (priv %d)",err,len(priv)) }
+}
