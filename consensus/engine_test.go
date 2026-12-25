@@ -116,3 +116,12 @@ func TestEquivocationIsDetectedAndRecorded(t *testing.T) {
 	if _,err:=engine.AddVote(makeVote(t,keys[0],0,Prevote,"block-B"));!errors.Is(err,ErrEquivocation) { t.Fatalf("expected equivocation, got %v",err) }
 	if len(engine.Evidence())!=1 { t.Fatal("equivocation evidence not recorded") }
 }
+
+func TestInvalidPrevoteDoesNotPoisonEquivocationIndex(t *testing.T) {
+	engine,keys,validators:=makeEngine(t)
+	p:=proposalForRound(t,keys,validators,0,"block-A")
+	if err:=engine.AcceptProposal(p,func(string)error{return nil});err!=nil{t.Fatal(err)}
+	if _,err:=engine.AddVote(makeVote(t,keys[0],0,Prevote,"block-B"));!errors.Is(err,ErrInvalidProposal){t.Fatalf("expected invalid proposal vote rejection, got %v",err)}
+	if _,err:=engine.AddVote(makeVote(t,keys[0],0,Prevote,"block-A"));err!=nil{t.Fatalf("valid vote was poisoned by prior invalid vote: %v",err)}
+	if len(engine.Evidence())!=0{t.Fatal("invalid vote incorrectly created equivocation evidence")}
+}
