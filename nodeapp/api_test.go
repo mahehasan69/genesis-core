@@ -76,6 +76,8 @@ func TestReadOnlyChainQueryEndpoints(t *testing.T) {
 	queries := []struct{path string; status int}{
 		{"/account?address="+core.AccountID(bob),http.StatusOK},
 		{"/block?height=1",http.StatusOK},
+		{"/blocks?from=0&to=1",http.StatusOK},
+		{"/blocks?from=0&to=2000",http.StatusBadRequest},
 		{"/transaction?id="+tx.ID(),http.StatusOK},
 		{"/receipt?id="+tx.ID(),http.StatusOK},
 		{"/block-summary?height=1",http.StatusOK},
