@@ -113,6 +113,10 @@ func writeWalletFile(path string, data []byte) error {
 	if _,err=file.Write(data);err!=nil{_ = file.Close();return err}
 	if err=file.Sync();err!=nil{_ = file.Close();return err}
 	if err=file.Close();err!=nil{return err}
+	directory,err:=os.Open(filepath.Dir(path))
+	if err!=nil{return err}
+	if err=directory.Sync();err!=nil{_ = directory.Close();return err}
+	if err=directory.Close();err!=nil{return err}
 	ok=true
 	return nil
 }
