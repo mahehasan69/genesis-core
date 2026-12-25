@@ -103,3 +103,50 @@ func drainErrors(ch chan error) []error {
 	var out []error
 	for { select { case err := <-ch: out = append(out, err); default: return out } }
 }
+
+ 
+func TestTimeoutEquivocationEvidenceRelaysAcrossAuthenticatedPeers(t *testing.T) {
+	keys := make([]ed25519.PrivateKey, 4)
+	validators := make([]consensus.Validator, 4)
+	for i := range keys {
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil { t.Fatal(err) }
+		keys[i] = priv
+		validators[i] = consensus.Validator{PublicKey: pub, Power: 1}
+	}
+	set, err := consensus.NewValidatorSet(validators)
+	if err != nil { t.Fatal(err) }
+	first := consensus.TimeoutMessage{ChainID:"genesis-timeout-evidence-test", Height:1, Round:0, LockedRound:-1}
+	second := consensus.TimeoutMessage{ChainID:"genesis-timeout-evidence-test", Height:1, Round:0, LockedRound:0, LockedHash:"conflicting-lock"}
+	if err := consensus.SignTimeout(&first, keys[0]); err != nil { t.Fatal(err) }
+	if err := consensus.SignTimeout(&second, keys[0]); err != nil { t.Fatal(err) }
+	evidence := consensus.TimeoutEquivocationEvidence{First:first, Second:second}
+	if err := evidence.Verify(set, first.ChainID, first.Height); err != nil { t.Fatal(err) }
+
+	nodeA, err := NewNode(first.ChainID, keys[1], nil)
+	if err != nil { t.Fatal(err) }
+	nodeB, err := NewNode(first.ChainID, keys[2], nil)
+	if err != nil { t.Fatal(err) }
+	got := make(chan consensus.TimeoutEquivocationEvidence, 1)
+	serviceA, err := NewService(ServiceConfig{Node:nodeA, Validators:set})
+	if err != nil { t.Fatal(err) }
+	_, _ = serviceA, err
+	_, err = NewService(ServiceConfig{Node:nodeB, Validators:set, ProcessTimeoutEvidence:func(item consensus.TimeoutEquivocationEvidence) error {
+		got <- item
+		return nil
+	}})
+	if err != nil { t.Fatal(err) }
+	if err := nodeA.Start("127.0.0.1:0"); err != nil { t.Fatal(err) }
+	if err := nodeB.Start("127.0.0.1:0"); err != nil { t.Fatal(err) }
+	defer nodeA.Close()
+	defer nodeB.Close()
+	if err := nodeA.Connect(nodeB.Addr()); err != nil { t.Fatal(err) }
+	if err := serviceA.BroadcastTimeoutEvidence(evidence); err != nil { t.Fatal(err) }
+	select {
+	case received := <-got:
+		if received.First.ValidatorPublicKey[0] != evidence.First.ValidatorPublicKey[0] ||
+			received.Second.LockedHash != "conflicting-lock" { t.Fatalf("unexpected evidence: %+v", received) }
+	case <-time.After(3*time.Second):
+		t.Fatal("peer did not receive timeout equivocation evidence")
+	}
+}
