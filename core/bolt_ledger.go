@@ -50,6 +50,7 @@ type LedgerStore interface {
 	ReceiptByTxID(string) (TransactionReceipt,error)
 	ReceiptsByBlock(uint64) ([]TransactionReceipt,error)
 	ExecutionSummary(uint64) (ExecutionSummary,error)
+	SupplySummary() (SupplySummary,error)
 }
 
 type BoltLedger struct {
@@ -345,4 +346,12 @@ func (p *BoltLedger) ExecutionSummary(height uint64) (ExecutionSummary,error) {
 	p.mu.Lock(); defer p.mu.Unlock()
 	if err:=p.available();err!=nil{return ExecutionSummary{},err}
 	return p.ledger.ExecutionSummary(height)
+}
+
+ 
+func (p *BoltLedger) SupplySummary() (SupplySummary,error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err:=p.available();err!=nil{return SupplySummary{},err}
+	return p.ledger.SupplySummary()
 }
