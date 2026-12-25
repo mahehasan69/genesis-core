@@ -52,3 +52,10 @@ func TestLegacyTransactionSigningEncodingRemainsSupported(t *testing.T) {
 	if err:=feeTx.SignFeeAware(private,5,1);err!=nil{t.Fatal(err)}
 	if feeTx.ID()==tx.ID(){t.Fatal("legacy and fee-aware transaction IDs unexpectedly match")}
 }
+
+func legacyTransactionForFeeTest(t *testing.T, private ed25519.PrivateKey, recipient ed25519.PublicKey) Transaction {
+	t.Helper()
+	tx:=Transaction{Recipient:recipient,Amount:1,Nonce:99}
+	if err:=tx.Sign(private);err!=nil{t.Fatal(err)}
+	return tx
+}
