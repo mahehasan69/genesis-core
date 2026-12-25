@@ -138,6 +138,7 @@ func transfer(args []string) error {
 	keyText,err:=os.ReadFile(*keyPath);if err!=nil{return err}
 	password,err:=passwordFromEnv(*passwordEnv);if err!=nil{return err}
 	privateKey,err:=decryptWallet(keyText,password);if err!=nil{return err}
+	defer wipeBytes(privateKey)
 	tx:=core.Transaction{Recipient:recipient,Amount:*amount,Nonce:*nonce}
 	if err=tx.SignForChain(privateKey,*chainID,*feeCap,*tip);err!=nil{return err}
 	body,err:=json.Marshal(tx);if err!=nil{return err}
