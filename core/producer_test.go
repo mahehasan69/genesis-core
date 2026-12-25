@@ -37,3 +37,33 @@ func TestBlockProducerRejectsNonceGapAndLimits(t *testing.T) {
 	if _,err:=producer.Produce([]Transaction{tx},1);err!=ErrBlockProductionLimit{t.Fatalf("expected byte limit rejection, got %v",err)}
 	if _,err:=producer.Produce([]Transaction{tx},-1);err!=ErrInvalidBlockTimestamp{t.Fatalf("expected timestamp rejection, got %v",err)}
 }
+
+func TestFeeAwareTransactionSurvivesPersistentRecovery(t *testing.T) {
+	pub,priv,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	recipient,_,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	path:=filepath.Join(t.TempDir(),"ledger.json")
+	ledger,err:=OpenPersistentLedger(path,map[string]uint64{AccountID(pub):100});if err!=nil{t.Fatal(err)}
+	tx:=Transaction{Recipient:recipient,Amount:3,Nonce:1}
+	if err:=tx.SignFeeAware(priv,20,2);err!=nil{t.Fatal(err)}
+	block,err:=(BlockProducer{Ledger:ledger}).Produce([]Transaction{tx},1);if err!=nil{t.Fatal(err)}
+	if err:=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
+	reopened,err:=OpenPersistentLedger(path,map[string]uint64{AccountID(pub):100});if err!=nil{t.Fatal(err)}
+	recovered,_,err:=reopened.TransactionByID(tx.ID());if err!=nil{t.Fatal(err)}
+	if recovered.Version!=TransactionVersionFeeAware||recovered.FeeCapPerUnit!=20||recovered.TipPerUnit!=2{t.Fatalf("fee metadata lost during recovery: %+v",recovered)}
+	if err:=recovered.Verify();err!=nil{t.Fatalf("recovered signature invalid: %v",err)}
+}
+
+func TestLedgerRejectsReplayAndNonceGap(t *testing.T) {
+	pub,priv,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	recipient,_,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	ledger:=NewLedger(map[string]uint64{AccountID(pub):100})
+	makeTx:=func(nonce uint64)Transaction{tx:=Transaction{Recipient:recipient,Amount:1,Nonce:nonce};if err:=tx.Sign(priv);err!=nil{t.Fatal(err)};return tx}
+	first:=makeTx(1)
+	block:=NewBlock(1,ledger.Blocks()[0].Hash,[]Transaction{first})
+	if err:=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
+	for _,nonce:=range []uint64{1,3}{
+		tx:=makeTx(nonce)
+		next:=NewBlock(2,ledger.Blocks()[1].Hash,[]Transaction{tx})
+		if err:=ledger.ApplyBlock(next);err!=ErrInvalidNonce{t.Fatalf("nonce %d: expected invalid nonce, got %v",nonce,err)}
+	}
+}
