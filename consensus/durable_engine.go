@@ -146,27 +146,44 @@ func recoverDurableState(path string, set *ValidatorSet) (*RoundEngine, error) {
 	if e.proposal != nil {
 		if e.proposal.Round != e.round || e.proposal.Verify(set, e.chainID, e.height) != nil { return nil, ErrDurableState }
 	}
-	for round, votes := range s.Prevotes {
-		for _, v := range votes {
-			if round != v.Round || v.Step != Prevote || v.ChainID != e.chainID || v.Height != e.height || v.Verify(set) != nil { return nil, ErrDurableState }
-		}
-	}
-	for round, votes := range s.Precommits {
-		for _, v := range votes {
-			if round != v.Round || v.Step != Precommit || v.ChainID != e.chainID || v.Height != e.height || v.Verify(set) != nil { return nil, ErrDurableState }
-		}
-	}
-	e.prevotes, e.precommits = cloneVoteMap(s.Prevotes), cloneVoteMap(s.Precommits)
 	e.seen = make(map[string]Vote, len(s.Seen))
 	for k, v := range s.Seen {
 		if k != voteKey(v) || v.ChainID != e.chainID || v.Height != e.height || v.Verify(set) != nil { return nil, ErrDurableState }
 		e.seen[k] = cloneVote(v)
 	}
+	indexed := make(map[string]string)
+	for round, votes := range s.Prevotes {
+		for _, v := range votes {
+			k := voteKey(v)
+			stored, ok := e.seen[k]
+			if round != v.Round || v.Step != Prevote || v.ChainID != e.chainID || v.Height != e.height ||
+				v.Verify(set) != nil || !ok || stored.BlockHash != v.BlockHash || indexed[k] != "" {
+				return nil, ErrDurableState
+			}
+			indexed[k] = v.BlockHash
+		}
+	}
+	for round, votes := range s.Precommits {
+		for _, v := range votes {
+			k := voteKey(v)
+			stored, ok := e.seen[k]
+			if round != v.Round || v.Step != Precommit || v.ChainID != e.chainID || v.Height != e.height ||
+				v.Verify(set) != nil || !ok || stored.BlockHash != v.BlockHash || indexed[k] != "" {
+				return nil, ErrDurableState
+			}
+			indexed[k] = v.BlockHash
+		}
+	}
+	for k, v := range e.seen {
+		if v.Step == Prevote && indexed[k] == "" { return nil, ErrDurableState }
+	}
+	e.prevotes, e.precommits = cloneVoteMap(s.Prevotes), cloneVoteMap(s.Precommits)
 	for _, item := range s.Evidence {
 		a, b := item.First, item.Second
-		if a.Verify(set) != nil || b.Verify(set) != nil || voteKey(a) != voteKey(b) ||
-			a.ChainID != e.chainID || b.ChainID != e.chainID || a.Height != e.height ||
-			b.Height != e.height || a.BlockHash == b.BlockHash {
+		first, ok := e.seen[voteKey(a)]
+		if a.Verify(set) != nil || b.Verify(set) != nil || voteKey(a) != voteKey(b) || !ok ||
+			first.BlockHash != a.BlockHash || a.ChainID != e.chainID || b.ChainID != e.chainID ||
+			a.Height != e.height || b.Height != e.height || a.BlockHash == b.BlockHash {
 			return nil, ErrDurableState
 		}
 		e.evidence = append(e.evidence, EquivocationEvidence{First: cloneVote(a), Second: cloneVote(b)})
