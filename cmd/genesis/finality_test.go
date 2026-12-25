@@ -35,11 +35,15 @@ func finalityCLIFixture(t *testing.T)(string,string,string,string,[]lightclient.
 }
 
 func TestVerifyFinalityCommandAcceptsValidTrustedFinalizedRange(t *testing.T){
-	anchor,chainID,_,_,entries,validators:=finalityCLIFixture(t)
+	anchor,chainID,validatorFingerprint,_,entries,validators:=finalityCLIFixture(t)
 	dir:=t.TempDir();headersPath:=filepath.Join(dir,"headers.json");validatorsPath:=filepath.Join(dir,"validators.json")
 	writeFinalityJSON(t,headersPath,entries);writeFinalityJSON(t,validatorsPath,validators)
 	args:=[]string{"--headers",headersPath,"--validators",validatorsPath,"--chain-id",chainID,"--trusted-height=0","--trusted-hash",anchor}
 	if err:=verifyFinalityCommand(args);err!=nil{t.Fatalf("valid finalized range rejected: %v",err)}
+	pinned:=append([]string(nil),args...);pinned=append(pinned,"--validator-fingerprint",validatorFingerprint)
+	if err:=verifyFinalityCommand(pinned);err!=nil{t.Fatalf("valid pinned validator fingerprint rejected: %v",err)}
+	wrongPin:=append([]string(nil),args...);wrongPin=append(wrongPin,"--validator-fingerprint",strings.Repeat("0",64))
+	if err:=verifyFinalityCommand(wrongPin);err==nil{t.Fatal("wrong trusted validator fingerprint accepted")}
 }
 
 func TestVerifyFinalityCommandRejectsTamperingAndWrongAnchor(t *testing.T){
