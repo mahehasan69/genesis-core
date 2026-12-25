@@ -31,7 +31,7 @@ func proposalForRound(t *testing.T, keys []ed25519.PrivateKey, set []Validator, 
 	proposer:=vs.Proposer(7,round)
 	for _,key:=range keys {
 		if string(key.Public().(ed25519.PublicKey))==string(proposer.PublicKey) {
-			p:=Proposal{ChainID:"genesis-dev",Height:7,Round:round,BlockHash:hash}
+			p:=Proposal{ChainID:"genesis-dev",Height:7,Round:round,BlockHash:hash,ValidRound:-1}
 			if err:=SignProposal(&p,key);err!=nil { t.Fatal(err) }
 			return p
 		}
@@ -88,22 +88,25 @@ func TestRoundTimeoutAndLockPreservation(t *testing.T) {
 	if hash!="block-A" || round!=0 { t.Fatal("round change discarded the safety lock") }
 }
 
-func TestLaterRoundPrevoteQuorumCanMoveLock(t *testing.T) {
+func TestLaterRoundPrevoteCertificateCanMoveLock(t *testing.T) {
 	engine,keys,validators:=makeEngine(t)
 	p0:=proposalForRound(t,keys,validators,0,"block-A")
 	if err:=engine.AcceptProposal(p0,func(string)error{return nil});err!=nil { t.Fatal(err) }
 	for i:=0;i<3;i++ { if _,err:=engine.AddVote(makeVote(t,keys[i],0,Prevote,"block-A"));err!=nil { t.Fatal(err) } }
 	if err:=engine.AdvanceRound(1,true);err!=nil { t.Fatal(err) }
-	p:=proposalForRound(t,keys,validators,1,"block-B")
-	p.ValidRound=0
-	p.ValidRoundVotes=make([]Vote,0,3)
-	for i:=0;i<3;i++ { p.ValidRoundVotes=append(p.ValidRoundVotes,makeVote(t,keys[i],0,Prevote,"block-B")) }
-	proposer:=NewTestProposerKey(t,keys,validators,1)
+	// The later-round certificate is independently signed and is checked by every receiver.
+	certificate:=make([]Vote,0,3)
+	for i:=0;i<3;i++ { certificate=append(certificate,makeVote(t,keys[i],1,Prevote,"block-B")) }
+	if err:=engine.AdvanceRound(2,true);err!=nil { t.Fatal(err) }
+	p:=proposalForRound(t,keys,validators,2,"block-B")
+	p.ValidRound=1
+	p.ValidRoundVotes=certificate
+	proposer:=NewTestProposerKey(t,keys,validators,2)
 	if err:=SignProposal(&p,proposer);err!=nil { t.Fatal(err) }
 	if err:=engine.AcceptProposal(p,func(string)error{return nil});err!=nil { t.Fatal(err) }
-	for i:=0;i<3;i++ { if _,err:=engine.AddVote(makeVote(t,keys[i],1,Prevote,"block-B"));err!=nil { t.Fatal(err) } }
+	for i:=0;i<3;i++ { if _,err:=engine.AddVote(makeVote(t,keys[i],2,Prevote,"block-B"));err!=nil { t.Fatal(err) } }
 	hash,round:=engine.LockedBlock()
-	if hash!="block-B" || round!=1 { t.Fatalf("expected lock to move to block-B at round 1, got %s/%d",hash,round) }
+	if hash!="block-B" || round!=2 { t.Fatalf("expected lock to move to block-B at round 2, got %s/%d",hash,round) }
 }
 
 func TestEquivocationIsDetectedAndRecorded(t *testing.T) {
