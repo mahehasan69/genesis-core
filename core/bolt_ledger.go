@@ -33,7 +33,7 @@ var (
 	boltStateRootKey = []byte("state_root")
 )
 
-const boltLedgerSchemaVersion uint64 = 4
+const boltLedgerSchemaVersion uint64 = 5
 
 // LedgerStore is the read/write surface shared by the JSON prototype and the
 // embedded database implementation.
@@ -51,6 +51,7 @@ type LedgerStore interface {
 	ReceiptsByBlock(uint64) ([]TransactionReceipt,error)
 	ExecutionSummary(uint64) (ExecutionSummary,error)
 	SupplySummary() (SupplySummary,error)
+	AccountProof(string) (AccountProof,error)
 }
 
 type BoltLedger struct {
@@ -354,4 +355,12 @@ func (p *BoltLedger) SupplySummary() (SupplySummary,error) {
 	defer p.mu.Unlock()
 	if err:=p.available();err!=nil{return SupplySummary{},err}
 	return p.ledger.SupplySummary()
+}
+
+ 
+func (p *BoltLedger) AccountProof(id string) (AccountProof,error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err:=p.available();err!=nil{return AccountProof{},err}
+	return p.ledger.AccountProof(id)
 }
