@@ -34,6 +34,7 @@ type Config struct {
 }
 
 func calculateConfigGenesisHash(cfg Config) (string, error) {
+	if !cfg.DevMode && len(cfg.GenesisValidators) == 0 { return "", ErrInvalidConfig }
 	validators := make([]core.GenesisValidator, 0, len(cfg.GenesisValidators))
 	for _, validator := range cfg.GenesisValidators {
 		publicKey, err := hex.DecodeString(validator.PublicKey)
