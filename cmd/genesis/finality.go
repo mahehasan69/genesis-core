@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/mahehasan69/genesis-core/consensus"
 	"github.com/mahehasan69/genesis-core/lightclient"
@@ -72,4 +71,3 @@ func verifyFinalityCommand(args []string)error{
 	return enc.Encode(result)
 }
 
-var _ = strings.TrimSpace
