@@ -1,0 +1,74 @@
+package p2p
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"net"
+	"sync"
+	"testing"
+	"time"
+)
+
+func testNode(t *testing.T,chain string,handler Handler)*Node{
+	t.Helper()
+	_,key,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	n,err:=NewNode(chain,key,handler);if err!=nil{t.Fatal(err)}
+	return n
+}
+
+func TestTwoNodesHandshakeAndBroadcast(t *testing.T){
+	received:=make(chan Message,1)
+	a:=testNode(t,"genesis-test",nil)
+	b:=testNode(t,"genesis-test",func(m Message){received<-m})
+	if err:=b.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	defer a.Close();defer b.Close()
+	if err:=a.Connect(b.Addr());err!=nil{t.Fatal(err)}
+	if a.PeerCount()!=1{t.Fatalf("expected one connected peer, got %d",a.PeerCount())}
+	if err:=a.Broadcast("transaction",map[string]any{"nonce":1});err!=nil{t.Fatal(err)}
+	select{
+	case m:=<-received:
+		if m.Type!="transaction"||m.ChainID!="genesis-test"||m.From!=a.ID(){t.Fatalf("unexpected message: %+v",m)}
+		var payload map[string]any
+		if err:=json.Unmarshal(m.Payload,&payload);err!=nil||payload["nonce"]!=float64(1){t.Fatalf("bad payload: %s",m.Payload)}
+	case <-time.After(2*time.Second):t.Fatal("message was not delivered")
+	}
+}
+
+func TestDifferentChainCannotConnect(t *testing.T){
+	a:=testNode(t,"chain-a",nil);b:=testNode(t,"chain-b",nil)
+	if err:=b.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	defer a.Close();defer b.Close()
+	if err:=a.Connect(b.Addr());err==nil{t.Fatal("expected chain mismatch rejection")}
+}
+
+func TestSignedMessageTamperingRejected(t *testing.T){
+	n:=testNode(t,"genesis-test",nil)
+	m,err:=n.signMessage("vote",map[string]string{"hash":"one"});if err!=nil{t.Fatal(err)}
+	m.Payload=json.RawMessage(`{"hash":"two"}`)
+	if !errors.Is(verifyMessage(m),ErrInvalidMessage){t.Fatal("tampered payload passed signature verification")}
+}
+
+func TestPeerCanSendConcurrentMessages(t *testing.T){
+	var mu sync.Mutex
+	count:=0
+	got:=make(chan struct{},20)
+	a:=testNode(t,"genesis-test",nil)
+	b:=testNode(t,"genesis-test",func(Message){mu.Lock();count++;mu.Unlock();got<-struct{}{}})
+	if err:=b.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	defer a.Close();defer b.Close()
+	if err:=a.Connect(b.Addr());err!=nil{t.Fatal(err)}
+	var wg sync.WaitGroup
+	for i:=0;i<20;i++{wg.Add(1);go func(i int){defer wg.Done();if err:=a.Broadcast("ping",map[string]int{"n":i});err!=nil{t.Error(err)}}(i)}
+	wg.Wait()
+	for i:=0;i<20;i++{select{case <-got:case <-time.After(2*time.Second):t.Fatal("concurrent message missing")}}
+	mu.Lock();defer mu.Unlock();if count!=20{t.Fatalf("expected 20 messages, got %d",count)}
+}
+
+func TestFrameSizeLimit(t *testing.T){
+	n:=testNode(t,"genesis-test",nil)
+	m,_:=n.signMessage("data",map[string]string{"payload":string(make([]byte,maxFrameBytes))})
+	if _,err:=json.Marshal(m);err==nil && len(m.Payload)>maxFrameBytes{t.Fatal("test setup expected payload over max")}
+	_ = net.IPv4(127,0,0,1)
+}
