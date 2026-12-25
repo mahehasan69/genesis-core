@@ -54,7 +54,9 @@ func (s *ValidatorSet) Len() int { return len(s.validators) }
 
 func (s *ValidatorSet) Validator(publicKey []byte) (Validator, bool) {
 	v, ok := s.byID[hex.EncodeToString(publicKey)]
-	return v, ok
+	if !ok { return Validator{}, false }
+	v.PublicKey = append(ed25519.PublicKey(nil), v.PublicKey...)
+	return v, true
 }
 
 // Proposer selects a validator by weighted round-robin over the canonical
@@ -66,7 +68,10 @@ func (s *ValidatorSet) Proposer(height, round uint64) Validator {
 		slot = a - (s.totalPower - b)
 	}
 	for _, v := range s.validators {
-		if slot < v.Power { return v }
+		if slot < v.Power {
+			v.PublicKey = append(ed25519.PublicKey(nil), v.PublicKey...)
+			return v
+		}
 		slot -= v.Power
 	}
 	panic("unreachable: validator power accounting is inconsistent")
