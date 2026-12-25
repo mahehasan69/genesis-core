@@ -44,3 +44,18 @@ func TestPersistentLedgerDoesNotPublishFailedWriteAndRequiresReopen(t *testing.T
 	if len(ledger.Blocks())!=1{t.Fatal("failed write changed in-memory chain")}
 	if err:=ledger.ApplyBlock(block);!errors.Is(err,ErrPersistentLedgerUnavailable){t.Fatalf("expected poisoned ledger, got %v",err)}
 }
+
+ 
+func TestPersistentLedgerRejectsGenesisWithDifferentStateCommitment(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ledger.json")
+	genesis := map[string]uint64{"alice": 10}
+	ledger, err := OpenPersistentLedger(path, genesis)
+	if err != nil { t.Fatal(err) }
+	state := persistentState(genesis, ledger.ledger)
+	state.Blocks[0].GenesisStateRoot = "different-initial-state"
+	state.Blocks[0].Hash = state.Blocks[0].CalculateHash()
+	if err := persistLedgerState(path, state); err != nil { t.Fatal(err) }
+	if _, err := OpenPersistentLedger(path, genesis); err != ErrPersistentLedger {
+		t.Fatalf("expected genesis state commitment mismatch to be rejected, got %v", err)
+	}
+}
