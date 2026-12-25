@@ -2,32 +2,32 @@
 
 **Status: experimental in-memory state-machine prototype. Not production BFT and not safe for real assets.**
 
-## Batch scope
+## Included
 
-This release adds authenticated proposals, deterministic proposer verification, an in-memory round engine, prevote/precommit quorum transitions, a conservative lock, timeout-driven round advancement, and equivocation evidence.
+- Authenticated proposals signed by the deterministic weighted proposer.
+- Caller-provided deterministic block validation.
+- Signed prevote/precommit transitions and strict greater-than-two-thirds quorum checks.
+- Lock tracking, valid-round certificates for changing a lock, timeout-driven round advancement, and equivocation evidence.
+- Tests for proposal authentication, quorum boundaries, lock/commit transitions, timeout behavior, certified lock changes, and double voting.
 
-## Proposal validation
+## Proposal and lock rules
 
-A proposal binds chain ID, height, round, block hash, and proposer public key. Its Ed25519 signature is domain-separated. The proposer must equal the deterministic weighted proposer for the configured validator-set snapshot. The host supplies a deterministic block-validation callback; the engine does not itself execute transactions.
+A proposal binds chain ID, height, round, block hash, valid round, and proposer key. If there is no prior valid-round certificate, ValidRound must be -1. To propose a block different from a node's current lock, the proposal must carry a valid round greater than the node's locked round and signed prevotes for that exact chain, height, round, and block hash whose voting power exceeds two-thirds. The proposer signature binds the valid-round number; the certificate is independently signature-checked by every receiver.
 
-## Vote transitions
+## State transitions
 
-Votes are accepted only for the engine's chain, height, and current round. Signatures and validator membership are checked. A validator's first vote for a given height/round/step is recorded. A second vote for a different block at the same height/round/step is reported as equivocation and retained as evidence. Identical repeats are rejected.
+A node accepts a proposal only after verifying proposer identity, signature, any valid-round certificate, lock compatibility, and the host's block-validation callback. Votes are accepted only for the current height and round. A validator's second vote for a different block in the same height/round/step is retained as equivocation evidence and rejected.
 
-A prevote quorum strictly greater than two-thirds of total voting power locks the block and emits an ActionPrecommit. A precommit quorum for the locked block emits ActionCommit. A lock is preserved when moving to a later round. A later-round prevote quorum can move the local lock.
-
-## Round management
-
-The host must schedule round deadlines and call AdvanceRound only after the deadline expires. The method advances monotonically and preserves the lock. It does not create goroutines, network messages, or wall-clock timers.
+A prevote quorum locks the block and emits an ActionPrecommit. A precommit quorum for the locked block emits ActionCommit. Round advancement is monotonic and requires the host to report that the deadline elapsed; the current lock is preserved.
 
 ## Important limitations
 
-This is a learning and testing milestone, not a complete proven BFT protocol. In particular:
-- No nil votes, valid-round certificates in proposals, or full Tendermint-style unlock proof.
+This is not a complete proven BFT protocol:
+- No nil votes, complete timeout certificates, or full network-level round-change protocol.
 - No durable write-ahead log; a restart loses votes, locks, and evidence.
-- No network transport, message gossip, peer authentication, or Byzantine network simulation.
-- No validator-set changes, staking, slashing, or persistent commit certificates.
+- No peer-to-peer transport, authenticated gossip, or adversarial network simulation.
+- No validator-set transitions, staking, slashing, or persistent commit certificates.
 - No complete crash-recovery, synchrony, or liveness guarantees.
-- The caller must ensure every node uses the exact same validator-set snapshot and deterministic block validation.
+- The host must provide identical validator-set snapshots and deterministic block validation on every node.
 
-The lock transition is intentionally a simplified experimental rule. It must undergo formal protocol review and adversarial simulation before it is used to secure a public network. Do not describe this engine as production-safe or audited.
+The engine is an experimental protocol-development scaffold. It requires formal safety analysis, adversarial simulation, fuzzing, and independent security review before any public testnet or real-value use.
