@@ -33,7 +33,7 @@ var (
 	boltStateRootKey = []byte("state_root")
 )
 
-const boltLedgerSchemaVersion uint64 = 6
+const boltLedgerSchemaVersion uint64 = 7
 
 // LedgerStore is the read/write surface shared by the JSON prototype and the
 // embedded database implementation.
