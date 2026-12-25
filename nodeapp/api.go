@@ -16,6 +16,7 @@ import (
 type APIServer struct {
 	runtime *Runtime
 	server *http.Server
+	listener net.Listener
 }
 
 type Status struct {
@@ -73,6 +74,7 @@ func (a *APIServer) handler() http.Handler {
 
 func (a *APIServer) Start(address string) error {
 	listener,err:=net.Listen("tcp",address);if err!=nil{return err}
+	a.listener=listener
 	a.server=&http.Server{Handler:a.handler(),ReadHeaderTimeout:5*time.Second,ReadTimeout:10*time.Second,WriteTimeout:10*time.Second,IdleTimeout:30*time.Second}
 	go func(){_ = a.server.Serve(listener)}()
 	return nil
@@ -87,3 +89,6 @@ func (a *APIServer) Close(ctx context.Context) error {
 
 func writeJSON(w http.ResponseWriter,value any){w.Header().Set("Content-Type","application/json");_ = json.NewEncoder(w).Encode(value)}
 func errorString(err error)string{if err==nil{return ""};return err.Error()}
+
+// Addr reports the actual HTTP listener address, including an ephemeral port.
+func (a *APIServer) Addr() string { if a.listener==nil{return ""}; return a.listener.Addr().String() }
