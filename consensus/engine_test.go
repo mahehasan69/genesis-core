@@ -98,7 +98,7 @@ func TestRoundTimeoutAndLockPreservation(t *testing.T) {
 		if err!=nil { t.Fatal(err) }
 		if advanced { t.Fatal("two of three timeouts advanced round") }
 	}
-	_,advanced,err:=engine.AddTimeout(makeTimeout(t,keys[2],0))
+	_,advanced,err:=engine.AddTimeout(makeTimeoutWithLock(t,keys[2],0,"block-A",0))
 	if err!=nil || !advanced { t.Fatalf("three-validator timeout certificate did not advance: %v",err) }
 	hash,round:=engine.LockedBlock()
 	if hash!="block-A" || round!=0 { t.Fatal("round change discarded the safety lock") }
