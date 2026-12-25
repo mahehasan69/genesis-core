@@ -37,6 +37,9 @@ func TestDurableEngineRecoversProposalVotesAndLock(t *testing.T) {
 	if snap.LockedHash!="block-durable" || snap.CommittedHash!="" { t.Fatalf("unexpected recovered safety state: %+v",snap) }
 	if _,err=recovered.AddVote(makeVote(t,keys[2],0,Precommit,"block-durable"));err!=nil{t.Fatal(err)}
 	if recovered.Snapshot().CommittedHash!="block-durable"{t.Fatal("recovered precommit votes did not complete commit")}
+	if err := recovered.ReconcileCommittedBlock(7, "block-durable"); err != nil { t.Fatalf("matching canonical ledger tip rejected: %v", err) }
+	if err := recovered.ReconcileCommittedBlock(7, "different-block"); !errors.Is(err, ErrCommitMismatch) { t.Fatalf("canonical mismatch not detected: %v", err) }
+	if err := recovered.ReconcileCommittedBlock(8, "block-durable"); !errors.Is(err, ErrCommitMismatch) { t.Fatalf("canonical height mismatch not detected: %v", err) }
 }
 
 func TestDurableEnginePersistsEquivocationEvidence(t *testing.T) {
