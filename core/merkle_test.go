@@ -26,7 +26,9 @@ func TestAccountMerkleProofRejectsTamperingAndMissingAccounts(t *testing.T) {
 	if VerifyAccountProof(root,proof) { t.Fatal("proof with modified account balance verified") }
 	proof,err=ledger.AccountProof("bob")
 	if err!=nil { t.Fatal(err) }
-	proof.Siblings[0].Hash="00"+proof.Siblings[0].Hash[2:]
+	replacement:="0"
+	if proof.Siblings[0].Hash[0]=='0' { replacement="1" }
+	proof.Siblings[0].Hash=replacement+proof.Siblings[0].Hash[1:]
 	if VerifyAccountProof(root,proof) { t.Fatal("proof with modified sibling verified") }
 	if _,err:=ledger.AccountProof("missing");!errors.Is(err,ErrAccountProofNotFound) { t.Fatalf("expected missing account proof error, got %v",err) }
 }
