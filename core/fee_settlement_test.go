@@ -99,6 +99,7 @@ func TestFeeSettlementSurvivesPersistentAndBoltRecovery(t *testing.T) {
 		if e=l.ApplyBlock(produce(l));e!=nil{t.Fatal(e)}
 		r,e:=OpenPersistentLedgerForChain(path,"fee-recovery-test",genesis);if e!=nil{t.Fatal(e)}
 		if r.Account(AccountID(proposer)).Balance==0 {t.Fatal("priority fee not recovered")}
+		supply,e:=r.SupplySummary();if e!=nil || !supply.InvariantValid {t.Fatalf("JSON supply invariant failed after replay: %+v %v",supply,e)}
 	})
 	t.Run("bolt",func(t *testing.T){
 		path:=filepath.Join(t.TempDir(),"ledger.db")
@@ -108,6 +109,7 @@ func TestFeeSettlementSurvivesPersistentAndBoltRecovery(t *testing.T) {
 		r,e:=OpenBoltLedgerForChain(path,"fee-recovery-test",genesis);if e!=nil{t.Fatal(e)}
 		defer r.Close()
 		if r.Account(AccountID(proposer)).Balance==0 {t.Fatal("priority fee not recovered")}
+		supply,e:=r.SupplySummary();if e!=nil || !supply.InvariantValid {t.Fatalf("bbolt supply invariant failed after replay: %+v %v",supply,e)}
 	})
 }
 
