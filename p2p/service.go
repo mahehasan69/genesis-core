@@ -137,7 +137,8 @@ func (s *Service) handle(m Message) {
 	case MessageProposal:
 		var proposal consensus.Proposal
 		if json.Unmarshal(m.Payload,&proposal)!=nil || proposal.Verify(s.cfg.Validators,s.cfg.Node.chainID,proposal.Height)!=nil { return }
-		if hex.EncodeToString(proposal.ProposerPublicKey)!=m.From { return }
+ 		// The envelope's From is the immediate relay peer. The signed
+		// consensus payload independently authenticates its original author.
 		if s.cfg.ProcessProposal != nil {
 			vote, err := s.cfg.ProcessProposal(proposal)
 			if err != nil { return }
@@ -163,7 +164,8 @@ func (s *Service) handle(m Message) {
 	case MessageTimeout:
 		var timeout consensus.TimeoutMessage
 		if json.Unmarshal(m.Payload, &timeout) != nil || timeout.Verify(s.cfg.Validators, s.cfg.Node.chainID, timeout.Height) != nil { return }
-		if hex.EncodeToString(timeout.ValidatorPublicKey) != m.From { return }
+ 		// The envelope's From is the immediate relay peer. The signed
+		// consensus payload independently authenticates its original author.
 		// Process and relay outside the peer's read loop. Concurrent full-mesh
 		// socket fan-out and durable fsyncs must not prevent this connection from
 		// reading the other validators' timeout messages.
@@ -174,7 +176,8 @@ func (s *Service) handle(m Message) {
 	case MessageVote:
 		var vote consensus.Vote
 		if json.Unmarshal(m.Payload,&vote)!=nil || vote.Verify(s.cfg.Validators)!=nil { return }
-		if hex.EncodeToString(vote.ValidatorPublicKey)!=m.From { return }
+ 		// The envelope's From is the immediate relay peer. The signed
+		// consensus payload independently authenticates its original author.
 		if s.cfg.ProcessVote != nil {
 			out, action, err := s.cfg.ProcessVote(vote)
 			if err != nil && !errors.Is(err, consensus.ErrEquivocation) && !errors.Is(err, consensus.ErrDuplicateVote) && !errors.Is(err, consensus.ErrAlreadyCommitted) { return }
