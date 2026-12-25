@@ -43,7 +43,7 @@ type ServiceConfig struct {
 	ApplySyncedBlock func(core.Block) error
 	// SyncAnchor returns the next expected height and its parent hash before a batch is applied.
 	SyncAnchor func() (uint64, string, error)
-	Ledger *core.PersistentLedger
+	Ledger core.LedgerStore
 	OnSyncConflict func(local, remote SyncStatus)
 	SeenLimit int
 }
