@@ -80,3 +80,26 @@ func TestDurableEngineDoesNotPublishWhenPersistenceFails(t *testing.T) {
 	after:=d.Snapshot()
 	if before!=after{t.Fatalf("failed durable write changed live state: before=%+v after=%+v",before,after)}
 }
+
+func TestDurableEnginePersistsRoundAdvanceAndRejectsWrongContext(t *testing.T) {
+	path:=filepath.Join(t.TempDir(),"state.json")
+	d,_,_,set:=durableFixture(t,path)
+	if err:=d.AdvanceRound(4,true);err!=nil{t.Fatal(err)}
+	recovered,err:=OpenDurableRoundEngine(path,"genesis-dev",7,set)
+	if err!=nil{t.Fatal(err)}
+	if got:=recovered.Snapshot().Round;got!=4{t.Fatalf("round not recovered: %d",got)}
+	if _,err=OpenDurableRoundEngine(path,"another-chain",7,set);!errors.Is(err,ErrDurableState){t.Fatalf("wrong chain accepted: %v",err)}
+	if _,err=OpenDurableRoundEngine(path,"genesis-dev",8,set);!errors.Is(err,ErrDurableState){t.Fatalf("wrong height accepted: %v",err)}
+}
+
+func TestDurableEngineRejectsInvalidVoteWithoutPersisting(t *testing.T) {
+	path:=filepath.Join(t.TempDir(),"state.json")
+	d,keys,validators,set:=durableFixture(t,path)
+	p:=proposalForRound(t,keys,validators,0,"block-A")
+	if err:=d.AcceptProposal(p,func(string)error{return nil});err!=nil{t.Fatal(err)}
+	before:=d.Snapshot()
+	if _,err:=d.AddVote(makeVote(t,keys[0],0,Prevote,"block-B"));!errors.Is(err,ErrInvalidProposal){t.Fatalf("expected invalid proposal vote rejection, got %v",err)}
+	recovered,err:=OpenDurableRoundEngine(path,"genesis-dev",7,set)
+	if err!=nil{t.Fatal(err)}
+	if recovered.Snapshot()!=before{t.Fatal("rejected vote changed durable state")}
+}
