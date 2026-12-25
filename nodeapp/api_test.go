@@ -79,6 +79,7 @@ func TestReadOnlyChainQueryEndpoints(t *testing.T) {
 		{"/account-proof?address="+core.AccountID(bob),http.StatusOK},
 		{"/block?height=1",http.StatusOK},
 		{"/block-header?height=1",http.StatusOK},
+		{"/block-headers?from=0&to=1",http.StatusOK},
 		{"/blocks?from=0&to=1",http.StatusOK},
 		{"/blocks?from=0&to=2000",http.StatusBadRequest},
 		{"/transaction?id="+tx.ID(),http.StatusOK},
@@ -93,6 +94,12 @@ func TestReadOnlyChainQueryEndpoints(t *testing.T) {
 		api.handler().ServeHTTP(recorder,httptest.NewRequest(http.MethodGet,query.path,nil))
 		if recorder.Code != query.status { t.Errorf("%s returned %d, want %d: %s",query.path,recorder.Code,query.status,recorder.Body.String()) }
 	}
+	blockHeadersRecorder:=httptest.NewRecorder()
+	api.handler().ServeHTTP(blockHeadersRecorder,httptest.NewRequest(http.MethodGet,"/block-headers?from=0&to=1",nil))
+	var blockHeaders []core.BlockHeader
+	if err:=json.Unmarshal(blockHeadersRecorder.Body.Bytes(),&blockHeaders);err!=nil{t.Fatal(err)}
+	genesisBlock,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
+	if blockHeadersRecorder.Code!=http.StatusOK || core.VerifyHeaderChain(blockHeaders,0,genesisBlock.Hash)!=nil { t.Fatal("block header range API returned an invalid chain") }
 	headerRecorder:=httptest.NewRecorder()
 	api.handler().ServeHTTP(headerRecorder,httptest.NewRequest(http.MethodGet,"/block-header?height=1",nil))
 	var compactHeader core.BlockHeader
