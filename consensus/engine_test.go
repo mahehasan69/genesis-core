@@ -1,0 +1,93 @@
+package consensus
+
+import (
+	"crypto/ed25519"
+	"errors"
+	"testing"
+)
+
+func makeVote(t *testing.T, key ed25519.PrivateKey, round uint64, step Step, hash string) Vote {
+	t.Helper()
+	v := Vote{ChainID:"genesis-dev", Height:7, Round:round, Step:step, BlockHash:hash}
+	if err := SignVote(&v,key); err != nil { t.Fatal(err) }
+	return v
+}
+
+func makeEngine(t *testing.T) (*RoundEngine, []ed25519.PrivateKey, []Validator) {
+	t.Helper()
+	validators := make([]Validator,3)
+	keys := make([]ed25519.PrivateKey,3)
+	for i := range validators { validators[i],keys[i] = testValidator(t,1) }
+	set,err := NewValidatorSet(validators)
+	if err != nil { t.Fatal(err) }
+	engine,err := NewRoundEngine("genesis-dev",7,set)
+	if err != nil { t.Fatal(err) }
+	return engine,keys,validators
+}
+
+func proposalForRound(t *testing.T, keys []ed25519.PrivateKey, set []Validator, round uint64, hash string) Proposal {
+	t.Helper()
+	vs,err:=NewValidatorSet(set); if err!=nil { t.Fatal(err) }
+	proposer:=vs.Proposer(7,round)
+	for _,key:=range keys {
+		if string(key.Public().(ed25519.PublicKey))==string(proposer.PublicKey) {
+			p:=Proposal{ChainID:"genesis-dev",Height:7,Round:round,BlockHash:hash}
+			if err:=SignProposal(&p,key);err!=nil { t.Fatal(err) }
+			return p
+		}
+	}
+	t.Fatal("proposer private key not found")
+	return Proposal{}
+}
+
+func TestProposalMustBeSignedBySelectedProposerAndValidateBlock(t *testing.T) {
+	engine,keys,validators:=makeEngine(t)
+	p:=proposalForRound(t,keys,validators,0,"block-A")
+	if err:=engine.AcceptProposal(p,func(hash string)error { if hash!="block-A" { return ErrInvalidProposal }; return nil });err!=nil { t.Fatal(err) }
+	bad:=p; bad.BlockHash="forged"
+	if err:=engine.AcceptProposal(bad,func(string)error{return nil});err==nil { t.Fatal("expected signature rejection") }
+}
+
+func TestPrevoteQuorumLocksAndPrecommitQuorumCommits(t *testing.T) {
+	engine,keys,_:=makeEngine(t)
+	for i:=0;i<3;i++ {
+		action,err:=engine.AddVote(makeVote(t,keys[i],0,Prevote,"block-A"))
+		if err!=nil { t.Fatal(err) }
+		if i==2 && (action.Kind!=ActionPrecommit || action.BlockHash!="block-A") { t.Fatalf("unexpected action: %+v",action) }
+	}
+	hash,round:=engine.LockedBlock()
+	if hash!="block-A" || round!=0 { t.Fatalf("unexpected lock %q at round %d",hash,round) }
+	for i:=0;i<3;i++ {
+		action,err:=engine.AddVote(makeVote(t,keys[i],0,Precommit,"block-A"))
+		if err!=nil { t.Fatal(err) }
+		if i==2 && action.Kind!=ActionCommit { t.Fatalf("expected commit action, got %+v",action) }
+	}
+	if engine.CommittedBlock()!="block-A" { t.Fatal("block not committed") }
+}
+
+func TestRoundTimeoutAndLockPreservation(t *testing.T) {
+	engine,keys,_:=makeEngine(t)
+	for i:=0;i<3;i++ { if _,err:=engine.AddVote(makeVote(t,keys[i],0,Prevote,"block-A"));err!=nil { t.Fatal(err) } }
+	if err:=engine.AdvanceRound(1,false);!errors.Is(err,ErrRoundTimeoutRequired) { t.Fatalf("expected timeout requirement, got %v",err) }
+	if err:=engine.AdvanceRound(1,true);err!=nil { t.Fatal(err) }
+	hash,round:=engine.LockedBlock()
+	if hash!="block-A" || round!=0 { t.Fatal("round change discarded the safety lock") }
+}
+
+func TestLaterRoundPrevoteQuorumCanMoveLock(t *testing.T) {
+	engine,keys,validators:=makeEngine(t)
+	for i:=0;i<3;i++ { if _,err:=engine.AddVote(makeVote(t,keys[i],0,Prevote,"block-A"));err!=nil { t.Fatal(err) } }
+	if err:=engine.AdvanceRound(1,true);err!=nil { t.Fatal(err) }
+	p:=proposalForRound(t,keys,validators,1,"block-B")
+	if err:=engine.AcceptProposal(p,func(string)error{return nil});err!=nil { t.Fatal(err) }
+	for i:=0;i<3;i++ { if _,err:=engine.AddVote(makeVote(t,keys[i],1,Prevote,"block-B"));err!=nil { t.Fatal(err) } }
+	hash,round:=engine.LockedBlock()
+	if hash!="block-B" || round!=1 { t.Fatalf("expected lock to move to block-B at round 1, got %s/%d",hash,round) }
+}
+
+func TestEquivocationIsDetectedAndRecorded(t *testing.T) {
+	engine,keys,_:=makeEngine(t)
+	if _,err:=engine.AddVote(makeVote(t,keys[0],0,Prevote,"block-A"));err!=nil { t.Fatal(err) }
+	if _,err:=engine.AddVote(makeVote(t,keys[0],0,Prevote,"block-B"));!errors.Is(err,ErrEquivocation) { t.Fatalf("expected equivocation, got %v",err) }
+	if len(engine.Evidence())!=1 { t.Fatal("equivocation evidence not recorded") }
+}
