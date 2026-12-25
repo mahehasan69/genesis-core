@@ -3,6 +3,8 @@ package p2p
 import (
 	"encoding/json"
 	"crypto/sha256"
+	"context"
+	"time"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -174,4 +176,24 @@ func mustJSON(value any) json.RawMessage {
 	raw,err:=json.Marshal(value)
 	if err!=nil{return nil}
 	return raw
+}
+
+
+// RunPeerMaintenance periodically heartbeats peers, removes unresponsive connections,
+// and reconnects configured bootstrap seeds. Run it in a goroutine; cancel ctx to stop.
+func (s *Service) RunPeerMaintenance(ctx context.Context, seeds []string, interval, idleTimeout time.Duration) error {
+	if interval<=0 || idleTimeout<=interval { return errors.New("idle timeout must be greater than a positive maintenance interval") }
+	ticker:=time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		_ = s.cfg.Node.PingPeers()
+		s.cfg.Node.PruneIdlePeers(idleTimeout)
+		for _,seed:=range seeds {
+			if seed!="" { _ = s.cfg.Node.Connect(seed) }
+		}
+		select {
+		case <-ctx.Done(): return nil
+		case <-ticker.C:
+		}
+	}
 }
