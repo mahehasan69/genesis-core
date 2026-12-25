@@ -59,3 +59,12 @@ Atomic rename and fsync guarantees vary by operating system, filesystem, mount o
 5. Resume only after the application has established that consensus and canonical ledger state agree.
 
 The wrapper does not atomically commit the consensus state file and the application ledger/archive as one transaction. That cross-database commit protocol remains future work.
+
+
+## v1.1 additions: fail-closed writes and ledger reconciliation
+
+The durable wrapper now becomes unavailable for further consensus transitions after any persistence error. This is deliberately conservative: a failure after atomic rename but before directory synchronization may leave the new file visible even though the operation returned an error. The process must reopen and validate the on-disk state before proceeding. The in-memory snapshot is not advanced on a failed call.
+
+Applications can call `ReconcileCommittedBlock(canonicalHeight, canonicalHash)` after loading the durable engine. It succeeds only when the engine has a committed hash and both the canonical ledger height and hash exactly match the consensus decision. A mismatch is reported; the method does not repair, overwrite, or reorganize either database.
+
+Tests now cover a simulated error after rename, rejection of later transitions until reopen, and matching/mismatching canonical ledger tips. These are deterministic fault simulations, not physical power-cut tests.
