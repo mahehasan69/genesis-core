@@ -39,7 +39,7 @@ The default `New` pool is volatile; `Open(path, capacity, policy)` enables local
 - Durable consensus WAL and restart recovery for validator signing state.
 - Authenticated peer roles and validator authorization at the transport layer.
 - Per-peer request correlation, targeted responses, fork choice, common-ancestor discovery, and robust reorg handling.
-- Persistent mempool, durable consensus WAL, crash recovery, TLS/encryption, rate limiting, quotas, and Sybil resistance.
+- Durable consensus WAL, crash recovery for validator signing state, TLS/encryption, rate limiting, quotas, and Sybil resistance.
 - Formal protocol analysis, fuzzing, adversarial network tests, and independent security audit.
 
 Do not expose this prototype directly to the public internet or use it to secure real assets.
