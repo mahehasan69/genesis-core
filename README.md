@@ -137,3 +137,8 @@ Finalized headers can commit to the fingerprint of a next validator set. The cur
 ### Validator driver height handoff (4.10)
 
 `Driver.OpenNextHeight` checks the old driver's durable commit, canonical ledger reconciliation, the old-set commit certificate, the header's next-set commitment, exact activation height, and membership of the new local key before opening a new durable driver. See [Genesis 4.10](docs/VALIDATOR-DRIVER-HANDOFF-v4.10.md). Network-wide activation and validator governance remain separate work.
+
+
+### Network-wide validator activation (4.11)
+
+Authenticated peers can relay a finalized validator-set transition. Each node verifies the old-set commit certificate and next-set fingerprint, invokes an application callback for canonical-ledger/durable-driver reconciliation, and only then updates its active validator set. See [Genesis 4.11](docs/NETWORK-VALIDATOR-ACTIVATION-v4.11.md). A local activation is not proof that every peer has activated; acknowledgement, retry and missed-transition recovery remain required.
