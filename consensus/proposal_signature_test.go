@@ -93,3 +93,51 @@ func TestProposalRejectsNonCanonicalOrTamperedValidRoundVotes(t *testing.T) {
 	p.ValidRoundVotes[0].Signature[0] ^= 0xff
 	if err := p.Verify(set,"proposal-signature-test",7); err == nil { t.Fatal("tampered certificate signature accepted") }
 }
+
+
+func timeoutCertificateWithLock(t *testing.T, keys []ed25519.PrivateKey, set *ValidatorSet, round uint64, hash string, lockedRound int64) TimeoutCertificate {
+	t.Helper()
+	messages := make([]TimeoutMessage,3)
+	for i:=0;i<3;i++ {
+		messages[i] = TimeoutMessage{ChainID:"proposal-signature-test",Height:7,Round:round,LockedHash:hash,LockedRound:lockedRound}
+		if err := SignTimeout(&messages[i],keys[i]); err != nil { t.Fatal(err) }
+	}
+	cert, err := BuildTimeoutCertificate(messages,set,"proposal-signature-test",7,round)
+	if err != nil { t.Fatal(err) }
+	return cert
+}
+
+func TestLaterRoundProposalMustRespectHighestTimeoutLock(t *testing.T) {
+	keys, set := proposalFixture(t)
+	tc := timeoutCertificateWithLock(t,keys,set,1,"block-A",0)
+	proposer := set.Proposer(7,2)
+	var proposerKey ed25519.PrivateKey
+	for _, key := range keys { if string(key.Public().(ed25519.PublicKey)) == string(proposer.PublicKey) { proposerKey = key; break } }
+	if proposerKey == nil { t.Fatal("proposer key not found") }
+
+	conflicting := Proposal{ChainID:"proposal-signature-test",Height:7,Round:2,BlockHash:"block-B",
+		ValidRound:-1,TimeoutCertificate:&tc}
+	if err := SignProposal(&conflicting,proposerKey); err != nil { t.Fatal(err) }
+	if err := conflicting.Verify(set,"proposal-signature-test",7); err == nil {
+		t.Fatal("proposal ignored highest lock reported by timeout certificate")
+	}
+
+	sameValue := Proposal{ChainID:"proposal-signature-test",Height:7,Round:2,BlockHash:"block-A",
+		ValidRound:-1,TimeoutCertificate:&tc}
+	if err := SignProposal(&sameValue,proposerKey); err != nil { t.Fatal(err) }
+	if err := sameValue.Verify(set,"proposal-signature-test",7); err != nil {
+		t.Fatalf("proposal preserving highest lock rejected: %v",err)
+	}
+
+	proof := []Vote{
+		signedPrevote(t,keys[0],1,"block-B"),
+		signedPrevote(t,keys[1],1,"block-B"),
+		signedPrevote(t,keys[2],1,"block-B"),
+	}
+	unlocked := Proposal{ChainID:"proposal-signature-test",Height:7,Round:2,BlockHash:"block-B",
+		ValidRound:1,ValidRoundVotes:proof,TimeoutCertificate:&tc}
+	if err := SignProposal(&unlocked,proposerKey); err != nil { t.Fatal(err) }
+	if err := unlocked.Verify(set,"proposal-signature-test",7); err != nil {
+		t.Fatalf("later valid-round proof did not unlock newer value: %v",err)
+	}
+}
