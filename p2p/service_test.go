@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mahehasan69/genesis-core/core"
+	"github.com/mahehasan69/genesis-core/consensus"
 )
 
 func keyPair(t *testing.T) (ed25519.PublicKey,ed25519.PrivateKey) {
@@ -78,4 +79,24 @@ func TestBlockRequestAndBatchSync(t *testing.T) {
 	// This test exercises framing and routing; the application callback owns chain-link validation.
 	if err=func()error{return requester.Broadcast(MessageBlockRequest,struct{FromHeight uint64}{1})}();err!=nil{t.Fatal(err)}
 	select{case got:=<-applied:if got.Hash!=block.Hash{t.Fatal("wrong synchronized block")};case <-time.After(2*time.Second):t.Fatal("block batch was not delivered")}
+}
+
+func TestConsensusProposalRouting(t *testing.T) {
+	pub,validatorKey:=keyPair(t)
+	set,err:=consensus.NewValidatorSet([]consensus.Validator{{PublicKey:pub,Power:1}})
+	if err!=nil{t.Fatal(err)}
+	received:=make(chan consensus.Proposal,1)
+	_,senderKey:=keyPair(t)
+	sender,err:=NewNode("proposal-chain",senderKey,nil);if err!=nil{t.Fatal(err)}
+	receiver,err:=NewNode("proposal-chain",senderKey,nil);if err!=nil{t.Fatal(err)}
+	_,err=NewService(ServiceConfig{Node:sender,Validators:set});if err!=nil{t.Fatal(err)}
+	_,err=NewService(ServiceConfig{Node:receiver,Validators:set,HandleProposal:func(p consensus.Proposal)error{received<-p;return nil}})
+	if err!=nil{t.Fatal(err)}
+	if err=receiver.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	defer sender.Close();defer receiver.Close()
+	if err=sender.Connect(receiver.Addr());err!=nil{t.Fatal(err)}
+	proposal:=consensus.Proposal{ChainID:"proposal-chain",Height:1,Round:0,BlockHash:"candidate-block",ValidRound:-1}
+	if err=consensus.SignProposal(&proposal,validatorKey);err!=nil{t.Fatal(err)}
+	if err=sender.BroadcastProposal(proposal);err!=nil{t.Fatal(err)}
+	select{case got:=<-received:if got.BlockHash!=proposal.BlockHash{t.Fatal("wrong proposal routed")};case <-time.After(2*time.Second):t.Fatal("proposal was not routed")}
 }
