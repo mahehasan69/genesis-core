@@ -10,7 +10,7 @@ import (
 func economicOperationsFromTransactions(transactions []Transaction)([]economics.StakingOperation,error){
 	operations:=make([]economics.StakingOperation,0)
 	for _,tx:=range transactions{
-		if tx.Action==ActionTransfer{continue}
+		if tx.Action==ActionTransfer||tx.Action==ActionSubmitProposal||tx.Action==ActionVote{continue}
 		if tx.Version!=TransactionVersionEconomic{return nil,ErrUnsupportedTransactionAction}
 		var action economics.StakingAction
 		switch tx.Action{
