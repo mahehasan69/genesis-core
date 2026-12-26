@@ -70,11 +70,28 @@ func (s State) SlashValidator(validator []byte,ratePPM,burnPPM uint32)(State,Sla
 }
 
 func (s State) DistributeBlockReward(policy Policy,initialSupply uint64,shares []RewardShare)(State,BalanceChanges,RewardDistribution,error){
+	if err:=s.Validate();err!=nil{return State{},BalanceChanges{},RewardDistribution{},err}
 	if err:=policy.Validate(initialSupply);err!=nil{return State{},BalanceChanges{},RewardDistribution{},err}
 	if policy.BlockReward==0{return s.clone(),BalanceChanges{Debits:map[string]uint64{},Credits:map[string]uint64{}},RewardDistribution{Allocations:[]RewardAllocation{}},nil}
 	if math.MaxUint64-s.MintedSupply<policy.BlockReward{return State{},BalanceChanges{},RewardDistribution{},ErrArithmeticOverflow}
 	nextMinted:=s.MintedSupply+policy.BlockReward
 	if policy.MaxSupply>0&&(math.MaxUint64-initialSupply<nextMinted||initialSupply+nextMinted>policy.MaxSupply){return State{},BalanceChanges{},RewardDistribution{},ErrMaximumSupplyExceeded}
+	commissions:=make(map[string]uint32,len(shares))
+	for _,share:=range shares{
+		if len(share.PublicKey)!=32||share.CommissionPPM>policy.MaxCommissionPPM{return State{},BalanceChanges{},RewardDistribution{},ErrInvalidReward}
+		key:=hex.EncodeToString(share.PublicKey)
+		if _,exists:=commissions[key];exists{return State{},BalanceChanges{},RewardDistribution{},ErrInvalidReward}
+		commissions[key]=share.CommissionPPM
+	}
+	stakes,err:=s.ValidatorStakes(commissions);if err!=nil{return State{},BalanceChanges{},RewardDistribution{},err}
+	selected,err:=ValidatorSetFromStake(stakes,policy);if err!=nil{return State{},BalanceChanges{},RewardDistribution{},err}
+	if len(selected)!=len(shares){return State{},BalanceChanges{},RewardDistribution{},ErrInvalidReward}
+	selectedByKey:=make(map[string]SelectedValidator,len(selected))
+	for _,validator:=range selected{selectedByKey[validator.PublicKey]=validator}
+	for _,share:=range shares{
+		validator,ok:=selectedByKey[hex.EncodeToString(share.PublicKey)]
+		if !ok||validator.Power!=share.Power||validator.CommissionPPM!=share.CommissionPPM{return State{},BalanceChanges{},RewardDistribution{},ErrInvalidReward}
+	}
 	distribution,err:=CalculateBlockRewards(policy.BlockReward,policy.CommunityTaxPPM,shares);if err!=nil{return State{},BalanceChanges{},RewardDistribution{},err}
 	next:=s.clone();next.MintedSupply=nextMinted
 	credits:=make(map[string]uint64)
