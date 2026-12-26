@@ -39,6 +39,13 @@ func TestCanonicalBlockExecutionAppliesDoubleSignSlashing(t *testing.T){
 	fingerprint,err:=economics.CalculateValidatorSetFingerprint(entries);if err!=nil{t.Fatal(err)}
 	evidence:=economics.DoubleSignEvidence{First:signVote("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),Second:signVote("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),ValidatorSet:entries,ValidatorSetFingerprint:fingerprint}
 
+	wrongSet:=[]economics.ValidatorSetEntry{{PublicKey:append([]byte(nil),validatorPub...),Power:2}}
+	wrongFingerprint,err:=economics.CalculateValidatorSetFingerprint(wrongSet);if err!=nil{t.Fatal(err)}
+	wrongEvidence:=evidence;wrongEvidence.ValidatorSet=wrongSet;wrongEvidence.ValidatorSetFingerprint=wrongFingerprint
+	wrongReport:=Transaction{Nonce:1}
+	if err:=wrongReport.SignDoubleSignReportForChain(reporterPriv,chainID,wrongEvidence,1000,0);err!=nil{t.Fatal(err)}
+	if _,err:=producer.Produce([]Transaction{wrongReport},2);err!=economics.ErrInvalidDoubleSignEvidence{t.Fatalf("uncommitted historical validator set report error = %v",err)}
+	if ledger.Height()!=1{t.Fatal("uncommitted validator-set proof changed ledger height")}
 	balanceBeforeReport:=ledger.Account(AccountID(validatorPub)).Balance
 	report:=Transaction{Nonce:1}
 	if err:=report.SignDoubleSignReportForChain(reporterPriv,chainID,evidence,1000,0);err!=nil{t.Fatal(err)}
