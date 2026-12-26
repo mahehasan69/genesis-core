@@ -204,7 +204,8 @@ func TestNilAndNonNilVotesAreEquivocationAtSameRoundStep(t *testing.T) {
 
 func TestLaterRoundProposalMayUseAnotherValidTimeoutSubsetButMustRespectLocalLock(t *testing.T) {
 	keys,set:=timeoutFixture(t,4)
-	engine,err:=NewRoundEngine("timeout-test",7,set)
+	enginePath:=filepath.Join(t.TempDir(),"timeout-lock-engine.json")
+	engine,err:=OpenDurableRoundEngine(enginePath,"timeout-test",7,set)
 	if err!=nil{t.Fatal(err)}
 	proposer0:=set.Proposer(7,0)
 	var proposerKey0 ed25519.PrivateKey
@@ -218,7 +219,7 @@ func TestLaterRoundProposalMayUseAnotherValidTimeoutSubsetButMustRespectLocalLoc
 		if err:=SignVote(&vote,keys[i]);err!=nil{t.Fatal(err)}
 		if _,err:=engine.AddVote(vote);err!=nil{t.Fatal(err)}
 	}
-	if hash,round:=engine.LockedBlock();hash!="block-A"||round!=0{t.Fatalf("expected lock A/0, got %s/%d",hash,round)}
+	if snapshot:=engine.Snapshot();snapshot.LockedHash!="block-A"||snapshot.LockedRound!=0{t.Fatalf("expected durable lock A/0, got %+v",snapshot)}
 	proofA:=signedLockProof(t,keys,0,"block-A")
 	messagesA:=[]TimeoutMessage{
 		signedTimeoutWithLockProof(t,keys[0],0,"block-A",0,proofA),
@@ -230,6 +231,8 @@ func TestLaterRoundProposalMayUseAnotherValidTimeoutSubsetButMustRespectLocalLoc
 	certB,err:=BuildTimeoutCertificate([]TimeoutMessage{signedTimeout(t,keys[1],0),signedTimeout(t,keys[2],0),signedTimeout(t,keys[3],0)},set,"timeout-test",7,0)
 	if err!=nil{t.Fatal(err)}
 	if err:=engine.ApplyTimeoutCertificate(certA);err!=nil{t.Fatal(err)}
+	engine,err=OpenDurableRoundEngine(enginePath,"timeout-test",7,set)
+	if err!=nil{t.Fatalf("recover locked timeout state: %v",err)}
 	proposer1:=set.Proposer(7,1)
 	var proposerKey1 ed25519.PrivateKey
 	for _,key:=range keys{if string(key.Public().(ed25519.PublicKey))==string(proposer1.PublicKey){proposerKey1=key;break}}
