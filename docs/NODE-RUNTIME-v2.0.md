@@ -112,6 +112,7 @@ The unauthenticated API binds only to `localhost` or a loopback IP address:
 
 - `GET /health`
 - `GET /status`
+- `GET /economics/status` (experimental, non-canonical staking/governance sidecar)
 - `GET /peers`
 - `POST /tx`
 - `POST /sync`
@@ -124,3 +125,9 @@ Do not expose this API on a LAN or public interface. Remote API authentication i
 `produce` is deliberately available only when `dev_mode` is true. It is a local development coordinator, not validator consensus. A node can commit a block locally and relay it, but concurrent independent producers can create conflicting candidates. The current protocol does not yet implement a complete production BFT consensus path, automatic fork choice, or safe reorganization.
 
 The P2P transport uses signed Ed25519 messages but is not a complete secure public-network transport. Do not expose experimental peers to untrusted networks. Use disposable local balances only; no real funds or public launch.
+
+## Economic policy configuration
+
+`genesis init` accepts `--max-validators`, `--min-self-bond`, `--max-validator-power`, `--unbonding-blocks`, `--slash-double-sign-ppm`, `--slash-downtime-ppm`, `--slash-burn-ppm`, `--block-reward`, `--community-tax-ppm`, `--max-commission-ppm`, `--max-supply`, `--governance-deposit`, `--governance-voting-blocks`, `--governance-quorum-ppm`, `--governance-pass-ppm`, and `--governance-timelock-blocks`. All nodes must use identical policy values; the policy is committed into new genesis fingerprints. Defaults keep issuance and governance disabled.
+
+The runtime opens `economics.json` and exposes `/economics/status`, but this store is currently separate from the canonical bbolt ledger and is not replicated by P2P. The endpoint marks it `canonical: false`. Staking actions are not yet executable as canonical transactions.
