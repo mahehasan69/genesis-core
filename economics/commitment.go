@@ -55,7 +55,7 @@ func (s State) Validate()error{
 func (s State) Root()(string,error){
 	if err:=s.Validate();err!=nil{return "",err}
 	governanceRoot,err:=s.Governance.Root();if err!=nil{return "",err}
-	data:=[]byte("GENESIS-ECONOMIC-STATE-v2")
+	data:=[]byte("GENESIS-ECONOMIC-STATE-v3")
 	data=appendBytes(data,[]byte(governanceRoot))
 	data=appendUint64(data,s.Height)
 	data=appendUint64(data,s.CommunityPool)
