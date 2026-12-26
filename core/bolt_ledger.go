@@ -180,11 +180,11 @@ func (p *BoltLedger) recover() (*Ledger,error) {
 		var storedChainID string
 		if err:=json.Unmarshal(meta.Get(boltChainIDKey),&storedChainID);err!=nil{return ErrPersistentLedger}
 		if storedChainID != p.chainID { return ErrLedgerChainMismatch }
-		var storedEconomicPolicy economics.Policy
-		if err:=json.Unmarshal(meta.Get(boltEconomicPolicyKey),&storedEconomicPolicy);err!=nil||storedEconomicPolicy!=p.economicPolicy{return economics.ErrInvalidPolicy}
 		var storedGenesisHash string
 		if err:=json.Unmarshal(meta.Get(boltGenesisHashKey),&storedGenesisHash);err!=nil{return ErrPersistentLedger}
 		if storedGenesisHash!=p.genesisHash{return ErrLedgerGenesisHashMismatch}
+		var storedEconomicPolicy economics.Policy
+		if err:=json.Unmarshal(meta.Get(boltEconomicPolicyKey),&storedEconomicPolicy);err!=nil||storedEconomicPolicy!=p.economicPolicy{return economics.ErrInvalidPolicy}
 		var storedHeight uint64
 		if err:=json.Unmarshal(meta.Get(boltHeightKey),&storedHeight);err!=nil{return ErrPersistentLedger}
 		var storedRoot string
