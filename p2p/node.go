@@ -33,6 +33,7 @@ var (
 	ErrPeerExists = errors.New("peer is already connected")
 	ErrGenesisMismatch = errors.New("peer belongs to a different genesis configuration")
 	ErrPeerLimit = errors.New("peer admission limit reached")
+	ErrOutboundRateLimit = errors.New("outbound peer dial rate limit reached")
 )
 
 type Message struct {
