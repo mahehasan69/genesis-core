@@ -49,7 +49,7 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 	totalBytes:=0
 	for _,tx:=range transactions {
 		if err:=tx.Verify();err!=nil{return Block{},err}
-		if tx.Action>ActionWithdraw{return Block{},ErrUnsupportedTransactionAction}
+		if tx.Action>ActionSetCommission{return Block{},ErrUnsupportedTransactionAction}
 		if tx.Action!=ActionTransfer&&(tx.Version!=TransactionVersionEconomic||p.ChainID==""){return Block{},ErrUnsupportedTransactionAction}
 		if p.ChainID != "" && ((tx.Version != TransactionVersionChainBound && tx.Version != TransactionVersionEconomic) || tx.ChainID != p.ChainID) {
 			return Block{}, ErrTransactionChainMismatch
@@ -93,7 +93,7 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 			SenderBalanceBefore:sender.Balance,SenderBalanceAfter:sender.Balance,
 			RecipientBalanceBefore:func()uint64{if tx.Action==ActionTransfer{return recipient.Balance};return 0}(),RecipientBalanceAfter:func()uint64{if tx.Action==ActionTransfer{return recipient.Balance};return 0}(),
 		}
-		if self { receipt.Code=ReceiptCodeSelfTransfer } else if tx.Action==ActionBond { receipt.Code=ReceiptCodeBond } else if tx.Action==ActionUnbond { receipt.Code=ReceiptCodeUnbond } else if tx.Action==ActionWithdraw { receipt.Code=ReceiptCodeWithdraw }
+		if self { receipt.Code=ReceiptCodeSelfTransfer } else if tx.Action==ActionBond { receipt.Code=ReceiptCodeBond } else if tx.Action==ActionUnbond { receipt.Code=ReceiptCodeUnbond } else if tx.Action==ActionWithdraw { receipt.Code=ReceiptCodeWithdraw } else if tx.Action==ActionSetCommission { receipt.Code=ReceiptCodeSetCommission }
 		sender.Balance-=totalDebit
 		sender.Nonce=tx.Nonce
 		if tx.Action==ActionTransfer&&!self { recipient.Balance+=tx.Amount }
