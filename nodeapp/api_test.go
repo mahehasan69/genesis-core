@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"github.com/mahehasan69/genesis-core/core"
 	"github.com/mahehasan69/genesis-core/economics"
@@ -130,6 +131,12 @@ func TestReadOnlyChainQueryEndpoints(t *testing.T) {
 	var quote core.FeeQuote
 	if err := json.Unmarshal(quoteRecorder.Body.Bytes(),&quote); err != nil { t.Fatal(err) }
 	if quote.BaseFeePerUnit != core.DefaultFeePolicy().BaseFeePerUnit || quote.EstimatedFee==0 { t.Fatalf("unexpected fee quote: %+v",quote) }
+	governanceTx:=core.Transaction{Nonce:1}
+	if err:=governanceTx.SignGovernanceForChain(aliceKey,chainID,core.ActionSubmitProposal,alice,10,[]byte("proposal"),1000,0);err!=nil{t.Fatal(err)}
+	governanceBody,err:=json.Marshal(governanceTx);if err!=nil{t.Fatal(err)}
+	governanceQuoteRecorder:=httptest.NewRecorder()
+	api.handler().ServeHTTP(governanceQuoteRecorder,httptest.NewRequest(http.MethodPost,"/fee-quote",bytes.NewReader(governanceBody)))
+	if governanceQuoteRecorder.Code!=http.StatusOK{t.Fatalf("governance fee quote returned %d: %s",governanceQuoteRecorder.Code,governanceQuoteRecorder.Body.String())}
 	stakingTx:=core.Transaction{Recipient:bob,Amount:5,Nonce:1}
 	if err:=stakingTx.SignEconomicForChain(aliceKey,chainID,core.ActionBond,1000,0);err!=nil{t.Fatal(err)}
 	stakingBody,err:=json.Marshal(stakingTx);if err!=nil{t.Fatal(err)}
@@ -145,7 +152,7 @@ func TestReadOnlyChainQueryEndpoints(t *testing.T) {
 }
 
 
-func TestEconomicStatusEndpointSeparatesCanonicalStakingFromGovernanceSidecar(t *testing.T){
+func TestEconomicStatusEndpointReportsCanonicalGovernanceSeparatelyFromLegacySidecar(t *testing.T){
 	dir:=t.TempDir()
 	store,err:=economics.OpenStore(filepath.Join(dir,"economics.json"));if err!=nil{t.Fatal(err)}
 	validator:=make(ed25519.PublicKey,ed25519.PublicKeySize);validator[0]=1
@@ -161,7 +168,7 @@ func TestEconomicStatusEndpointSeparatesCanonicalStakingFromGovernanceSidecar(t 
 	if recorder.Code!=http.StatusOK{t.Fatalf("economics status returned %d: %s",recorder.Code,recorder.Body.String())}
 	var response map[string]any
 	if err=json.Unmarshal(recorder.Body.Bytes(),&response);err!=nil{t.Fatal(err)}
-	if response["canonical_staking"]!=true||response["canonical_governance"]!=false||response["integration_status"]!="staking-canonical; governance-application-sidecar"||response["bonded_stake"]!=float64(0)||response["height"]!=float64(0){t.Fatalf("sidecar staking leaked into canonical status: %+v",response)}
+	if response["canonical_staking"]!=true||response["canonical_governance"]!=true||response["integration_status"]!="staking-and-governance-canonical"||response["bonded_stake"]!=float64(0)||response["height"]!=float64(0)||response["proposals"]!=float64(0)||response["legacy_sidecar_proposals"]!=float64(0){t.Fatalf("sidecar staking leaked into canonical status: %+v",response)}
 }
 
 
