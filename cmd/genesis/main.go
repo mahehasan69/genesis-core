@@ -57,6 +57,7 @@ func run(args []string) error {
 	case "bond": return stakingAction(args[1:],core.ActionBond)
 	case "unbond": return stakingAction(args[1:],core.ActionUnbond)
 	case "withdraw": return stakingAction(args[1:],core.ActionWithdraw)
+	case "commission": return stakingAction(args[1:],core.ActionSetCommission)
 	case "help","-h","--help": usage();return nil
 	default: usage();return fmt.Errorf("unknown command %q",args[0])
 	}
@@ -64,7 +65,7 @@ func run(args []string) error {
 
 func usage() {
 	fmt.Println("Genesis Core — experimental local node")
-	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, economics, account, proof, tx-proof, receipt-proof, verify-headers, verify-finality, block, block-header, blocks, transaction, receipt, block-summary, wallet, transfer, bond, unbond, withdraw")
+	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, economics, account, proof, tx-proof, receipt-proof, verify-headers, verify-finality, block, block-header, blocks, transaction, receipt, block-summary, wallet, transfer, bond, unbond, withdraw, commission")
 	fmt.Println("Use 'genesis <command> -h' for command flags.")
 }
 
@@ -347,20 +348,22 @@ func transfer(args []string) error {
 
 
 func stakingAction(args []string, action core.TransactionAction) error {
-	command := map[core.TransactionAction]string{core.ActionBond:"bond",core.ActionUnbond:"unbond",core.ActionWithdraw:"withdraw"}[action]
+	command := map[core.TransactionAction]string{core.ActionBond:"bond",core.ActionUnbond:"unbond",core.ActionWithdraw:"withdraw",core.ActionSetCommission:"commission"}[action]
 	if command=="" { return errors.New("unsupported staking action") }
 	fs:=flag.NewFlagSet(command,flag.ContinueOnError)
 	keyPath:=fs.String("key-file","wallet.key","encrypted wallet file")
 	passwordEnv:=fs.String("password-env","GENESIS_WALLET_PASSWORD","environment variable containing the wallet password")
 	validatorText:=fs.String("validator","","validator public key in lowercase hex")
-	amount:=fs.Uint64("amount",0,"staking amount")
+	valueFlag:="amount";valueHelp:="staking amount";if action==core.ActionSetCommission{valueFlag="commission-ppm";valueHelp="validator commission in parts per million"}
+	amount:=fs.Uint64(valueFlag,0,valueHelp)
 	nonce:=fs.Uint64("nonce",0,"next sender nonce")
 	chainID:=fs.String("chain-id","","transaction signing chain identifier; empty reads the node's chain ID")
 	feeCap:=fs.Uint64("fee-cap",1000,"maximum fee per resource unit")
 	tip:=fs.Uint64("tip",0,"priority tip per resource unit")
 	api:=fs.String("api","http://127.0.0.1:8545","node HTTP API base URL")
 	if err:=fs.Parse(args);err!=nil{return err}
-	if *amount==0{return errors.New("positive amount is required")}
+	if *amount==0&&action!=core.ActionSetCommission{return errors.New("positive amount is required")}
+	if action==core.ActionSetCommission&&*amount>1_000_000{return errors.New("commission must be between 0 and 1000000 ppm")}
 	if err:=validatePublicKeyHex(*validatorText);err!=nil{return fmt.Errorf("--validator %w",err)}
 	validator,_:=hex.DecodeString(*validatorText)
 	keyText,err:=os.ReadFile(*keyPath);if err!=nil{return err}
