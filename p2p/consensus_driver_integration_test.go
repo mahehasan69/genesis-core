@@ -30,6 +30,7 @@ func TestFourValidatorDriversReachCommitOverAuthenticatedTCP(t *testing.T) {
 	services := make([]*Service, count)
 	drivers := make([]*consensus.Driver, count)
 	commits := make([]atomic.Int32, count)
+	certificates := make([]atomic.Int32, count)
 	prevoteCounts := make([]atomic.Int32, count)
 	precommitCounts := make([]atomic.Int32, count)
 	processErrors := make(chan error, 128)
@@ -74,6 +75,13 @@ func TestFourValidatorDriversReachCommitOverAuthenticatedTCP(t *testing.T) {
 				commits[idx].Add(1)
 				return nil
 			},
+			LoadCommitCertificate: driver.CommitCertificate,
+			ProcessCommitCertificate: func(certificate consensus.CommitCertificate) error {
+				if err := certificate.Verify(set); err != nil { return err }
+				if certificate.BlockHash != "network-block-1" || certificate.Height != 1 { return consensus.ErrInvalidCommitCertificate }
+				certificates[idx].Add(1)
+				return nil
+			},
 		})
 		if serviceErr != nil { t.Fatal(serviceErr) }
 		services[i] = service
@@ -116,6 +124,9 @@ func TestFourValidatorDriversReachCommitOverAuthenticatedTCP(t *testing.T) {
 				precommitCounts[0].Load(), precommitCounts[1].Load(), precommitCounts[2].Load(), precommitCounts[3].Load(),
 				drainConsensusErrors(processErrors))
 		}
+		deadline := time.Now().Add(5*time.Second)
+		for certificates[i].Load()==0 && time.Now().Before(deadline) { time.Sleep(10*time.Millisecond) }
+		if certificates[i].Load()==0 { t.Fatalf("validator %d did not receive verified commit certificate",i) }
 		snapshot := drivers[i].Snapshot()
 		if snapshot.CommittedHash != "network-block-1" {
 			t.Fatalf("validator %d durable state did not commit: %+v", i, snapshot)
