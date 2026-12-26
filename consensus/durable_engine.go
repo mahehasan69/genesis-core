@@ -399,6 +399,12 @@ func (d *DurableRoundEngine) Evidence() []EquivocationEvidence {
 	return d.engine.Evidence()
 }
 
+func (d *DurableRoundEngine) ProposalEvidence() []ProposalEquivocationEvidence {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.engine.ProposalEvidence()
+}
+
 
 // ReconcileCommittedBlock must be called by the application before resuming
 // validator duties. It compares the durable consensus decision with the
