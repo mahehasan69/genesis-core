@@ -58,7 +58,7 @@ type PersistentLedger struct {
 	persist func(string, persistentLedgerState) error
 }
 
-func cloneGenesisValidators(src []GenesisValidator) []GenesisValidator { out:=make([]GenesisValidator,len(src));for i,v:=range src{out[i]=GenesisValidator{PublicKey:append([]byte(nil),v.PublicKey...),Power:v.Power}};return out }
+func cloneGenesisValidators(src []GenesisValidator) []GenesisValidator { if len(src)==0{return nil};out:=make([]GenesisValidator,len(src));for i,v:=range src{out[i]=GenesisValidator{PublicKey:append([]byte(nil),v.PublicKey...),Power:v.Power}};return out }
 
 func cloneAllocations(src map[string]uint64) map[string]uint64 {
 	out := make(map[string]uint64, len(src))
