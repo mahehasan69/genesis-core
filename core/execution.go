@@ -167,5 +167,5 @@ func (l *Ledger) ExecutionSummary(height uint64) (ExecutionSummary,error) {
 
 func EstimateResourceUnits(tx Transaction) uint64 {
 	if tx.Action != ActionTransfer { return executionUnits(false) }
-	return executionUnits(AccountID(tx.Sender)==AccountID(tx.Recipient))
+	return executionUnits(tx.Action==ActionTransfer&&AccountID(tx.Sender)==AccountID(tx.Recipient))
 }
