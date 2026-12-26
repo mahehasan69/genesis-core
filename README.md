@@ -224,4 +224,8 @@ Canonical ledger execution now supports signed chain-bound bond, unbond and matu
 
 ## Canonical staking transactions (v8.4)
 
-Chain-bound wallets can submit signed `bond`, `unbond`, and `withdraw` actions. The ledger independently executes each staking transition, commits the resulting economic state root in the block header, accounts for fees and liquid-balance changes, and reconstructs staking state from canonical block history on restart. See [Canonical Staking Execution v8.4](docs/CANONICAL-STAKING-EXECUTION-v8.4.md). Block reward issuance, canonical slashing, automatic stake-to-validator-set activation, and consensus-integrated governance remain unfinished; block-reward configurations are rejected until reward execution is implemented.
+Chain-bound wallets can submit signed `bond`, `unbond`, and `withdraw` actions. The ledger independently executes each staking transition, commits the resulting economic state root in the block header, accounts for fees and liquid-balance changes, and reconstructs staking state from canonical block history on restart. See [Canonical Staking Execution v8.4](docs/CANONICAL-STAKING-EXECUTION-v8.4.md). Canonical block rewards and issuance are now integrated with stake-weighted validator/delegator distribution and maximum-supply enforcement. Canonical slashing, automatic stake-to-validator-set activation, and consensus-integrated governance remain unfinished.
+
+## Canonical validator rewards (v8.5)
+
+The genesis economic policy can configure a per-block reward, community tax, commission ceiling, and maximum supply. The ledger derives the eligible validator set from post-staking state, distributes rewards deterministically to validators and delegators, credits the community pool, and commits the resulting economic state root. A block cannot mint above the configured maximum or mint without an eligible validator. See [Canonical Validator Rewards v8.5](docs/CANONICAL-VALIDATOR-REWARDS-v8.5.md).
