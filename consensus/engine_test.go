@@ -178,3 +178,18 @@ func TestNilVoteQuorumDoesNotLockOrCommitAndAdvancesByTimeout(t *testing.T) {
 	}
 	if engine.Round() != 1 { t.Fatalf("expected round 1 after timeout certificate, got %d", engine.Round()) }
 }
+
+
+func TestNilAndNonNilVotesAreEquivocationAtSameRoundStep(t *testing.T) {
+	engine, keys, _ := makeEngine(t)
+	nilVote := makeVote(t, keys[0], 0, Prevote, "")
+	if _, err := engine.AddVote(nilVote); err != nil { t.Fatalf("first nil prevote rejected: %v", err) }
+	conflict := makeVote(t, keys[0], 0, Prevote, "block-A")
+	if _, err := engine.AddVote(conflict); !errors.Is(err, ErrEquivocation) {
+		t.Fatalf("nil/non-nil conflicting vote was not detected: %v", err)
+	}
+	evidence := engine.Evidence()
+	if len(evidence) != 1 || !evidence[0].First.IsNil() || evidence[0].Second.IsNil() {
+		t.Fatalf("nil/non-nil equivocation evidence missing: %+v", evidence)
+	}
+}
