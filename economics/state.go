@@ -10,6 +10,7 @@ import (
 type State struct {
 	Height uint64 `json:"height"`
 	Delegations map[string]map[string]uint64 `json:"delegations"` // owner account ID -> validator public-key hex -> active stake
+	Commissions map[string]uint32 `json:"commissions"`
 	Unbondings []UnbondingEntry `json:"unbondings"`
 	CommunityPool uint64 `json:"community_pool"`
 	MintedSupply uint64 `json:"minted_supply"`
@@ -28,12 +29,14 @@ type SlashResult struct {
 }
 
 func NewState() State {
-	return State{Delegations:make(map[string]map[string]uint64),Unbondings:[]UnbondingEntry{}}
+	return State{Delegations:make(map[string]map[string]uint64),Commissions:make(map[string]uint32),Unbondings:[]UnbondingEntry{}}
 }
 
 func (s State) clone() State {
 	out:=s
 	out.Delegations=make(map[string]map[string]uint64,len(s.Delegations))
+	out.Commissions=make(map[string]uint32,len(s.Commissions))
+	for validator,commission:=range s.Commissions{out.Commissions[validator]=commission}
 	for owner,positions:=range s.Delegations{
 		copyPositions:=make(map[string]uint64,len(positions))
 		for validator,amount:=range positions{copyPositions[validator]=amount}
