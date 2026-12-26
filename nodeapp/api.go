@@ -17,6 +17,8 @@ import (
 	"github.com/mahehasan69/genesis-core/economics"
 )
 
+const MaxGovernanceProposalOffset = 10000
+
 type APIServer struct {
 	runtime *Runtime
 	server *http.Server
@@ -69,13 +71,21 @@ func (a *APIServer) handler() http.Handler {
 
 	mux.HandleFunc("/governance/proposals",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		limit:=50
+		offset:=0
+		if raw:=r.URL.Query().Get("limit");raw!=""{parsed,parseErr:=strconv.Atoi(raw);if parseErr!=nil||parsed<1||parsed>100{http.Error(w,"limit must be between 1 and 100",http.StatusBadRequest);return};limit=parsed}
+		if raw:=r.URL.Query().Get("offset");raw!=""{parsed,parseErr:=strconv.Atoi(raw);if parseErr!=nil||parsed<0||parsed>MaxGovernanceProposalOffset{http.Error(w,"invalid proposal offset",http.StatusBadRequest);return};offset=parsed}
 		state,err:=a.runtime.Ledger.EconomicStateSnapshot()
 		if err!=nil{http.Error(w,err.Error(),http.StatusServiceUnavailable);return}
 		proposals:=make([]economics.Proposal,0,len(state.Governance.Proposals))
-		for _,proposal:=range state.Governance.Proposals{proposal.Payload=append([]byte(nil),proposal.Payload...);proposals=append(proposals,proposal)}
+		for _,proposal:=range state.Governance.Proposals{proposal.Payload=nil;proposals=append(proposals,proposal)}
 		sort.Slice(proposals,func(i,j int)bool{return proposals[i].ID<proposals[j].ID})
+		total:=len(proposals)
+		if offset>total{offset=total}
+		end:=offset+limit;if end>total{end=total}
+		page:=proposals[offset:end]
 		root,err:=state.Governance.Root();if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
-		writeJSON(w,map[string]any{"height":state.Height,"governance_root":root,"proposals":proposals})
+		writeJSON(w,map[string]any{"height":state.Height,"governance_root":root,"total":total,"offset":offset,"limit":limit,"proposals":page})
 	})
 	mux.HandleFunc("/governance/proposal",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
