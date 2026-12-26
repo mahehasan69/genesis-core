@@ -106,6 +106,7 @@ func (tx Transaction) Verify() error {
 	if tx.Version == TransactionVersionChainBound && (tx.ChainID == "" || len(tx.ChainID) > 256 || tx.TipPerUnit > tx.FeeCapPerUnit) { return ErrInvalidFeeFields }
 	if tx.Version == TransactionVersionEconomic && (tx.ChainID == "" || len(tx.ChainID) > 256 || tx.TipPerUnit > tx.FeeCapPerUnit || tx.Action > ActionSetCommission) { return ErrInvalidFeeFields }
 	if tx.Version == TransactionVersionGovernance && (tx.ChainID==""||len(tx.ChainID)>256||tx.TipPerUnit>tx.FeeCapPerUnit||tx.Action<ActionSubmitProposal||tx.Action>ActionVote){return ErrInvalidFeeFields}
+	if tx.Version == TransactionVersionEvidence && (tx.ChainID==""||len(tx.ChainID)>256||tx.TipPerUnit>tx.FeeCapPerUnit||tx.Action!=ActionReportDoubleSign||len(tx.Payload)==0||len(tx.Payload)>65536||tx.Amount!=1){return ErrInvalidFeeFields}
 	if tx.Version != TransactionVersionEconomic && tx.Version != TransactionVersionGovernance && tx.Version != TransactionVersionEvidence && tx.Action != ActionTransfer { return ErrInvalidFeeFields }
 	if tx.Version==TransactionVersionGovernance { if tx.Action==ActionSubmitProposal&&(len(tx.Payload)==0||len(tx.Payload)>65536||tx.Amount==0){return ErrInvalidFeeFields};if tx.Action==ActionVote&&(len(tx.Payload)!=0||tx.Amount<1||tx.Amount>3){return ErrInvalidFeeFields} } else if tx.Version!=TransactionVersionEvidence && len(tx.Payload)!=0 { return ErrInvalidFeeFields }
 	if len(tx.Sender) != ed25519.PublicKeySize || len(tx.Recipient) != ed25519.PublicKeySize {
