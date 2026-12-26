@@ -22,7 +22,7 @@ func CalculateGenesisHashWithEconomicPolicy(chainID string,allocations map[strin
 	base,err:=CalculateGenesisHashWithValidatorsAndFeePolicy(chainID,allocations,validators,feePolicy)
 	if err!=nil{return "",err}
 	baseBytes,err:=hex.DecodeString(base);if err!=nil||len(baseBytes)!=32{return "",ErrInvalidGenesisConfig}
-	data:=[]byte("GENESIS-GENESIS-ECONOMICS-v3")
+	data:=[]byte("GENESIS-GENESIS-ECONOMICS-v4")
 	data=append(data,baseBytes...)
 	data=append(data,[]byte(emptyEconomicStateRoot())...)
 	data=append(data,0)
@@ -31,7 +31,7 @@ func CalculateGenesisHashWithEconomicPolicy(chainID string,allocations map[strin
 		uint64(policy.SlashDoubleSignPPM),uint64(policy.SlashDowntimePPM),uint64(policy.SlashBurnPPM),
 		policy.BlockReward,uint64(policy.CommunityTaxPPM),uint64(policy.MaxCommissionPPM),policy.MaxSupply,
 		policy.GovernanceDeposit,policy.GovernanceVotingBlocks,uint64(policy.GovernanceQuorumPPM),
-		uint64(policy.GovernancePassPPM),policy.GovernanceTimelockBlocks,
+		uint64(policy.GovernancePassPPM),policy.GovernanceTimelockBlocks,policy.DoubleSignJailBlocks,
 	}
 	var encoded [8]byte
 	for _,value:=range values{binary.BigEndian.PutUint64(encoded[:],value);data=append(data,encoded[:]...)}
