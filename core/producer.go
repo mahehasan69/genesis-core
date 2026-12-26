@@ -38,8 +38,8 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 	previous,err:=p.Ledger.BlockByHeight(height)
 	if err!=nil { return Block{},err }
 	if timestamp<previous.Timestamp { return Block{},ErrInvalidBlockTimestamp }
-	economicRoot:=p.Ledger.EconomicStateRoot()
-	if economicRoot!=previous.Header().EconomicStateRoot{return Block{},ErrInvalidBlock}
+	economicRoot,err:=p.Ledger.EconomicStateRootForTransactions(transactions,height+1)
+	if err!=nil{return Block{},err}
 	if p.Limits.MaxTransactions>0 && len(transactions)>p.Limits.MaxTransactions { return Block{},ErrBlockProductionLimit }
 	accounts:=make(map[string]Account)
 	loaded:=make(map[string]bool)
@@ -49,7 +49,8 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 	totalBytes:=0
 	for _,tx:=range transactions {
 		if err:=tx.Verify();err!=nil{return Block{},err}
-		if tx.Action!=ActionTransfer{return Block{},ErrUnsupportedTransactionAction}
+		if tx.Action>ActionWithdraw{return Block{},ErrUnsupportedTransactionAction}
+		if tx.Action!=ActionTransfer&&(tx.Version!=TransactionVersionEconomic||p.ChainID==""){return Block{},ErrUnsupportedTransactionAction}
 		if p.ChainID != "" && ((tx.Version != TransactionVersionChainBound && tx.Version != TransactionVersionEconomic) || tx.ChainID != p.ChainID) {
 			return Block{}, ErrTransactionChainMismatch
 		}
@@ -63,19 +64,19 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 		recipientID:=AccountID(tx.Recipient)
 		if !loaded[recipientID] { accounts[recipientID]=p.Ledger.Account(recipientID);loaded[recipientID]=true }
 		recipient:=accounts[recipientID]
-		self:=senderID==recipientID
+		self:=tx.Action==ActionTransfer&&senderID==recipientID
 		units:=EstimateResourceUnits(tx)
 		quote:=FeeQuote{ResourceUnits:units}
 		if p.ChainID!="" { quote,err=p.FeePolicy.Quote(tx,units);if err!=nil{return Block{},err} }
 		totalDebit:=quote.EstimatedFee
-		if !self { if math.MaxUint64-totalDebit<tx.Amount{return Block{},ErrFeeOverflow};totalDebit+=tx.Amount }
+		if (tx.Action==ActionTransfer&&!self)||tx.Action==ActionBond { if math.MaxUint64-totalDebit<tx.Amount{return Block{},ErrFeeOverflow};totalDebit+=tx.Amount }
 		if sender.Balance<totalDebit{return Block{},ErrInsufficientFunds}
-		if !self && math.MaxUint64-recipient.Balance<tx.Amount{return Block{},ErrInvalidAmount}
+		if tx.Action==ActionTransfer&&!self&&math.MaxUint64-recipient.Balance<tx.Amount{return Block{},ErrInvalidAmount}
 		producerID:=AccountID(p.ProducerPublicKey)
 		if quote.PriorityFee>0 && len(p.ProducerPublicKey)!=32{return Block{},ErrInvalidBlock}
 		producer:=accounts[producerID]
 		if quote.PriorityFee>0 {
-			if producerID==recipientID && !self {
+			if tx.Action==ActionTransfer&&producerID==recipientID&&!self {
 				if math.MaxUint64-recipient.Balance<tx.Amount || math.MaxUint64-(recipient.Balance+tx.Amount)<quote.PriorityFee{return Block{},ErrFeeOverflow}
 			} else if producerID!=senderID && math.MaxUint64-producer.Balance<quote.PriorityFee{return Block{},ErrFeeOverflow}
 		}
@@ -92,16 +93,16 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 			SenderBalanceBefore:sender.Balance,SenderBalanceAfter:sender.Balance,
 			RecipientBalanceBefore:recipient.Balance,RecipientBalanceAfter:recipient.Balance,
 		}
-		if self { receipt.Code=ReceiptCodeSelfTransfer }
+		if self { receipt.Code=ReceiptCodeSelfTransfer } else if tx.Action==ActionBond { receipt.Code=ReceiptCodeBond } else if tx.Action==ActionUnbond { receipt.Code=ReceiptCodeUnbond } else if tx.Action==ActionWithdraw { receipt.Code=ReceiptCodeWithdraw }
 		sender.Balance-=totalDebit
 		sender.Nonce=tx.Nonce
-		if !self { recipient.Balance+=tx.Amount }
+		if tx.Action==ActionTransfer&&!self { recipient.Balance+=tx.Amount }
 		if quote.PriorityFee>0 {
-			if producerID==senderID { sender.Balance+=quote.PriorityFee } else if producerID==recipientID && !self { recipient.Balance+=quote.PriorityFee } else { producer.Balance+=quote.PriorityFee;accounts[producerID]=producer }
+			if producerID==senderID { sender.Balance+=quote.PriorityFee } else if tx.Action==ActionTransfer&&producerID==recipientID&&!self { recipient.Balance+=quote.PriorityFee } else { producer.Balance+=quote.PriorityFee;accounts[producerID]=producer }
 		}
-		if !self { accounts[recipientID]=recipient }
+		if tx.Action==ActionTransfer&&!self { accounts[recipientID]=recipient }
 		receipt.SenderBalanceAfter=sender.Balance
-		if self { receipt.RecipientBalanceAfter=sender.Balance } else { receipt.RecipientBalanceAfter=recipient.Balance }
+		if self { receipt.RecipientBalanceAfter=sender.Balance } else if tx.Action==ActionTransfer { receipt.RecipientBalanceAfter=recipient.Balance }
 		receipts=append(receipts,receipt)
 		accounts[senderID]=sender
 	}
