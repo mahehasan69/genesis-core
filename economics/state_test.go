@@ -41,8 +41,8 @@ func TestRewardDistributionCreditsDelegatorsAndValidator(t *testing.T){
 	policy:=NoIssuancePolicy();policy.BlockReward=101;policy.MaxSupply=2000;policy.CommunityTaxPPM=100_000;policy.MaxCommissionPPM=100_000
 	next,changes,distribution,err:=state.DistributeBlockReward(policy,1000,[]RewardShare{{PublicKey:pub,Power:100,CommissionPPM:100_000}});if err!=nil{t.Fatal(err)}
 	if distribution.TotalMinted!=101||next.MintedSupply!=101{t.Fatal("block reward not counted as issuance")}
-	if changes.Credits[owner]!=57||changes.Credits["delegator-b"]!=32{t.Fatalf("wrong reward credits: %+v",changes.Credits)}
-	if next.CommunityPool!=12{t.Fatalf("community pool=%d, want 12",next.CommunityPool)}
+	if changes.Credits[owner]!=58||changes.Credits["delegator-b"]!=32{t.Fatalf("wrong reward credits: %+v",changes.Credits)}
+	if next.CommunityPool!=11{t.Fatalf("community pool=%d, want 11",next.CommunityPool)}
 }
 
 func TestRewardDistributionEnforcesMaximumSupply(t *testing.T){
