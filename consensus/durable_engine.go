@@ -38,6 +38,7 @@ type durableEngineState struct {
 	Precommits map[uint64][]Vote
 	Seen map[string]Vote
 	Evidence []EquivocationEvidence
+	ProposalEvidence []ProposalEquivocationEvidence
 	Timeouts map[uint64][]TimeoutMessage
 	TimeoutCertificates map[uint64]TimeoutCertificate
 	TimeoutEvidence []TimeoutEquivocationEvidence
@@ -48,7 +49,7 @@ type durableEnvelope struct {
 	SHA256 string
 }
 
-const durableEngineVersion = 5
+const durableEngineVersion = 6
 
 var (
 	ErrDurableState = errors.New("invalid durable consensus state")
@@ -59,12 +60,7 @@ var (
 
 func cloneProposal(p *Proposal) *Proposal {
 	if p == nil { return nil }
-	out := *p
-	out.ProposerPublicKey = append([]byte(nil), p.ProposerPublicKey...)
-	out.Signature = append([]byte(nil), p.Signature...)
-	if p.TimeoutCertificate != nil { tc := cloneTimeoutCertificate(*p.TimeoutCertificate); out.TimeoutCertificate = &tc }
-	out.ValidRoundVotes = make([]Vote, len(p.ValidRoundVotes))
-	for i, v := range p.ValidRoundVotes { out.ValidRoundVotes[i] = cloneVote(v) }
+	out := cloneProposalValue(*p)
 	return &out
 }
 
@@ -87,6 +83,7 @@ func cloneRoundEngine(e *RoundEngine) *RoundEngine {
 	out.seen = make(map[string]Vote, len(e.seen))
 	for k, v := range e.seen { out.seen[k] = cloneVote(v) }
 	out.evidence = make([]EquivocationEvidence, len(e.evidence))
+	out.proposalEvidence = e.ProposalEvidence()
 	out.timeouts = make(map[uint64][]TimeoutMessage, len(e.timeouts))
 	out.timeoutCertificates = make(map[uint64]TimeoutCertificate, len(e.timeoutCertificates))
 	for round, messages := range e.timeouts {
@@ -107,7 +104,7 @@ func stateFromEngine(e *RoundEngine) durableEngineState {
 		Round: e.round, ValidatorSet: e.set.Fingerprint(), Proposal: cloneProposal(e.proposal),
 		LockedHash: e.lockedHash, LockedRound: e.lockedRound, CommittedHash: e.committedHash,
 		Prevotes: cloneVoteMap(e.prevotes), Precommits: cloneVoteMap(e.precommits),
-		Seen: make(map[string]Vote, len(e.seen)), Evidence: make([]EquivocationEvidence, len(e.evidence)),
+		Seen: make(map[string]Vote, len(e.seen)), Evidence: make([]EquivocationEvidence, len(e.evidence)), ProposalEvidence: e.ProposalEvidence(),
 		Timeouts: make(map[uint64][]TimeoutMessage, len(e.timeouts)), TimeoutCertificates: make(map[uint64]TimeoutCertificate, len(e.timeoutCertificates)),
 		TimeoutEvidence: e.TimeoutEvidence(),
 	}
@@ -170,6 +167,16 @@ func recoverDurableState(path string, set *ValidatorSet) (*RoundEngine, error) {
 	e.proposal = cloneProposal(s.Proposal)
 	if e.proposal != nil {
 		if e.proposal.Round != e.round || e.proposal.Verify(set, e.chainID, e.height) != nil { return nil, ErrDurableState }
+	}
+	e.proposalEvidence = make([]ProposalEquivocationEvidence, len(s.ProposalEvidence))
+	for i, item := range s.ProposalEvidence {
+		a, b := item.First, item.Second
+		if a.Verify(set, e.chainID, e.height) != nil || b.Verify(set, e.chainID, e.height) != nil ||
+			a.Round != b.Round || string(a.ProposerPublicKey) != string(b.ProposerPublicKey) ||
+			a.BlockHash == b.BlockHash || a.Round > s.Round {
+			return nil, ErrDurableState
+		}
+		e.proposalEvidence[i] = ProposalEquivocationEvidence{First: cloneProposalValue(a), Second: cloneProposalValue(b)}
 	}
 	e.seen = make(map[string]Vote, len(s.Seen))
 	for k, v := range s.Seen {
@@ -316,9 +323,11 @@ func (d *DurableRoundEngine) AcceptProposal(p Proposal, validateBlock func(strin
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	next := cloneRoundEngine(d.engine)
-	if err := next.AcceptProposal(p, validateBlock); err != nil { return err }
+	transitionErr := next.AcceptProposal(p, validateBlock)
+	if transitionErr != nil && !errors.Is(transitionErr, ErrEquivocation) { return transitionErr }
 	if err := d.persistNext(next); err != nil { return err }
 	d.engine = next
+	if transitionErr != nil { return transitionErr }
 	return nil
 }
 
