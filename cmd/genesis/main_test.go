@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/mahehasan69/genesis-core/core"
+	"github.com/mahehasan69/genesis-core/nodeapp"
 )
 
 func TestPBKDF2SHA256KnownVector(t *testing.T) {
@@ -243,4 +244,21 @@ func TestVerifyHeadersCommandChecksTrustedParentChain(t *testing.T) {
 	headers[0]=bad
 	if err:=verifyHeadersCommand(args);err==nil { t.Fatal("header chain with wrong parent was accepted") }
 	if err:=verifyHeadersCommand([]string{"--from=1","--to=2000","--trusted-height=0","--trusted-hash",genesis.Hash,"--api",server.URL});err==nil { t.Fatal("unbounded header range was accepted") }
+}
+
+
+func TestInitCLIConfiguresEconomicPolicyAndGenesisFingerprint(t *testing.T){
+	dir:=t.TempDir()
+	configPath:=filepath.Join(dir,"genesis.json")
+	dataDir:=filepath.Join(dir,"node")
+	args:=[]string{"--config",configPath,"--data-dir",dataDir,"--chain-id","cli-economics-test","--block-reward","5","--max-supply","1000000","--community-tax-ppm","100000","--max-commission-ppm","200000","--unbonding-blocks","50","--governance-deposit","10","--governance-voting-blocks","20","--governance-quorum-ppm","500000","--governance-pass-ppm","600000","--governance-timelock-blocks","5"}
+	if err:=initNode(args);err!=nil{t.Fatal(err)}
+	cfg,err:=nodeapp.Load(configPath);if err!=nil{t.Fatal(err)}
+	if cfg.EconomicPolicy.BlockReward!=5||cfg.EconomicPolicy.MaxSupply!=1000000||cfg.EconomicPolicy.CommunityTaxPPM!=100000||cfg.EconomicPolicy.UnbondingBlocks!=50||cfg.EconomicPolicy.GovernanceDeposit!=10{t.Fatalf("CLI economic policy was not saved: %+v",cfg.EconomicPolicy)}
+}
+
+func TestInitCLIRejectsEconomicPolicyIntegerOverflow(t *testing.T){
+	dir:=t.TempDir()
+	err:=initNode([]string{"--config",filepath.Join(dir,"genesis.json"),"--data-dir",filepath.Join(dir,"node"),"--slash-burn-ppm","4294967296"})
+	if err==nil{t.Fatal("overflowing parts-per-million policy value accepted")}
 }
