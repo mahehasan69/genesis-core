@@ -216,7 +216,7 @@ func (s State) UnjailValidator(owner string,validator ed25519.PublicKey,height u
 	key:=hex.EncodeToString(validator)
 	record,ok:=s.JailedValidators[key]
 	if !ok||record.UnjailedAtHeight!=0{return State{},ErrValidatorNotJailed}
-	if height<record.JailedUntilHeight{return State{},ErrJailPeriodActive}
+	if height<=record.JailedUntilHeight{return State{},ErrJailPeriodActive}
 	if s.Delegations[key][key]<policy.MinSelfBond{return State{},ErrInsufficientSelfBond}
 	next:=s.clone();record.UnjailedAtHeight=height;next.JailedValidators[key]=record
 	return next,nil
