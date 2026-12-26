@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/mahehasan69/genesis-core/consensus"
+	"github.com/mahehasan69/genesis-core/core"
 	"github.com/mahehasan69/genesis-core/lightclient"
 )
 
@@ -21,6 +22,7 @@ var (
 	ErrInvalidState = errors.New("invalid finality store state")
 	ErrFinalityConflict = errors.New("conflicting finalized block at an existing height")
 	ErrFinalityGap = errors.New("finality entry is not the next sequential height")
+	ErrLedgerAheadOfFinality = errors.New("canonical ledger is ahead of the finalized block")
 )
 
 const storeVersion = 1
@@ -159,4 +161,29 @@ func (s *Store) Entries(from,to uint64) ([]lightclient.FinalizedHeader,error) {
 	s.mu.Lock();defer s.mu.Unlock()
 	if from<=s.cfg.TrustedHeight || to<from || to>s.latestHeight || to-from>=1000{return nil,ErrInvalidConfig}
 	return cloneEntries(s.entries[from-s.cfg.TrustedHeight-1:to-s.cfg.TrustedHeight]),nil
+}
+
+
+// ApplyFinalizedBlock is the finality-first canonical application path. It
+// verifies and archives the certificate before applying the block to the
+// ledger. If the process crashes after archive persistence, retrying this
+// method safely completes the ledger application.
+func (s *Store) ApplyFinalizedBlock(ledger core.LedgerStore, block core.Block, certificate consensus.CommitCertificate, transition *consensus.ValidatorSetTransition) error {
+	if ledger==nil || block.Height==0 || !block.VerifyHash() { return ErrInvalidState }
+	height:=ledger.Height()
+	if height>block.Height { return ErrLedgerAheadOfFinality }
+	if height==block.Height {
+		existing,err:=ledger.BlockByHeight(height)
+		if err!=nil{return err}
+		if existing.Hash!=block.Hash{return ErrFinalityConflict}
+	} else {
+		if height==^uint64(0) || height+1!=block.Height{return ErrFinalityGap}
+		tip,err:=ledger.BlockByHeight(height)
+		if err!=nil{return err}
+		if tip.Hash!=block.PreviousHash{return ErrFinalityConflict}
+	}
+	entry:=lightclient.FinalizedHeader{Header:block.Header(),Certificate:certificate,Transition:transition}
+	if err:=s.Append(entry);err!=nil{return err}
+	if height==block.Height{return nil}
+	return ledger.ApplyBlock(block)
 }
