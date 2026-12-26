@@ -3,6 +3,8 @@ package core
 import (
 	"errors"
 	"math"
+
+	"github.com/mahehasan69/genesis-core/economics"
 )
 
 var (
@@ -25,14 +27,16 @@ type Ledger struct {
 	feePolicy FeePolicy
 	genesisAllocations map[string]uint64
 	receipts map[string]TransactionReceipt
+	economicState economics.State
+	economicPolicy economics.Policy
 }
 
 func NewLedger(genesisAllocations map[string]uint64) *Ledger {
-	l := &Ledger{accounts: make(map[string]Account), blocks: make([]Block, 0), receipts: make(map[string]TransactionReceipt), genesisAllocations:cloneAllocations(genesisAllocations)}
+	l := &Ledger{accounts: make(map[string]Account), blocks: make([]Block, 0), receipts: make(map[string]TransactionReceipt), genesisAllocations:cloneAllocations(genesisAllocations), economicState:economics.NewState(), economicPolicy:economics.NoIssuancePolicy()}
 	for id, balance := range genesisAllocations {
 		l.accounts[id] = Account{Balance: balance}
 	}
-	genesis := Block{Height: 0, PreviousHash: "", Timestamp: 0, GenesisStateRoot: l.StateRoot(), EconomicStateRoot:emptyEconomicStateRoot()}
+	genesis := Block{Height: 0, PreviousHash: "", Timestamp: 0, GenesisStateRoot: l.StateRoot(), EconomicStateRoot:func()string{root,_:=l.economicState.Root();return root}()}
 	genesis.Hash = genesis.CalculateHash()
 	l.blocks = append(l.blocks, genesis)
 	return l
@@ -45,6 +49,7 @@ func NewLedgerForChain(chainID string, genesisAllocations map[string]uint64) (*L
 	ledger := NewLedger(genesisAllocations)
 	ledger.chainID = chainID
 	ledger.feePolicy = DefaultFeePolicy()
+	ledger.economicPolicy = economics.NoIssuancePolicy()
 	return ledger, nil
 }
 
@@ -93,7 +98,6 @@ func (l *Ledger) ApplyBlock(block Block) error {
 	if block.Timestamp < 0 || block.Timestamp < last.Timestamp {
 		return ErrInvalidBlockTimestamp
 	}
-	if block.Header().EconomicStateRoot!=last.Header().EconomicStateRoot{return ErrInvalidBlock}
 	if block.BaseFeePerUnit != l.feePolicy.BaseFeePerUnit { return ErrInvalidBlock }
 
 	next := make(map[string]Account, len(l.accounts))
@@ -104,7 +108,8 @@ func (l *Ledger) ApplyBlock(block Block) error {
 	orderedReceipts := make([]TransactionReceipt,0,len(block.Transactions))
 	for index, tx := range block.Transactions {
 		if err := tx.Verify(); err != nil { return err }
-		if tx.Action != ActionTransfer { return ErrUnsupportedTransactionAction }
+		if tx.Action > ActionWithdraw { return ErrUnsupportedTransactionAction }
+		if tx.Action != ActionTransfer && (l.chainID=="" || tx.Version!=TransactionVersionEconomic) { return ErrUnsupportedTransactionAction }
 		if l.chainID != "" && ((tx.Version != TransactionVersionChainBound && tx.Version != TransactionVersionEconomic) || tx.ChainID != l.chainID) {
 			return ErrTransactionChainMismatch
 		}
@@ -119,7 +124,7 @@ func (l *Ledger) ApplyBlock(block Block) error {
 		recipientID := AccountID(tx.Recipient)
 		sender := next[senderID]
 		recipient := next[recipientID]
-		self := senderID == recipientID
+		self := tx.Action==ActionTransfer && senderID == recipientID
 		if sender.Nonce == ^uint64(0) {
 			return ErrNonceOverflow
 		}
@@ -134,18 +139,18 @@ func (l *Ledger) ApplyBlock(block Block) error {
 			if feeErr != nil { return feeErr }
 		}
 		totalDebit := quote.EstimatedFee
-		if !self {
+		if (tx.Action==ActionTransfer&&!self)||tx.Action==ActionBond {
 			if math.MaxUint64-totalDebit < tx.Amount { return ErrFeeOverflow }
 			totalDebit += tx.Amount
 		}
 		if sender.Nonce == math.MaxUint64 { return ErrNonceOverflow }
 		if sender.Balance < totalDebit { return ErrInsufficientFunds }
-		if !self && math.MaxUint64-recipient.Balance < tx.Amount { return ErrInvalidAmount }
+		if tx.Action==ActionTransfer && !self && math.MaxUint64-recipient.Balance < tx.Amount { return ErrInvalidAmount }
 		producerID := AccountID(block.ProducerPublicKey)
 		if quote.PriorityFee > 0 && len(block.ProducerPublicKey) != 32 { return ErrInvalidBlock }
 		producer := next[producerID]
 		if quote.PriorityFee > 0 {
-			if producerID == recipientID && !self {
+			if tx.Action==ActionTransfer && producerID == recipientID && !self {
 				if math.MaxUint64-recipient.Balance < tx.Amount || math.MaxUint64-(recipient.Balance+tx.Amount) < quote.PriorityFee { return ErrFeeOverflow }
 			} else if producerID != senderID && math.MaxUint64-producer.Balance < quote.PriorityFee { return ErrFeeOverflow }
 		}
@@ -158,26 +163,34 @@ func (l *Ledger) ApplyBlock(block Block) error {
 			SenderBalanceBefore: sender.Balance, SenderBalanceAfter: sender.Balance,
 			RecipientBalanceBefore: recipient.Balance, RecipientBalanceAfter: recipient.Balance,
 		}
-		if self { receipt.Code = ReceiptCodeSelfTransfer }
+		if self { receipt.Code = ReceiptCodeSelfTransfer } else if tx.Action==ActionBond { receipt.Code=ReceiptCodeBond } else if tx.Action==ActionUnbond { receipt.Code=ReceiptCodeUnbond } else if tx.Action==ActionWithdraw { receipt.Code=ReceiptCodeWithdraw }
 		sender.Balance -= totalDebit
 		sender.Nonce = tx.Nonce
-		if !self { recipient.Balance += tx.Amount }
+		if tx.Action==ActionTransfer && !self { recipient.Balance += tx.Amount }
 		if quote.PriorityFee > 0 {
 			if producerID == senderID { sender.Balance += quote.PriorityFee } else if producerID == recipientID && !self { recipient.Balance += quote.PriorityFee } else { producer.Balance += quote.PriorityFee; next[producerID] = producer }
 		}
 		receipt.SenderBalanceAfter = sender.Balance
-		if self { receipt.RecipientBalanceAfter = sender.Balance } else { receipt.RecipientBalanceAfter = recipient.Balance }
+		if self { receipt.RecipientBalanceAfter = sender.Balance } else if tx.Action==ActionTransfer { receipt.RecipientBalanceAfter = recipient.Balance }
 		next[senderID] = sender
-		if !self { next[recipientID] = recipient }
+		if tx.Action==ActionTransfer && !self { next[recipientID] = recipient }
 		newReceipts[id] = receipt
 		orderedReceipts=append(orderedReceipts,receipt)
 	}
+	operations,opErr:=economicOperationsFromTransactions(block.Transactions)
+	if opErr!=nil{return opErr}
+	nextEconomic,changes,economicErr:=economics.ApplyStakingBlock(l.economicState,l.economicPolicy,block.Height,operations)
+	if economicErr!=nil{return economicErr}
+	if err:=applyEconomicBalanceChanges(next,changes);err!=nil{return err}
+	economicRoot,rootErr:=nextEconomic.Root()
+	if rootErr!=nil||block.Header().EconomicStateRoot!=economicRoot{return ErrInvalidBlock}
 	if len(block.Receipts)>0 || l.chainID!="" {
 		if len(block.Receipts)!=len(orderedReceipts) { return ErrInvalidBlock }
 		for i,receipt:=range orderedReceipts { if block.Receipts[i]!=receipt { return ErrInvalidBlock } }
 	}
 
 	l.accounts = next
+	l.economicState=nextEconomic
 	for id, receipt := range newReceipts {
 		l.receipts[id] = receipt
 	}
@@ -221,6 +234,8 @@ func (l *Ledger) ApplyBlocks(blocks []Block) error {
 	l.accounts = next.accounts
 	l.blocks = next.blocks
 	l.receipts = next.receipts
+	l.economicState=next.economicState
+	l.economicPolicy=next.economicPolicy
 	return nil
 }
 
