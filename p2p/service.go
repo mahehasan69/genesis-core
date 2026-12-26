@@ -22,6 +22,9 @@ const (
 	MessageSyncStatus = "sync_status"
 	MessageTimeoutEvidence = "consensus_timeout_evidence"
 	MessageValidatorSetTransition = "validator_set_transition"
+	MessageValidatorTransitionRequest = "validator_transition_request"
+	MessageValidatorTransitionBatch = "validator_transition_batch"
+	maxValidatorTransitionBatch = 100
 	maxSyncBatch = 100
 	defaultSeenLimit = 10000
 )
@@ -49,6 +52,8 @@ type ServiceConfig struct {
 	ProcessTimeout func(consensus.TimeoutMessage) error
 	ProcessTimeoutEvidence func(consensus.TimeoutEquivocationEvidence) error
 	ProcessValidatorSetTransition func(*consensus.ValidatorSet, core.BlockHeader, consensus.CommitCertificate, consensus.ValidatorSetTransition) error
+	// LoadValidatorTransitions returns committed transition records in ascending header-height order.
+	LoadValidatorTransitions func(fromHeaderHeight uint64, limit int) ([]ValidatorSetTransitionRecord, error)
 	// LoadValidatorSetState restores the application-persisted active set and last activation height.
 	// The application must persist transitions in ProcessValidatorSetTransition before returning nil.
 	LoadValidatorSetState func() (*consensus.ValidatorSet, uint64, error)
@@ -65,6 +70,22 @@ type SyncStatus struct {
 	Height uint64 `json:"height"`
 	TipHash string `json:"tip_hash"`
 	StateRoot string `json:"state_root"`
+}
+
+// ValidatorSetTransitionRecord is the complete proof-carrying record needed to verify one activation.
+type ValidatorSetTransitionRecord struct {
+	Header core.BlockHeader `json:"header"`
+	Certificate consensus.CommitCertificate `json:"certificate"`
+	Transition consensus.ValidatorSetTransition `json:"transition"`
+}
+
+type validatorTransitionRequest struct {
+	FromHeaderHeight uint64 `json:"from_header_height"`
+	Limit int `json:"limit"`
+}
+
+type validatorTransitionBatch struct {
+	Records []ValidatorSetTransitionRecord `json:"records"`
 }
 
 type validatorSetTransitionMessage struct {
@@ -187,6 +208,33 @@ func (s *Service) handle(m Message) {
 		}
 		if s.cfg.HandleProposal!=nil && s.cfg.HandleProposal(proposal)!=nil { return }
 		_ = s.cfg.Node.Broadcast(m.Type,proposal)
+	case MessageValidatorTransitionRequest:
+		var request validatorTransitionRequest
+		if json.Unmarshal(m.Payload, &request) != nil || request.FromHeaderHeight == 0 || request.Limit <= 0 || request.Limit > maxValidatorTransitionBatch || s.cfg.LoadValidatorTransitions == nil { return }
+		records, err := s.cfg.LoadValidatorTransitions(request.FromHeaderHeight, request.Limit)
+		if err != nil || len(records) > request.Limit { return }
+		for i, record := range records {
+			if record.Header.Height != request.FromHeaderHeight+uint64(i) { return }
+		}
+		_ = s.cfg.Node.SendToPeer(m.From, MessageValidatorTransitionBatch, validatorTransitionBatch{Records: records})
+	case MessageValidatorTransitionBatch:
+		var batch validatorTransitionBatch
+		if json.Unmarshal(m.Payload, &batch) != nil || len(batch.Records) == 0 || len(batch.Records) > maxValidatorTransitionBatch || s.cfg.ProcessValidatorSetTransition == nil { return }
+		s.transitionMu.Lock()
+		current := s.validatorSet()
+		height := s.lastTransitionHeight
+		if current == nil { s.transitionMu.Unlock(); return }
+		for _, record := range batch.Records {
+			if record.Header.Height != height+1 { break }
+			next, err := record.Transition.Verify(record.Header, record.Certificate, s.cfg.Node.chainID, current)
+			if err != nil { break }
+			if err = s.cfg.ProcessValidatorSetTransition(next, record.Header, record.Certificate, record.Transition); err != nil { break }
+			current = next
+			height = record.Header.Height
+			s.validatorsMu.Lock(); s.activeValidators = current; s.validatorsMu.Unlock()
+			s.lastTransitionHeight = height
+		}
+		s.transitionMu.Unlock()
 	case MessageValidatorSetTransition:
 		var message validatorSetTransitionMessage
 		if json.Unmarshal(m.Payload,&message)!=nil || s.cfg.ProcessValidatorSetTransition==nil { return }
@@ -401,6 +449,27 @@ func (s *Service) BroadcastTimeoutEvidence(evidence consensus.TimeoutEquivocatio
 	id := payloadID(MessageTimeoutEvidence, mustJSON(evidence))
 	if !s.remember(id) { return ErrDuplicateMessage }
 	return s.cfg.Node.Broadcast(MessageTimeoutEvidence, evidence)
+}
+
+// RequestValidatorTransitionHistory asks one authenticated peer for missing committed transitions.
+// The application persists each accepted record through ProcessValidatorSetTransition.
+func (s *Service) RequestValidatorTransitionHistory(peerID string) error {
+	if peerID == "" { return ErrInvalidPayload }
+	s.transitionMu.Lock()
+	from := s.lastTransitionHeight + 1
+	s.transitionMu.Unlock()
+	if from == 0 { return ErrInvalidPayload }
+	return s.cfg.Node.SendToPeer(peerID, MessageValidatorTransitionRequest, validatorTransitionRequest{FromHeaderHeight: from, Limit: maxValidatorTransitionBatch})
+}
+
+// BroadcastValidatorTransitionHistory requests that all connected peers serve missing
+// transition records to this node. Each response remains directly addressed.
+func (s *Service) RequestValidatorTransitionHistoryFromPeers() error {
+	s.transitionMu.Lock()
+	from := s.lastTransitionHeight + 1
+	s.transitionMu.Unlock()
+	if from == 0 { return ErrInvalidPayload }
+	return s.cfg.Node.Broadcast(MessageValidatorTransitionRequest, validatorTransitionRequest{FromHeaderHeight: from, Limit: maxValidatorTransitionBatch})
 }
 
 // BroadcastValidatorSetTransition announces a committed validator-set change.
