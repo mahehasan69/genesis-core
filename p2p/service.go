@@ -95,6 +95,18 @@ type ValidatorSetTransitionRecord struct {
 	Transition consensus.ValidatorSetTransition `json:"transition"`
 }
 
+// validValidatorTransitionRecords accepts sparse but strictly increasing transition heights.
+// A transition archive contains only set changes, not every committed block.
+func validValidatorTransitionRecords(records []ValidatorSetTransitionRecord, fromHeaderHeight uint64) bool {
+	if fromHeaderHeight == 0 { return false }
+	previous := fromHeaderHeight - 1
+	for _, record := range records {
+		if record.Header.Height < fromHeaderHeight || record.Header.Height <= previous { return false }
+		previous = record.Header.Height
+	}
+	return true
+}
+
 type validatorTransitionRequest struct {
 	FromHeaderHeight uint64 `json:"from_header_height"`
 	Limit int `json:"limit"`
@@ -261,10 +273,7 @@ func (s *Service) handle(m Message) {
 		var request validatorTransitionRequest
 		if json.Unmarshal(m.Payload, &request) != nil || request.FromHeaderHeight == 0 || request.Limit <= 0 || request.Limit > maxValidatorTransitionBatch || s.cfg.LoadValidatorTransitions == nil { return }
 		records, err := s.cfg.LoadValidatorTransitions(request.FromHeaderHeight, request.Limit)
-		if err != nil || len(records) > request.Limit { return }
-		for i, record := range records {
-			if record.Header.Height != request.FromHeaderHeight+uint64(i) { return }
-		}
+		if err != nil || len(records) == 0 || len(records) > request.Limit || !validValidatorTransitionRecords(records, request.FromHeaderHeight) { return }
 		_ = s.cfg.Node.SendToPeer(m.From, MessageValidatorTransitionBatch, validatorTransitionBatch{Records: records})
 	case MessageValidatorTransitionBatch:
 		var batch validatorTransitionBatch
@@ -272,9 +281,9 @@ func (s *Service) handle(m Message) {
 		s.transitionMu.Lock()
 		current := s.validatorSet()
 		height := s.lastTransitionHeight
-		if current == nil { s.transitionMu.Unlock(); return }
+		if current == nil || !validValidatorTransitionRecords(batch.Records, height+1) { s.transitionMu.Unlock(); return }
 		for _, record := range batch.Records {
-			if record.Header.Height != height+1 { break }
+			if record.Header.Height <= height { break }
 			next, err := record.Transition.Verify(record.Header, record.Certificate, s.cfg.Node.chainID, current)
 			if err != nil { break }
 			if err = s.cfg.ProcessValidatorSetTransition(next, record.Header, record.Certificate, record.Transition); err != nil { break }
@@ -567,8 +576,7 @@ func (s *Service) SendValidatorTransitionHistory(peerID string, fromHeaderHeight
 	if s.cfg.LoadValidatorTransitions == nil { return errors.New("validator transition archive is unavailable") }
 	records, err := s.cfg.LoadValidatorTransitions(fromHeaderHeight, limit)
 	if err != nil { return err }
-	if len(records) == 0 || len(records) > limit { return ErrInvalidPayload }
-	for i, record := range records { if record.Header.Height != fromHeaderHeight+uint64(i) { return ErrInvalidPayload } }
+	if len(records) == 0 || len(records) > limit || !validValidatorTransitionRecords(records, fromHeaderHeight) { return ErrInvalidPayload }
 	return s.cfg.Node.SendToPeer(peerID, MessageValidatorTransitionBatch, validatorTransitionBatch{Records: records})
 }
 
