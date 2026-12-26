@@ -17,6 +17,9 @@ func TestGenesisFingerprintCommitsEconomicPolicy(t *testing.T){
 	policy.UnbondingBlocks++
 	changed,err:=CalculateGenesisHashWithEconomicPolicy("genesis-economics-test",allocations,validators,DefaultFeePolicy(),policy);if err!=nil{t.Fatal(err)}
 	if changed==first{t.Fatal("economic policy change did not change genesis fingerprint")}
+	policy.DoubleSignJailBlocks=25
+	jailChanged,err:=CalculateGenesisHashWithEconomicPolicy("genesis-economics-test",allocations,validators,DefaultFeePolicy(),policy);if err!=nil{t.Fatal(err)}
+	if jailChanged==changed{t.Fatal("double-sign jail duration was not committed into genesis fingerprint")}
 }
 
 func TestGenesisEconomicFingerprintRejectsInvalidPolicyAndSupply(t *testing.T){
