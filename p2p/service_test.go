@@ -695,11 +695,16 @@ func TestCommitCertificateRelaysAndIsVerifiedByReceivingPeers(t *testing.T) {
 	votes:=make([]consensus.Vote,3)
 	for i:=range votes{votes[i]=consensus.Vote{ChainID:chainID,Height:1,Round:0,Step:consensus.Precommit,BlockHash:hash};if err:=consensus.SignVote(&votes[i],keys[i]);err!=nil{t.Fatal(err)}}
 	certificate,err:=consensus.BuildCommitCertificate(votes,set,chainID,1,0,hash);if err!=nil{t.Fatal(err)}
+	// The active set has changed, but a delayed certificate for height 1 must
+	// still be verified against the historical set that finalized that height.
+	nextValidators:=append([]consensus.Validator(nil),validators...)
+	for i:=range nextValidators{nextValidators[i].Power++}
+	activeSet,err:=consensus.NewValidatorSet(nextValidators);if err!=nil{t.Fatal(err)}
 	nodes:=make([]*Node,3);services:=make([]*Service,3)
 	received:=make(chan consensus.CommitCertificate,1)
 	for i:=range nodes{
 		_,transport:=keyPair(t);node,err:=NewNode(chainID,transport,nil);if err!=nil{t.Fatal(err)}
-		nodes[i]=node;cfg:=ServiceConfig{Node:node,Validators:set}
+		nodes[i]=node;cfg:=ServiceConfig{Node:node,Validators:activeSet,ValidatorSetForHeight:func(height uint64)(*consensus.ValidatorSet,error){if height!=1{return nil,consensus.ErrInvalidCommitCertificate};return set,nil}}
 		if i==2{cfg.ProcessCommitCertificate=func(c consensus.CommitCertificate)error{received<-c;return nil}}
 		services[i],err=NewService(cfg);if err!=nil{t.Fatal(err)}
 		if err=node.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
