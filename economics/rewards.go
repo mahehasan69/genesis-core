@@ -2,6 +2,7 @@ package economics
 
 import (
 	"crypto/ed25519"
+	"encoding/hex"
 	"math"
 	"sort"
 )
@@ -50,26 +51,10 @@ func CalculateBlockRewards(reward uint64,communityTaxPPM uint32,shares []RewardS
 		commission,err:=mulDivFloor(gross,uint64(share.CommissionPPM),PartsPerMillion);if err!=nil{return RewardDistribution{},err}
 		if math.MaxUint64-allocated<gross{return RewardDistribution{},ErrArithmeticOverflow}
 		allocated+=gross
-		out.Allocations=append(out.Allocations,RewardAllocation{ValidatorPublicKey:stringHex(share.PublicKey),Gross:gross,Commission:commission,DelegatorPool:gross-commission})
+		out.Allocations=append(out.Allocations,RewardAllocation{ValidatorPublicKey:hex.EncodeToString(share.PublicKey),Gross:gross,Commission:commission,DelegatorPool:gross-commission})
 	}
 	if allocated>distributable{return RewardDistribution{},ErrArithmeticOverflow}
 	out.CommunityPool+=distributable-allocated
 	return out,nil
 }
 
-func stringHex(value []byte)string{
-	const digits="0123456789abcdef"
-	out:=make([]byte,len(value)*2)
-	for i,b:=range value{out[i*2]=digits[b>>4];out[i*2+1]=digits[b&15]}
-	return string(out)
-}
-
-// CheckSupply enforces initial + minted = circulating + burned and an
-// optional maximum-supply ceiling.
-func CheckSupply(initial,minted,burned,circulating,maxSupply uint64)error{
-	if math.MaxUint64-initial<minted || math.MaxUint64-circulating<burned{return ErrArithmeticOverflow}
-	total:=initial+minted
-	if maxSupply>0 && total>maxSupply{return ErrInvalidPolicy}
-	if circulating+burned!=total{return ErrInvalidPolicy}
-	return nil
-}
