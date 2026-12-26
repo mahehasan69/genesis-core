@@ -65,3 +65,11 @@ func TestGovernanceStateRejectsCorruptSnapshotAndDuplicatePayload(t *testing.T){
 	gov.VotingPowerSnapshots[id]["alice"]++
 	if err:=gov.Validate();err==nil{t.Fatal("corrupt voting power snapshot accepted")}
 }
+
+
+func TestGovernanceStateRequiresVotingPowerSnapshot(t *testing.T){
+	staking,policy:=governanceFixture(t)
+	gov,id,_,err:=NewGovernanceState().SubmitProposal(staking,policy,10,"alice",[]byte("snapshot-required"),10);if err!=nil{t.Fatal(err)}
+	delete(gov.VotingPowerSnapshots,id)
+	if err:=gov.Validate();err==nil{t.Fatal("proposal without a voting-power snapshot accepted")}
+}
