@@ -13,6 +13,8 @@ var (
 	ErrInvalidGovernanceTally = errors.New("invalid governance tally")
 	ErrSupplyInvariant = errors.New("economic supply invariant violated")
 	ErrMaximumSupplyExceeded = errors.New("maximum token supply exceeded")
+	ErrInvalidDoubleSignEvidence = errors.New("invalid double-sign evidence")
+	ErrEvidenceAlreadyProcessed = errors.New("double-sign evidence already processed")
 )
 
 // Policy contains network-selected economic parameters. Genesis deliberately
