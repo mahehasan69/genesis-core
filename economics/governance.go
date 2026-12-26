@@ -13,9 +13,9 @@ const (
 )
 
 type WeightedVote struct {
-	Voter string
-	Power uint64
-	Option VoteOption
+	Voter string `json:"voter"`
+	Power uint64 `json:"power"`
+	Option VoteOption `json:"option"`
 }
 
 type GovernanceTally struct {
@@ -66,10 +66,10 @@ func TallyGovernanceVotes(votes []WeightedVote,totalBonded uint64,quorumPPM,pass
 }
 
 type ProposalWindow struct {
-	Deposit uint64
-	StartHeight uint64
-	EndHeight uint64
-	ActivationHeight uint64
+	Deposit uint64 `json:"deposit"`
+	StartHeight uint64 `json:"start_height"`
+	EndHeight uint64 `json:"end_height"`
+	ActivationHeight uint64 `json:"activation_height"`
 }
 
 func NewProposalWindow(currentHeight,deposit,requiredDeposit,votingBlocks,timelockBlocks uint64)(ProposalWindow,error){
