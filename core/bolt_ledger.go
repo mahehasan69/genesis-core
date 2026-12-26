@@ -37,7 +37,7 @@ var (
 	boltEconomicPolicyKey = []byte("economic_policy")
 )
 
-const boltLedgerSchemaVersion uint64 = 15
+const boltLedgerSchemaVersion uint64 = 16
 
 // LedgerStore is the read/write surface shared by the JSON prototype and the
 // embedded database implementation.
@@ -139,6 +139,7 @@ func OpenBoltLedgerForGenesisWithEconomicPolicyAndValidators(path,chainID,genesi
 	var policyErr error
 	if chainID==""{if len(validators)>0{return nil,ErrInvalidGenesisConfig};initialLedger,policyErr=NewLedgerWithEconomicPolicy(genesisAllocations,policy)}else{initialLedger,policyErr=NewLedgerForChainWithEconomicPolicyAndValidators(chainID,genesisAllocations,policy,validators)}
 	if policyErr!=nil{return nil,policyErr}
+	if genesisHash!=""{expected,hashErr:=CalculateGenesisHashWithEconomicPolicy(chainID,genesisAllocations,validators,DefaultFeePolicy(),policy);if hashErr!=nil||expected!=genesisHash{return nil,ErrGenesisMismatch}}
 	if path=="" || len(chainID)>256 || (genesisHash!=""&&!validHashString(genesisHash)) { return nil,ErrPersistentLedger }
 	dir:=filepath.Dir(path)
 	if err:=os.MkdirAll(dir,0700);err!=nil{return nil,err}
