@@ -768,7 +768,9 @@ func TestNetworkVoteEquivocationAutomaticallyRelaysPersistedEvidence(t *testing.
 	firstProcessed:=make(chan struct{});received:=make(chan consensus.EquivocationEvidence,1)
 	var mu sync.Mutex;voteCount:=0
 	for i:=range nodes{
-		_,transport:=keyPair(t);node,err:=NewNode(chainID,transport,nil);if err!=nil{t.Fatal(err)}
+		var transport ed25519.PrivateKey
+		if i==1{transport=keys[0]}else{_,transport=keyPair(t)}
+		node,err:=NewNode(chainID,transport,nil);if err!=nil{t.Fatal(err)}
 		nodes[i]=node;cfg:=ServiceConfig{Node:node,Validators:set}
 		if i==0{
 			cfg.ProcessVote=func(v consensus.Vote)(*consensus.Vote,consensus.Action,error){
