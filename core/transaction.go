@@ -115,7 +115,7 @@ func (tx Transaction) Verify() error {
 	if len(tx.Sender) != ed25519.PublicKeySize || len(tx.Recipient) != ed25519.PublicKeySize {
 		return ErrInvalidPublicKey
 	}
-	if tx.Amount == 0 && tx.Action != ActionSetCommission {
+	if tx.Amount == 0 && tx.Action != ActionSetCommission && tx.Action != ActionUnjail {
 		return ErrInvalidAmount
 	}
 	if len(tx.Signature) != ed25519.SignatureSize || !ed25519.Verify(ed25519.PublicKey(tx.Sender), tx.signingBytes(), tx.Signature) {
