@@ -42,6 +42,9 @@ func sourceKeys(remoteAddress string) (string, string, error) {
 	addr, err := netip.ParseAddr(host)
 	if err != nil { return "", "", ErrInvalidRemoteAddress }
 	addr = addr.Unmap()
+	if addr.Is6() && addr.Zone() != "" {
+		addr = addr.WithZone("")
+	}
 	bits := 64
 	if addr.Is4() { bits = 24 }
 	prefix := netip.PrefixFrom(addr, bits).Masked()
