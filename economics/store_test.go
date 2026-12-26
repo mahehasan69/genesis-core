@@ -12,19 +12,19 @@ import (
 
 func TestEconomicStorePersistsStakingAndGovernanceAtomically(t *testing.T){
 	path:=filepath.Join(t.TempDir(),"economic.json")
-	store,err:=OpenStore(path);if err!=nil{t.Fatal(err)}
+	policy:=NoIssuancePolicy();policy.GovernanceDeposit=10;policy.GovernanceVotingBlocks=5;policy.GovernanceQuorumPPM=500_000;policy.GovernancePassPPM=600_000
+	store,err:=OpenStoreWithPolicy(path,policy);if err!=nil{t.Fatal(err)}
 	pub:=make([]byte,32);pub[0]=1
 	var proposalID string
 	err=store.Apply(func(staking State,governance GovernanceState)(State,GovernanceState,error){
 		next,_,err:=staking.Bond("owner",pub,75);if err!=nil{return State{},GovernanceState{},err}
-		policy:=NoIssuancePolicy();policy.GovernanceDeposit=10;policy.GovernanceVotingBlocks=5;policy.GovernanceQuorumPPM=500_000;policy.GovernancePassPPM=600_000
 		nextGov,id,_,err:=governance.SubmitProposal(next,policy,1,"owner",[]byte("parameter-change"),10);proposalID=id
 		return next,nextGov,err
 	});if err!=nil{t.Fatal(err)}
 	staking,governance,err:=store.Snapshot();if err!=nil{t.Fatal(err)}
 	rootBefore,err:=staking.Root();if err!=nil{t.Fatal(err)}
 	govRootBefore,err:=governance.Root();if err!=nil{t.Fatal(err)}
-	reopened,err:=OpenStore(path);if err!=nil{t.Fatal(err)}
+	reopened,err:=OpenStoreWithPolicy(path,policy);if err!=nil{t.Fatal(err)}
 	recovered,recoveredGov,err:=reopened.Snapshot();if err!=nil{t.Fatal(err)}
 	rootAfter,err:=recovered.Root();if err!=nil{t.Fatal(err)}
 	govRootAfter,err:=recoveredGov.Root();if err!=nil{t.Fatal(err)}
