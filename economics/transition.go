@@ -1,0 +1,68 @@
+package economics
+
+import (
+	"crypto/ed25519"
+	"math"
+)
+
+type StakingAction uint8
+const (
+	StakingBond StakingAction = iota+1
+	StakingUnbond
+	StakingWithdraw
+)
+
+// ApplyStakingAction applies one deterministic staking operation. The caller
+// must apply returned liquid-balance changes in the same canonical block
+// transition; this package never mutates an account ledger itself.
+func ApplyStakingAction(state State,policy Policy,owner string,validator ed25519.PublicKey,action StakingAction,amount,height uint64)(State,BalanceChanges,error){
+	if err:=state.Validate();err!=nil{return State{},BalanceChanges{},err}
+	if err:=policy.Validate(0);err!=nil{return State{},BalanceChanges{},err}
+	if owner==""||len(validator)!=ed25519.PublicKeySize||amount==0{return State{},BalanceChanges{},ErrInvalidStake}
+	switch action{
+	case StakingBond:
+		next,changes,err:=state.Bond(owner,validator,amount)
+		if err!=nil{return State{},BalanceChanges{},err}
+		return next,changes,nil
+	case StakingUnbond:
+		next,err:=state.Unbond(owner,validator,amount,height,policy.UnbondingBlocks)
+		if err!=nil{return State{},BalanceChanges{},err}
+		return next,BalanceChanges{Debits:map[string]uint64{},Credits:map[string]uint64{}},nil
+	case StakingWithdraw:
+		next,changes,err:=state.WithdrawAmount(owner,validator,amount,height)
+		if err!=nil{return State{},BalanceChanges{},err}
+		return next,changes,nil
+	default:
+		return State{},BalanceChanges{},ErrInvalidStake
+	}
+}
+
+// WithdrawAmount releases an exact amount from the owner's matured entries,
+// consuming earliest-release entries first. Partial withdrawals are supported.
+func (s State) WithdrawAmount(owner string,validator ed25519.PublicKey,amount,height uint64)(State,BalanceChanges,error){
+	if owner==""||len(validator)!=ed25519.PublicKeySize||amount==0{return State{},BalanceChanges{},ErrInvalidStake}
+	next:=s.clone()
+	remainingAmount:=amount
+	for i:=range next.Unbondings{
+		entry:=&next.Unbondings[i]
+		if entry.Owner!=owner||string(entry.ValidatorPublicKey)!=string(validator)||!entry.Withdrawable(height){continue}
+		take:=entry.Amount
+		if take>remainingAmount{take=remainingAmount}
+		entry.Amount-=take
+		remainingAmount-=take
+		if remainingAmount==0{break}
+	}
+	if remainingAmount!=0{return State{},BalanceChanges{},ErrInvalidStake}
+	filtered:=make([]UnbondingEntry,0,len(next.Unbondings))
+	for _,entry:=range next.Unbondings{if entry.Amount>0{filtered=append(filtered,entry)}}
+	next.Unbondings=filtered
+	return next,BalanceChanges{Debits:map[string]uint64{},Credits:map[string]uint64{owner:amount}},nil
+}
+
+// ValidateLiquidDebit checks that an account can fund a bond without
+// overflowing or permitting a zero-value operation.
+func ValidateLiquidDebit(balance,amount uint64)error{
+	if amount==0||balance<amount{return ErrInvalidStake}
+	if math.MaxUint64-amount>math.MaxUint64{return ErrArithmeticOverflow}
+	return nil
+}
