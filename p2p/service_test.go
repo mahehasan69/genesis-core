@@ -543,3 +543,52 @@ func TestOfflineValidatorCatchesUpMultipleCommittedSetTransitions(t *testing.T) 
 	}
 	t.Fatalf("offline node failed catch-up: height=%d fingerprint=%s", offline.LastValidatorTransitionHeight(), offline.ActiveValidatorSet().Fingerprint())
 }
+
+
+func TestProposalEquivocationEvidenceRelaysAcrossAuthenticatedPeers(t *testing.T) {
+	const chainID="proposal-evidence-chain"
+	keys:=make([]ed25519.PrivateKey,4)
+	validators:=make([]consensus.Validator,4)
+	for i:=range keys{
+		pub,priv:=keyPair(t)
+		keys[i]=priv
+		validators[i]=consensus.Validator{PublicKey:pub,Power:1}
+	}
+	set,err:=consensus.NewValidatorSet(validators)
+	if err!=nil{t.Fatal(err)}
+	proposer:=set.Proposer(1,0)
+	var proposerKey ed25519.PrivateKey
+	for _,key:=range keys{if string(key.Public().(ed25519.PublicKey))==string(proposer.PublicKey){proposerKey=key;break}}
+	if proposerKey==nil{t.Fatal("proposer key not found")}
+	first:=consensus.Proposal{ChainID:chainID,Height:1,Round:0,BlockHash:"block-A",ValidRound:-1}
+	second:=consensus.Proposal{ChainID:chainID,Height:1,Round:0,BlockHash:"block-B",ValidRound:-1}
+	if err:=consensus.SignProposal(&first,proposerKey);err!=nil{t.Fatal(err)}
+	if err:=consensus.SignProposal(&second,proposerKey);err!=nil{t.Fatal(err)}
+	evidence:=consensus.ProposalEquivocationEvidence{First:first,Second:second}
+
+	nodes:=make([]*Node,3)
+	services:=make([]*Service,3)
+	received:=make(chan consensus.ProposalEquivocationEvidence,1)
+	for i:=range nodes{
+		_,transportKey:=keyPair(t)
+		node,err:=NewNode(chainID,transportKey,nil)
+		if err!=nil{t.Fatal(err)}
+		nodes[i]=node
+		cfg:=ServiceConfig{Node:node,Validators:set}
+		if i==2{cfg.ProcessProposalEvidence=func(e consensus.ProposalEquivocationEvidence)error{received<-e;return nil}}
+		service,err:=NewService(cfg)
+		if err!=nil{t.Fatal(err)}
+		services[i]=service
+		if err:=node.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	}
+	defer func(){for _,node:=range nodes{_ = node.Close()}}()
+	if err:=nodes[0].Connect(nodes[1].Addr());err!=nil{t.Fatal(err)}
+	if err:=nodes[1].Connect(nodes[2].Addr());err!=nil{t.Fatal(err)}
+	if err:=services[0].BroadcastProposalEvidence(evidence);err!=nil{t.Fatal(err)}
+	select{
+	case got:=<-received:
+		if got.First.BlockHash!="block-A"||got.Second.BlockHash!="block-B"{t.Fatal("wrong proposal evidence relayed")}
+	case <-time.After(3*time.Second):
+		t.Fatal("proposal equivocation evidence did not reach downstream peer")
+	}
+}
