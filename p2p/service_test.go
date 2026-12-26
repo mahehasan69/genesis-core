@@ -533,7 +533,9 @@ func TestOfflineValidatorCatchesUpMultipleCommittedSetTransitions(t *testing.T) 
 	defer serverNode.Close()
 	defer offlineNode.Close()
 	if err := offlineNode.Connect(serverNode.Addr()); err != nil { t.Fatal(err) }
-	if err := offline.RequestValidatorTransitionHistory(serverNode.ID()); err != nil { t.Fatal(err) }
+	maintenanceCtx, stopMaintenance := context.WithCancel(context.Background())
+	defer stopMaintenance()
+	go func() { _ = offline.RunPeerMaintenance(maintenanceCtx, nil, 100*time.Millisecond, 2*time.Second) }()
 	deadline := time.Now().Add(5*time.Second)
 	for time.Now().Before(deadline) {
 		if offline.LastValidatorTransitionHeight() == 2 && offline.ActiveValidatorSet().Fingerprint() == sets[2].Fingerprint() && server.TransitionAcknowledgementCount(2) == 1 { return }
