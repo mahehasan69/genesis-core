@@ -29,12 +29,14 @@ type SelectedValidator struct {
 // ValidatorSetFromStake deterministically selects the highest-bonded eligible
 // validators, breaking equal-stake ties by ascending public-key bytes.
 func ValidatorSetFromStake(stakes []ValidatorStake, policy Policy) (*consensus.ValidatorSet,[]SelectedValidator,error) {
-	if policy.MaxValidators==0 || policy.MinSelfBond==0 { return nil,nil,ErrInvalidPolicy }
+	if err:=policy.Validate(0);err!=nil{return nil,nil,err}
 	candidates:=make([]ValidatorStake,0,len(stakes))
 	seen:=make(map[string]struct{},len(stakes))
+	var totalBonded uint64
 	for _,stake:=range stakes {
 		if len(stake.PublicKey)!=ed25519.PublicKeySize || stake.TotalBonded==0 || stake.SelfBond>stake.TotalBonded ||
 			stake.CommissionPPM>policy.MaxCommissionPPM { return nil,nil,ErrInvalidStake }
+		if math.MaxUint64-totalBonded<stake.TotalBonded{return nil,nil,ErrArithmeticOverflow};totalBonded+=stake.TotalBonded
 		id:=hex.EncodeToString(stake.PublicKey)
 		if _,ok:=seen[id];ok{return nil,nil,ErrInvalidStake}
 		seen[id]=struct{}{}
