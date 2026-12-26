@@ -254,3 +254,20 @@ func TestCanonicalGovernanceProposalQueryEndpoints(t *testing.T) {
 	if err:=json.Unmarshal(detailRecorder.Body.Bytes(),&detail);err!=nil{t.Fatal(err)}
 	if detail.Proposal.ID!=id||string(detail.Proposal.Payload)!=string(payload)||detail.GovernanceRoot!=list.GovernanceRoot{t.Fatalf("unexpected canonical proposal detail: %+v",detail)}
 }
+
+func TestSlashingRecordQueryAPIIsBoundedAndValidatesIDs(t *testing.T){
+	ledger:=core.NewLedger(map[string]uint64{})
+	api:=NewAPIServer(&Runtime{Ledger:ledger})
+	list:=httptest.NewRecorder()
+	api.handler().ServeHTTP(list,httptest.NewRequest(http.MethodGet,"/slashing/records",nil))
+	if list.Code!=http.StatusOK{t.Fatalf("slashing records returned %d: %s",list.Code,list.Body.String())}
+	var response struct{Total int `json:"total"`;Records []economics.SlashRecord `json:"records"`}
+	if err:=json.Unmarshal(list.Body.Bytes(),&response);err!=nil{t.Fatal(err)}
+	if response.Total!=0||len(response.Records)!=0{t.Fatalf("unexpected empty slashing response: %+v",response)}
+	badLimit:=httptest.NewRecorder()
+	api.handler().ServeHTTP(badLimit,httptest.NewRequest(http.MethodGet,"/slashing/records?limit=101",nil))
+	if badLimit.Code!=http.StatusBadRequest{t.Fatalf("oversized limit returned %d",badLimit.Code)}
+	badID:=httptest.NewRecorder()
+	api.handler().ServeHTTP(badID,httptest.NewRequest(http.MethodGet,"/slashing/record?id=xyz",nil))
+	if badID.Code!=http.StatusBadRequest{t.Fatalf("invalid evidence ID returned %d",badID.Code)}
+}
