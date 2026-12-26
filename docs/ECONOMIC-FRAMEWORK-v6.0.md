@@ -43,3 +43,5 @@ The staking package also exposes a single action transition entry point for bond
 Economic state exposes strict one-block height advancement. A caller advances the economic state exactly once after the complete block's economic operations succeed; repeated or skipped heights are rejected. This gives the state commitment an explicit block-height anchor when canonical ledger integration is added.
 
 Until canonical execution is integrated, the mempool and block producer explicitly reject non-transfer economic actions. This prevents signed staking transactions from being admitted or accidentally treated as ordinary transfers.
+
+A genesis fingerprint helper now commits every economics-policy field (validator limits, self-bond, unbonding duration, slash parameters, issuance, supply cap, community tax, commission and governance thresholds) alongside chain ID, allocations, validator set and fee policy. It rejects invalid policies and requires the maximum supply to leave room for at least one configured block reward. The helper is available to genesis tooling; existing chain initialization has not yet switched to it.
