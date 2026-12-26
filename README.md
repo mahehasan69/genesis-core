@@ -216,3 +216,5 @@ Block headers now commit an economic state root. Until staking/reward execution 
 - Genesis 8.1 adds a durable economic block-transition entry point for ordered staking and reward updates, with restart tests and explicit application-level balance reconciliation requirements. See [Durable Economic Block Transitions](docs/DURABLE-ECONOMIC-BLOCK-TRANSITIONS-v8.1.md).
 
 - Genesis 8.2 adds durable governance proposal, voting, finalization, and timelocked activation methods to the economic store. See [Durable Governance Store API](docs/DURABLE-GOVERNANCE-STORE-v8.2.md).
+
+- Genesis 8.3 adds durable economic state summary queries, validator-set derivation, immutable policy access, and cross-compartment supply reconciliation. The sidecar remains separate from canonical account-ledger commits; see [Economic State Queries v8.3](docs/ECONOMIC-STATE-QUERIES-v8.3.md).
