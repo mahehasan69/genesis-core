@@ -32,7 +32,8 @@ func slashingFixture(t *testing.T)(State,Policy,DoubleSignEvidence,string){
 func TestSlashDoubleSignerVerifiesAndAccountsAllStake(t *testing.T){
 	state,policy,evidence,owner:=slashingFixture(t)
 	before,err:=state.Root();if err!=nil{t.Fatal(err)}
-	next,result,err:=state.SlashDoubleSigner(evidence,policy,"genesis-test",11);if err!=nil{t.Fatal(err)}
+	advanced,err:=state.AdvanceHeight(11);if err!=nil{t.Fatal(err)}
+	next,result,err:=advanced.SlashDoubleSigner(evidence,policy,"genesis-test",11);if err!=nil{t.Fatal(err)}
 	if result.TotalSlashed!=100||result.Burned!=20||result.Community!=80{t.Fatalf("unexpected slash result: %+v",result)}
 	if next.Delegations[owner][owner]!=25||next.Delegations["delegator"][owner]!=25||len(next.Unbondings)!=1||next.Unbondings[0].Amount!=50{t.Fatalf("unexpected remaining stake: %+v %+v",next.Delegations,next.Unbondings)}
 	if next.BurnedSupply!=20||next.CommunityPool!=80||len(next.SlashRecords)!=1{t.Fatalf("slash accounting not committed: %+v",next)}
