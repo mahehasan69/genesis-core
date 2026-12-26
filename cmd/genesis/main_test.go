@@ -400,3 +400,30 @@ func TestGovernanceCLICommandsBuildSignedProposalAndVoteTransactions(t *testing.
 		})
 	}
 }
+
+func TestUnjailCLIUsesWalletIdentityAndSubmitsZeroAmountAction(t *testing.T){
+	password:="correct horse battery staple";t.Setenv("GENESIS_WALLET_PASSWORD",password)
+	walletPublic,walletPrivate,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	walletData,_,err:=encryptWallet(walletPrivate,password);if err!=nil{t.Fatal(err)}
+	keyPath:=filepath.Join(t.TempDir(),"wallet.json");if err=os.WriteFile(keyPath,walletData,0600);err!=nil{t.Fatal(err)}
+	var submitted core.Transaction
+	server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		w.Header().Set("Content-Type","application/json")
+		switch r.URL.Path{
+		case "/status": _=json.NewEncoder(w).Encode(map[string]string{"chain_id":"unjail-cli-test"})
+		case "/account":
+			if r.URL.Query().Get("address")!=hex.EncodeToString(walletPublic){t.Error("unjail queried a different account")}
+			_=json.NewEncoder(w).Encode(map[string]any{"account":map[string]uint64{"balance":1000,"nonce":4}})
+		case "/fee-quote":
+			var tx core.Transaction;if err:=json.NewDecoder(r.Body).Decode(&tx);err!=nil{t.Error(err);http.Error(w,"bad transaction",400);return}
+			if err:=tx.Verify();err!=nil{t.Errorf("invalid unjail transaction: %v",err)}
+			if tx.Action!=core.ActionUnjail||tx.Amount!=0||string(tx.Recipient)!=string(walletPublic){t.Errorf("unexpected unjail transaction: %+v",tx)}
+			_=json.NewEncoder(w).Encode(core.FeeQuote{EstimatedFee:80})
+		case "/tx": _=json.NewDecoder(r.Body).Decode(&submitted);_=json.NewEncoder(w).Encode(map[string]string{"status":"accepted"})
+		default: http.NotFound(w,r)
+		}
+	}))
+	defer server.Close()
+	if err:=stakingAction([]string{"--key-file",keyPath,"--api",server.URL},core.ActionUnjail);err!=nil{t.Fatal(err)}
+	if submitted.Action!=core.ActionUnjail||submitted.Amount!=0||submitted.Nonce!=5||string(submitted.Recipient)!=string(walletPublic){t.Fatalf("unexpected submitted unjail tx: %+v",submitted)}
+}
