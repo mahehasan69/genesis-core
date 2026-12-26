@@ -410,7 +410,7 @@ func governanceAction(args []string,action core.TransactionAction)error{
 	keyPath:=fs.String("key-file","wallet.key","encrypted wallet file")
 	passwordEnv:=fs.String("password-env","GENESIS_WALLET_PASSWORD","environment variable containing wallet password")
 	payloadText:=fs.String("payload","","proposal payload (opaque bytes encoded as UTF-8)")
-	deposit:=fs.Uint64("deposit",10,"proposal deposit")
+	deposit:=fs.Uint64("deposit",0,"proposal deposit; zero uses the network-required amount")
 	proposalIDText:=fs.String("proposal-id","","proposal ID in lowercase hex")
 	optionText:=fs.String("option","yes","vote option: yes, no, abstain")
 	nonce:=fs.Uint64("nonce",0,"next sender nonce")
@@ -419,11 +419,12 @@ func governanceAction(args []string,action core.TransactionAction)error{
 	tip:=fs.Uint64("tip",0,"priority tip per resource unit")
 	api:=fs.String("api","http://127.0.0.1:8545","node HTTP API base URL")
 	if err:=fs.Parse(args);err!=nil{return err}
-	if action==core.ActionSubmitProposal&&(*payloadText==""||*deposit==0){return errors.New("proposal requires non-empty --payload and positive --deposit")}
+	if action==core.ActionSubmitProposal&&*payloadText==""{return errors.New("proposal requires a non-empty --payload")}
 	keyText,err:=os.ReadFile(*keyPath);if err!=nil{return err}
 	password,err:=passwordFromEnv(*passwordEnv);if err!=nil{return err}
 	privateKey,err:=decryptWallet(keyText,password);if err!=nil{return err};defer wipeBytes(privateKey)
 	baseURL:=strings.TrimRight(*api,"/")
+	if action==core.ActionSubmitProposal&&*deposit==0{var economicsStatus struct{RequiredDeposit uint64 `json:"required_proposal_deposit"`};if err=apiJSON(baseURL+"/economics/status",http.MethodGet,nil,&economicsStatus);err!=nil{return err};if economicsStatus.RequiredDeposit==0{return errors.New("governance proposals are disabled by this network genesis policy")};*deposit=economicsStatus.RequiredDeposit}
 	if *chainID==""{var status struct{ChainID string `json:"chain_id"`};if err=apiJSON(baseURL+"/status",http.MethodGet,nil,&status);err!=nil{return err};if status.ChainID==""{return errors.New("node returned an empty chain ID")};*chainID=status.ChainID}
 	publicKey:=privateKey.Public().(ed25519.PublicKey)
 	var account struct{Account struct{Balance uint64 `json:"balance"`;Nonce uint64 `json:"nonce"`} `json:"account"`}
