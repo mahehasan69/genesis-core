@@ -2,7 +2,6 @@ package consensus
 
 import (
 	"crypto/ed25519"
-	"bytes"
 	"encoding/binary"
 	"errors"
 	"math"
@@ -88,14 +87,6 @@ type TimeoutCertificate struct {
 	Messages []TimeoutMessage
 }
 
-func timeoutCertificatesEqual(a, b TimeoutCertificate) bool {
-	if a.ChainID != b.ChainID || a.Height != b.Height || a.Round != b.Round || len(a.Messages) != len(b.Messages) { return false }
-	for i := range a.Messages {
-		if !bytes.Equal(a.Messages[i].signingBytes(), b.Messages[i].signingBytes()) ||
-			!bytes.Equal(a.Messages[i].Signature, b.Messages[i].Signature) { return false }
-	}
-	return true
-}
 
 // Verify requires a canonical, duplicate-free set of signatures with strictly
 // more than two-thirds of the configured voting power.
