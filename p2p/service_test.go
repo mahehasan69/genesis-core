@@ -473,9 +473,10 @@ func TestOfflineValidatorCatchesUpMultipleCommittedSetTransitions(t *testing.T) 
 	genesis, err := ledger.BlockByHeight(0)
 	if err != nil { t.Fatal(err) }
 	records := make([]ValidatorSetTransitionRecord, 0, 2)
+	transitionHeights := []uint64{3, 9} // No validator-set changes occur at the intervening block heights.
 	parent := genesis.Hash
 	for version := 0; version < 2; version++ {
-		block := core.NewBlock(uint64(version+1), parent, nil)
+		block := core.NewBlock(transitionHeights[version], parent, nil)
 		block.BaseFeePerUnit = core.DefaultFeePolicy().BaseFeePerUnit
 		block.NextValidatorSetFingerprint = sets[version+1].Fingerprint()
 		block.Hash = block.CalculateHash()
@@ -505,7 +506,7 @@ func TestOfflineValidatorCatchesUpMultipleCommittedSetTransitions(t *testing.T) 
 		Node: serverNode, Validators: sets[2],
 		LoadValidatorSetState: func() (*consensus.ValidatorSet, uint64, error) { return sets[2], 2, nil },
 		PersistValidatorTransitionAck: func(peerID string, height uint64, fingerprint string) error {
-			if peerID == "" || height != 2 || fingerprint != sets[2].Fingerprint() { return fmt.Errorf("invalid persisted acknowledgement") }
+			if peerID == "" || height != 9 || fingerprint != sets[2].Fingerprint() { return fmt.Errorf("invalid persisted acknowledgement") }
 			return nil
 		},
 		LoadValidatorTransitions: func(from uint64, limit int) ([]ValidatorSetTransitionRecord, error) {
@@ -524,7 +525,7 @@ func TestOfflineValidatorCatchesUpMultipleCommittedSetTransitions(t *testing.T) 
 		Node: offlineNode, Validators: sets[0],
 		LoadValidatorSetState: func() (*consensus.ValidatorSet, uint64, error) { return persistedSet, persistedHeight, nil },
 		ProcessValidatorSetTransition: func(next *consensus.ValidatorSet, header core.BlockHeader, cert consensus.CommitCertificate, tr consensus.ValidatorSetTransition) error {
-			if header.Height != persistedHeight+1 { return fmt.Errorf("non-contiguous transition height") }
+			if header.Height <= persistedHeight { return fmt.Errorf("transition heights must increase") }
 			persistedSet, persistedHeight = next, header.Height
 			return nil
 		},
@@ -540,7 +541,7 @@ func TestOfflineValidatorCatchesUpMultipleCommittedSetTransitions(t *testing.T) 
 	go func() { _ = offline.RunPeerMaintenance(maintenanceCtx, nil, 100*time.Millisecond, 2*time.Second) }()
 	deadline := time.Now().Add(5*time.Second)
 	for time.Now().Before(deadline) {
-		if offline.LastValidatorTransitionHeight() == 2 && offline.ActiveValidatorSet().Fingerprint() == sets[2].Fingerprint() && server.TransitionAcknowledgementCount(2) == 1 { return }
+		if offline.LastValidatorTransitionHeight() == 9 && offline.ActiveValidatorSet().Fingerprint() == sets[2].Fingerprint() && server.TransitionAcknowledgementCount(9) == 1 { return }
 		time.Sleep(10*time.Millisecond)
 	}
 	t.Fatalf("offline node failed catch-up: height=%d fingerprint=%s", offline.LastValidatorTransitionHeight(), offline.ActiveValidatorSet().Fingerprint())
@@ -793,4 +794,18 @@ func TestNetworkVoteEquivocationAutomaticallyRelaysPersistedEvidence(t *testing.
 	select{case got:=<-received:
 		if got.First.BlockHash!=first.BlockHash||got.Second.BlockHash!=second.BlockHash{t.Fatal("automatic evidence relay delivered wrong votes")}
 	case <-time.After(3*time.Second):t.Fatal("persisted vote evidence was not automatically relayed")}
+}
+
+
+func TestValidatorTransitionRecordOrderAllowsGapsAndRejectsInvalidOrder(t *testing.T) {
+	records := []ValidatorSetTransitionRecord{
+		{Header: core.BlockHeader{Height: 3}},
+		{Header: core.BlockHeader{Height: 9}},
+	}
+	if !validValidatorTransitionRecords(records, 2) { t.Fatal("sparse increasing transition heights should be accepted") }
+	if validValidatorTransitionRecords(records, 4) { t.Fatal("record below requested starting height should be rejected") }
+	reordered := []ValidatorSetTransitionRecord{records[1], records[0]}
+	if validValidatorTransitionRecords(reordered, 2) { t.Fatal("out-of-order transition records should be rejected") }
+	duplicate := []ValidatorSetTransitionRecord{records[0], records[0]}
+	if validValidatorTransitionRecords(duplicate, 2) { t.Fatal("duplicate transition heights should be rejected") }
 }
