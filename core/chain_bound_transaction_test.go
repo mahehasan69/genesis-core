@@ -96,9 +96,13 @@ func TestEconomicTransactionsAreChainBoundAndActionSigned(t *testing.T){
 	mutated.Action=ActionUnbond
 	if err:=mutated.Verify();!errors.Is(err,ErrInvalidSignature){t.Fatalf("economic action mutation not covered by signature: %v",err)}
 	ledger,err:=NewLedgerForChain("chain-A",map[string]uint64{AccountID(sender):1000});if err!=nil{t.Fatal(err)}
-	block,err:=(BlockProducer{Ledger:ledger,ChainID:"chain-A",FeePolicy:DefaultFeePolicy()}).Produce([]Transaction{tx},1)
-	if err!=nil{t.Fatalf("producer rejected chain-bound economic transaction: %v",err)}
-	if err:=ledger.ValidateBlock(block);err!=nil{t.Fatalf("ledger rejected chain-bound economic transaction envelope: %v",err)}
+	if err:=DefaultFeePolicy().Validate(tx);!errors.Is(err,ErrUnsupportedTransactionAction){t.Fatalf("unimplemented bond action entered fee admission: %v",err)}
+	if _,err:=(BlockProducer{Ledger:ledger,ChainID:"chain-A",FeePolicy:DefaultFeePolicy()}).Produce([]Transaction{tx},1);!errors.Is(err,ErrUnsupportedTransactionAction){t.Fatalf("unimplemented bond action entered block production: %v",err)}
+	block:=NewBlock(1,ledger.Blocks()[0].Hash,[]Transaction{tx});block.BaseFeePerUnit=DefaultFeePolicy().BaseFeePerUnit;block.Hash=block.CalculateHash()
+	if err:=ledger.ValidateBlock(block);!errors.Is(err,ErrUnsupportedTransactionAction){t.Fatalf("unimplemented bond action was executed as a transfer: %v",err)}
+	transfer:=Transaction{Recipient:validator,Amount:25,Nonce:1}
+	if err:=transfer.SignEconomicForChain(key,"chain-A",ActionTransfer,100,2);err!=nil{t.Fatal(err)}
+	if err:=DefaultFeePolicy().Validate(transfer);err!=nil{t.Fatalf("economic-version transfer rejected: %v",err)}
 }
 
 func TestTransferSigningResetsEconomicAction(t *testing.T){
