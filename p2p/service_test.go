@@ -3,6 +3,7 @@ package p2p
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"fmt"
 	"context"
 	"path/filepath"
 	"sync/atomic"
