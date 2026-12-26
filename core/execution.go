@@ -55,6 +55,7 @@ type ExecutionSummary struct {
 	TotalFeesCharged uint64 `json:"total_fees_charged"`
 	TotalBaseFeeBurned uint64 `json:"total_base_fee_burned"`
 	TotalPriorityFees uint64 `json:"total_priority_fees"`
+	BlockRewardMinted uint64 `json:"block_reward_minted"`
 	ReceiptRoot string `json:"receipt_root"`
 }
 
@@ -63,8 +64,7 @@ var (
 	ErrSupplyInvariant = errors.New("token supply invariant violated")
 )
 
-// SupplySummary describes balances and fee burns. No issuance or minting is
-// implemented yet, so circulating plus burned must equal initial supply.
+// SupplySummary reconciles liquid, bonded, unbonding, community, minted and burned compartments.
 type SupplySummary struct {
 	InitialSupply uint64 `json:"initial_supply"`
 	CirculatingSupply uint64 `json:"circulating_supply"`
@@ -148,6 +148,7 @@ func (l *Ledger) ExecutionSummary(height uint64) (ExecutionSummary,error) {
 	receipts,err:=l.ReceiptsByBlock(height)
 	if err!=nil { return ExecutionSummary{},err }
 	summary:=ExecutionSummary{BlockHeight:height,BlockHash:block.Hash,TransactionCount:uint32(len(receipts))}
+	if height>0 { summary.BlockRewardMinted=l.economicPolicy.BlockReward }
 	for _,receipt:=range receipts {
 		summary.SuccessCount++
 		if math.MaxUint64-summary.TotalResourceUnits<receipt.ResourceUnits { return ExecutionSummary{},ErrInvalidBlock }
