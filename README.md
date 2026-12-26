@@ -218,3 +218,6 @@ Block headers now commit an economic state root. Until staking/reward execution 
 - Genesis 8.2 adds durable governance proposal, voting, finalization, and timelocked activation methods to the economic store. See [Durable Governance Store API](docs/DURABLE-GOVERNANCE-STORE-v8.2.md).
 
 - Genesis 8.3 adds durable economic state summary queries, validator-set derivation, immutable policy access, and cross-compartment supply reconciliation. The sidecar remains separate from canonical account-ledger commits; see [Economic State Queries v8.3](docs/ECONOMIC-STATE-QUERIES-v8.3.md).
+
+
+Canonical ledger execution now supports signed chain-bound bond, unbond and matured-withdraw transactions. The post-block staking state root is committed in each block header and replayed by memory, JSON and bbolt ledgers. Supply accounting includes bonded and unbonding stake. Governance and reward/slash execution remain incomplete; see [Economic Framework v6.0](docs/ECONOMIC-FRAMEWORK-v6.0.md).
