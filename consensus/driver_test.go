@@ -3,9 +3,12 @@ package consensus
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/mahehasan69/genesis-core/economics"
 )
 
 func TestFourValidatorDriverReachesDurableQuorumCommit(t *testing.T) {
@@ -276,4 +279,11 @@ func TestDriverVoteEvidenceIncludesExactValidatorSetSnapshot(t *testing.T){
 	evidence:=driver.VoteEvidence()
 	if len(evidence)!=1||len(evidence[0].ValidatorSet)!=set.Len()||evidence[0].ValidatorSetFingerprint!=set.Fingerprint(){t.Fatalf("missing validator-set snapshot: %+v",evidence)}
 	if err:=evidence[0].Verify(set,chainID,1);err!=nil{t.Fatalf("snapshot evidence did not verify: %v",err)}
+	reportEvidence:=driver.DoubleSignReportEvidence()
+	if len(reportEvidence)!=1{t.Fatalf("report-ready evidence count = %d",len(reportEvidence))}
+	encoded,err:=json.Marshal(reportEvidence[0]);if err!=nil{t.Fatal(err)}
+	var decoded economics.DoubleSignEvidence
+	if err=json.Unmarshal(encoded,&decoded);err!=nil{t.Fatalf("CLI evidence JSON decode failed: %v",err)}
+	if err=economics.VerifyDoubleSignEvidence(decoded,chainID,2);err!=nil{t.Fatalf("CLI evidence JSON did not preserve verifiable offence: %v",err)}
+
 }
