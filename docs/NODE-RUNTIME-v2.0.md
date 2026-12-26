@@ -133,3 +133,5 @@ The P2P transport uses signed Ed25519 messages but is not a complete secure publ
 The runtime opens `economics.json` and exposes `/economics/status`, but this store is currently separate from the canonical bbolt ledger and is not replicated by P2P. The endpoint marks it `canonical: false`. Staking actions are not yet executable as canonical transactions.
 
 The persistent bbolt ledger is bound to the configured genesis fingerprint as well as chain ID and allocations. Reusing an existing database with a changed tokenomics/genesis configuration is rejected rather than silently opening the old ledger under a new network identity.
+
+The genesis-binding metadata requires the current bbolt schema. Older experimental databases without a stored genesis fingerprint are rejected; there is no automatic schema migration yet. Keep a backup before upgrading a development database, and use a fresh testnet data directory if the old database cannot be safely migrated.
