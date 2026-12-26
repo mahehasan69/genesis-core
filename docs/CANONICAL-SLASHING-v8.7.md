@@ -9,7 +9,7 @@ A report contains two signed consensus votes. Each vote must:
 - have a different canonical 32-byte lowercase block hash;
 - carry a valid Ed25519 signature over the existing `GENESIS-CONSENSUS-VOTE-v0.3` signing domain.
 
-Evidence for the current or a future height is rejected. The offender must also be an eligible validator in the stake-derived validator set at the evidence-processing block; arbitrary non-validator keys cannot trigger a penalty. The report transaction itself is signed by the reporter, binds the chain ID, offender public key and full evidence payload, and pays the normal transaction fee.
+Evidence for the current or a future height is rejected. The evidence also carries the complete canonical validator-set snapshot and its fingerprint for the offence height. Canonical block execution compares that fingerprint with the validator set committed by genesis or the preceding canonical block; a reporter cannot invent a validator set or power distribution. The offender must be a member of that historically committed set. The report transaction itself is signed by the reporter, binds the chain ID, offender public key and full evidence payload, and pays the normal transaction fee.
 
 Go API:
 
@@ -18,13 +18,13 @@ var report core.Transaction
 err := report.SignDoubleSignReportForChain(
     reporterPrivateKey,
     chainID,
-    economics.DoubleSignEvidence{First: firstVote, Second: secondVote},
+    economics.DoubleSignEvidence{\n        First: firstVote,\n        Second: secondVote,\n        ValidatorSet: historicalSetEntries,\n        ValidatorSetFingerprint: historicalSetFingerprint,\n    },
     feeCapPerUnit,
     tipPerUnit,
 )
 ```
 
-Set the reporter transaction's account nonce before signing. Submit the signed transaction through the ordinary node transaction endpoint. The operator CLI can do this with an encrypted reporter wallet: `genesis report-double-sign --evidence-file evidence.json --key-file wallet.key --api http://127.0.0.1:8545`. It reads the chain ID and next nonce from the node, obtains a fee quote, verifies the reporter balance, signs the evidence transaction, and submits it. Set `GENESIS_WALLET_PASSWORD` (or `--password-env`) for the wallet password.
+`historicalSetEntries` must contain every validator public key and its exact voting power from the offence height. Its fingerprint must match the canonical chain commitment. Set the reporter transaction's account nonce before signing. Submit the signed transaction through the ordinary node transaction endpoint. The operator CLI can do this with an encrypted reporter wallet: `genesis report-double-sign --evidence-file evidence.json --key-file wallet.key --api http://127.0.0.1:8545`. It reads the chain ID and next nonce from the node, obtains a fee quote, verifies the reporter balance, signs the evidence transaction, and submits it. Set `GENESIS_WALLET_PASSWORD` (or `--password-env`) for the wallet password.
 
 ## Deterministic penalty
 
