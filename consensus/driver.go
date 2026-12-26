@@ -90,6 +90,25 @@ func (d *Driver) proposeLocked(blockHash string, validRound int64, validRoundVot
 	return p, v, nil
 }
 
+// PrevoteNil records a signed nil prevote for the current round. If this
+// completes a nil-prevote quorum, the driver also durably signs and records
+// the corresponding nil precommit. The caller must relay both returned votes.
+func (d *Driver) PrevoteNil() (Vote, *Vote, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	snapshot := d.engine.Snapshot()
+	if snapshot.CommittedHash != "" { return Vote{}, nil, ErrAlreadyCommitted }
+	prevote, err := d.signer.SignVote(d.height, snapshot.Round, Prevote, "")
+	if err != nil { return Vote{}, nil, err }
+	action, err := d.engine.AddVote(prevote)
+	if err != nil { return Vote{}, nil, err }
+	if action.Kind != ActionPrecommit || action.BlockHash != "" { return prevote, nil, nil }
+	precommit, err := d.signer.SignVote(d.height, snapshot.Round, Precommit, "")
+	if err != nil { return Vote{}, nil, err }
+	if _, err = d.engine.AddVote(precommit); err != nil && !errors.Is(err, ErrDuplicateVote) { return Vote{}, nil, err }
+	return prevote, &precommit, nil
+}
+
 // HandleProposal independently validates and durably records a proposal,
 // then returns the local guarded prevote. Callers relay the returned vote.
 func (d *Driver) HandleProposal(p Proposal) (Vote, error) {
