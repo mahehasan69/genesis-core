@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/mahehasan69/genesis-core/core"
+	"github.com/mahehasan69/genesis-core/economics"
 )
 
 // ErrNotValidator indicates that the local signing key is not in the configured set.
@@ -204,6 +205,22 @@ func (d *Driver) PublicKey() ed25519.PublicKey {
 func (d *Driver) Snapshot() RoundSnapshot { return d.engine.Snapshot() }
 
 func (d *Driver) ProposalEvidence() []ProposalEquivocationEvidence { return d.engine.ProposalEvidence() }
+// DoubleSignReportEvidence converts durable consensus evidence into the
+// chain-bound economics wire format accepted by the report-double-sign CLI.
+func (d *Driver) DoubleSignReportEvidence() []economics.DoubleSignEvidence {
+	evidence:=d.VoteEvidence()
+	out:=make([]economics.DoubleSignEvidence,0,len(evidence))
+	for _,item:=range evidence {
+		convert:=func(v Vote) economics.SignedVoteEvidence {
+			return economics.SignedVoteEvidence{ChainID:v.ChainID,Height:v.Height,Round:v.Round,Step:uint8(v.Step),BlockHash:v.BlockHash,ValidatorPublicKey:append([]byte(nil),v.ValidatorPublicKey...),Signature:append([]byte(nil),v.Signature...)}
+		}
+		entries:=make([]economics.ValidatorSetEntry,len(item.ValidatorSet))
+		for i,validator:=range item.ValidatorSet{entries[i]=economics.ValidatorSetEntry{PublicKey:append([]byte(nil),validator.PublicKey...),Power:validator.Power}}
+		out=append(out,economics.DoubleSignEvidence{First:convert(item.First),Second:convert(item.Second),ValidatorSet:entries,ValidatorSetFingerprint:item.ValidatorSetFingerprint})
+	}
+	return out
+}
+
 func (d *Driver) VoteEvidence() []EquivocationEvidence {
 	out:=d.engine.Evidence()
 	if d.set==nil{return out}
