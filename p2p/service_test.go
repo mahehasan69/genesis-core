@@ -432,6 +432,10 @@ func TestServiceRestoresPersistedValidatorActivationOnRestart(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	// Model the application-owned durable record written by the activation callback.
 	storedSet, storedHeight := persisted, uint64(12)
+	restoredAcks := []ValidatorTransitionAckRecord{
+		{PeerID: "peer-1", HeaderHeight: storedHeight, ValidatorSetFingerprint: persisted.Fingerprint()},
+		{PeerID: "peer-1", HeaderHeight: storedHeight, ValidatorSetFingerprint: persisted.Fingerprint()},
+	}
 	node, err := NewNode("validator-restart-chain", keyA, nil)
 	if err != nil { t.Fatal(err) }
 	service, err := NewService(ServiceConfig{
@@ -440,6 +444,9 @@ func TestServiceRestoresPersistedValidatorActivationOnRestart(t *testing.T) {
 		LoadValidatorSetState: func() (*consensus.ValidatorSet, uint64, error) {
 			return storedSet, storedHeight, nil
 		},
+		LoadValidatorTransitionAcks: func() ([]ValidatorTransitionAckRecord, error) {
+			return restoredAcks, nil
+		},
 	})
 	if err != nil { t.Fatal(err) }
 	if service.ActiveValidatorSet().Fingerprint() != persisted.Fingerprint() {
@@ -447,6 +454,9 @@ func TestServiceRestoresPersistedValidatorActivationOnRestart(t *testing.T) {
 	}
 	if got := service.LastValidatorTransitionHeight(); got != storedHeight {
 		t.Fatalf("restored transition height = %d, want %d", got, storedHeight)
+	}
+	if got := service.TransitionAcknowledgementCount(storedHeight); got != 1 {
+		t.Fatalf("restored acknowledgement count = %d, want 1 (duplicate persisted rows must deduplicate)", got)
 	}
 }
 
@@ -547,6 +557,88 @@ func TestOfflineValidatorCatchesUpMultipleCommittedSetTransitions(t *testing.T) 
 	t.Fatalf("offline node failed catch-up: height=%d fingerprint=%s", offline.LastValidatorTransitionHeight(), offline.ActiveValidatorSet().Fingerprint())
 }
 
+
+func TestValidatorTransitionBatchStopsAtInvalidCertificateAndKeepsAcceptedPrefix(t *testing.T) {
+	const chainID = "validator-transition-partial-batch"
+	const n = 4
+	keys := make([]ed25519.PrivateKey, n)
+	sets := make([]*consensus.ValidatorSet, 3)
+	validators := make([][]consensus.Validator, 3)
+	for i := 0; i < n; i++ {
+		pub, priv := keyPair(t)
+		keys[i] = priv
+		for version := range validators {
+			validators[version] = append(validators[version], consensus.Validator{PublicKey: pub, Power: uint64((version+1)*(i+1))})
+		}
+	}
+	for i := range sets {
+		var err error
+		sets[i], err = consensus.NewValidatorSet(validators[i])
+		if err != nil { t.Fatal(err) }
+	}
+
+	ledger := core.NewLedger(nil)
+	genesis, err := ledger.BlockByHeight(0)
+	if err != nil { t.Fatal(err) }
+	records := make([]ValidatorSetTransitionRecord, 0, 2)
+	parent := genesis.Hash
+	for version, height := range []uint64{3, 9} {
+		block := core.NewBlock(height, parent, nil)
+		block.BaseFeePerUnit = core.DefaultFeePolicy().BaseFeePerUnit
+		block.NextValidatorSetFingerprint = sets[version+1].Fingerprint()
+		block.Hash = block.CalculateHash()
+		votes := make([]consensus.Vote, n)
+		for i := range votes {
+			votes[i] = consensus.Vote{ChainID: chainID, Height: block.Height, Round: 0, Step: consensus.Precommit, BlockHash: block.Hash}
+			if err := consensus.SignVote(&votes[i], keys[i]); err != nil { t.Fatal(err) }
+		}
+		cert, err := consensus.BuildCommitCertificate(votes, sets[version], chainID, block.Height, 0, block.Hash)
+		if err != nil { t.Fatal(err) }
+		transition := consensus.ValidatorSetTransition{
+			ActivationHeight: block.Height + 1,
+			PreviousValidatorSetFingerprint: sets[version].Fingerprint(),
+			NextValidatorSetFingerprint: sets[version+1].Fingerprint(),
+			Validators: validators[version+1],
+		}
+		records = append(records, ValidatorSetTransitionRecord{Header: block.Header(), Certificate: cert, Transition: transition})
+		parent = block.Hash
+	}
+	// Corrupt only the second proof. The first transition must remain durably applied,
+	// while the invalid suffix must never become active.
+	records[1].Certificate.BlockHash = strings.Repeat("f", 64)
+
+	_, transportKey := keyPair(t)
+	node, err := NewNode(chainID, transportKey, nil)
+	if err != nil { t.Fatal(err) }
+	persistedSet, persistedHeight := sets[0], uint64(0)
+	callbackCount := 0
+	service, err := NewService(ServiceConfig{
+		Node: node,
+		Validators: sets[0],
+		ProcessValidatorSetTransition: func(next *consensus.ValidatorSet, header core.BlockHeader, cert consensus.CommitCertificate, transition consensus.ValidatorSetTransition) error {
+			if header.Height <= persistedHeight { return fmt.Errorf("transition height did not increase") }
+			persistedSet, persistedHeight = next, header.Height
+			callbackCount++
+			return nil
+		},
+	})
+	if err != nil { t.Fatal(err) }
+
+	batch := validatorTransitionBatch{Records: records}
+	service.handle(Message{Type: MessageValidatorTransitionBatch, From: "peer-with-invalid-suffix", Payload: mustJSON(batch)})
+	if service.LastValidatorTransitionHeight() != 3 || service.ActiveValidatorSet().Fingerprint() != sets[1].Fingerprint() {
+		t.Fatalf("accepted prefix was not retained safely: height=%d", service.LastValidatorTransitionHeight())
+	}
+	if persistedHeight != 3 || persistedSet.Fingerprint() != sets[1].Fingerprint() || callbackCount != 1 {
+		t.Fatalf("unexpected durable prefix: height=%d callbacks=%d", persistedHeight, callbackCount)
+	}
+
+	// Replaying the original batch must not apply the accepted prefix twice.
+	service.handle(Message{Type: MessageValidatorTransitionBatch, From: "peer-with-invalid-suffix", Payload: mustJSON(batch)})
+	if callbackCount != 1 || service.LastValidatorTransitionHeight() != 3 {
+		t.Fatalf("replayed batch changed accepted state: height=%d callbacks=%d", service.LastValidatorTransitionHeight(), callbackCount)
+	}
+}
 
 func TestProposalEquivocationEvidenceRelaysAcrossAuthenticatedPeers(t *testing.T) {
 	const chainID="proposal-evidence-chain"
