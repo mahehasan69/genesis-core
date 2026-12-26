@@ -217,16 +217,18 @@ func TestCanonicalRewardsDistributeAcrossValidatorAndDelegatorStake(t *testing.T
 	ledger,err:=NewLedgerForChainWithEconomicPolicy(chainID,genesis,policy);if err!=nil{t.Fatal(err)}
 	selfBond:=Transaction{Recipient:validatorPub,Amount:1000,Nonce:1}
 	if err:=selfBond.SignEconomicForChain(validatorPriv,chainID,ActionBond,1000,0);err!=nil{t.Fatal(err)}
+	commission:=Transaction{Recipient:validatorPub,Amount:100_000,Nonce:2}
+	if err:=commission.SignEconomicForChain(validatorPriv,chainID,ActionSetCommission,1000,0);err!=nil{t.Fatal(err)}
 	delegation:=Transaction{Recipient:validatorPub,Amount:500,Nonce:1}
 	if err:=delegation.SignEconomicForChain(delegatorPriv,chainID,ActionBond,1000,0);err!=nil{t.Fatal(err)}
-	block,err:=(BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:validatorPub,FeePolicy:DefaultFeePolicy()}).Produce([]Transaction{selfBond,delegation},1)
+	block,err:=(BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:validatorPub,FeePolicy:DefaultFeePolicy()}).Produce([]Transaction{selfBond,commission,delegation},1)
 	if err!=nil{t.Fatal(err)}
 	if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
-	if ledger.Account(AccountID(validatorPub)).Balance!=8980||ledger.Account(AccountID(delegatorPub)).Balance!=9450{
+	if ledger.Account(AccountID(validatorPub)).Balance!=8903||ledger.Account(AccountID(delegatorPub)).Balance!=9447{
 		t.Fatalf("validator/delegator reward credits incorrect: validator=%+v delegator=%+v",ledger.Account(AccountID(validatorPub)),ledger.Account(AccountID(delegatorPub)))
 	}
 	summary,err:=ledger.SupplySummary();if err!=nil{t.Fatal(err)}
-	if !summary.InvariantValid||summary.BondedSupply!=1500||summary.MintedSupply!=100||summary.CommunityPool!=10||summary.BurnedSupply!=160{
+	if !summary.InvariantValid||summary.BondedSupply!=1500||summary.MintedSupply!=100||summary.CommunityPool!=10||summary.BurnedSupply!=240{
 		t.Fatalf("delegator reward supply invariant failed: %+v",summary)
 	}
 }
