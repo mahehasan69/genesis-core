@@ -44,3 +44,23 @@ func TestSignerGuardCloseIsIdempotent(t *testing.T){
  if err=g.Close();err!=nil{t.Fatal(err)};if err=g.Close();err!=nil{t.Fatal(err)}
  if _,err=g.SignVote(1,0,Prevote,"block-A");!errors.Is(err,ErrSignerClosed){t.Fatalf("expected closed error, got %v",err)}
 }
+
+func TestSignerGuardPersistsNilVoteDecisionAcrossRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nil-vote.wal")
+	key := newGuardTestKey(t)
+	g, err := OpenSignerGuard(path, "genesis-test", key)
+	if err != nil { t.Fatal(err) }
+	first, err := g.SignVote(12, 3, Prevote, "")
+	if err != nil { t.Fatalf("sign nil prevote: %v", err) }
+	if first.BlockHash != "" || first.Verify(nil) == nil { t.Fatal("nil vote should be signed but cannot verify without validator set") }
+	if err = g.Close(); err != nil { t.Fatal(err) }
+	recovered, err := OpenSignerGuard(path, "genesis-test", key)
+	if err != nil { t.Fatalf("recover nil vote decision: %v", err) }
+	defer recovered.Close()
+	retry, err := recovered.SignVote(12, 3, Prevote, "")
+	if err != nil { t.Fatalf("retry nil prevote: %v", err) }
+	if string(first.Signature) != string(retry.Signature) { t.Fatal("nil vote retry changed signature") }
+	if _, err = recovered.SignVote(12, 3, Prevote, "block-A"); !errors.Is(err, ErrDoubleSign) {
+		t.Fatalf("expected conflicting non-nil vote rejection, got %v", err)
+	}
+}
