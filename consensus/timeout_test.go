@@ -304,3 +304,19 @@ func TestTimeoutLockProofCopiesAreDefensive(t *testing.T) {
 	if !mutated { t.Fatal("built timeout certificate lost its lock proof") }
 	if err:=clonedCert.Verify(set,"timeout-test",7);err!=nil{t.Fatalf("certificate clone was affected by source mutation: %v",err)}
 }
+
+
+func TestSignerGuardDoesNotJournalInvalidTimeoutLockProof(t *testing.T) {
+	keys,set:=timeoutFixture(t,4)
+	path:=filepath.Join(t.TempDir(),"invalid-lock-proof.jsonl")
+	guard,err:=OpenSignerGuard(path,"timeout-test",keys[3])
+	if err!=nil{t.Fatal(err)}
+	defer guard.Close()
+	proofB:=signedLockProof(t,keys[:3],0,"block-B")
+	if _,err:=guard.SignTimeoutWithProof(7,2,"block-A",0,proofB,set);err==nil{
+		t.Fatal("signer guard accepted proof for a different locked block")
+	}
+	if _,err:=guard.SignTimeoutWithProof(7,2,"block-B",0,proofB,set);err!=nil{
+		t.Fatalf("invalid proof attempt incorrectly reserved signer decision: %v",err)
+	}
+}
