@@ -21,6 +21,7 @@ const (
 	MessageSyncStatusRequest = "sync_status_request"
 	MessageSyncStatus = "sync_status"
 	MessageTimeoutEvidence = "consensus_timeout_evidence"
+	MessageProposalEvidence = "consensus_proposal_evidence"
 	MessageValidatorSetTransition = "validator_set_transition"
 	MessageValidatorTransitionRequest = "validator_transition_request"
 	MessageValidatorTransitionBatch = "validator_transition_batch"
@@ -52,6 +53,8 @@ type ServiceConfig struct {
 	OnConsensusCommit func(consensus.Action) error
 	ProcessTimeout func(consensus.TimeoutMessage) error
 	ProcessTimeoutEvidence func(consensus.TimeoutEquivocationEvidence) error
+	LoadProposalEvidence func() []consensus.ProposalEquivocationEvidence
+	ProcessProposalEvidence func(consensus.ProposalEquivocationEvidence) error
 	ProcessValidatorSetTransition func(*consensus.ValidatorSet, core.BlockHeader, consensus.CommitCertificate, consensus.ValidatorSetTransition) error
 	// LoadValidatorTransitions returns committed transition records in ascending header-height order.
 	LoadValidatorTransitions func(fromHeaderHeight uint64, limit int) ([]ValidatorSetTransitionRecord, error)
@@ -185,7 +188,7 @@ func payloadID(kind string, raw json.RawMessage) string {
 }
 
 func (s *Service) handle(m Message) {
-	if m.Type==MessageTransaction || m.Type==MessageBlock || m.Type==MessageProposal || m.Type==MessageVote || m.Type==MessageTimeout || m.Type==MessageTimeoutEvidence {
+	if m.Type==MessageTransaction || m.Type==MessageBlock || m.Type==MessageProposal || m.Type==MessageVote || m.Type==MessageTimeout || m.Type==MessageTimeoutEvidence || m.Type==MessageProposalEvidence {
 		id:=payloadID(m.Type,m.Payload)
 		if !s.remember(id) { return }
 	}
@@ -207,9 +210,13 @@ func (s *Service) handle(m Message) {
 		// consensus payload independently authenticates its original author.
 		if s.cfg.ProcessProposal != nil {
 			vote, err := s.cfg.ProcessProposal(proposal)
-			if err != nil { return }
-			// Keep socket fan-out off the peer's read loop. Preserve proposal-
-			// before-vote ordering within this relay task.
+			if err != nil {
+				if errors.Is(err, consensus.ErrEquivocation) && s.cfg.LoadProposalEvidence != nil {
+					evidence := s.cfg.LoadProposalEvidence()
+					if len(evidence) > 0 { go s.BroadcastProposalEvidence(evidence[len(evidence)-1]) }
+				}
+				return
+			}
 			go func() {
 				_ = s.cfg.Node.Broadcast(m.Type, proposal)
 				if vote != nil { _ = s.BroadcastVote(*vote) }
@@ -275,6 +282,11 @@ func (s *Service) handle(m Message) {
 		s.transitionMu.Unlock()
 		_ = s.cfg.Node.SendToPeer(m.From, MessageValidatorTransitionAck, ack)
 		go func(){ _ = s.cfg.Node.Broadcast(m.Type,message) }()
+	case MessageProposalEvidence:
+		var evidence consensus.ProposalEquivocationEvidence
+		if json.Unmarshal(m.Payload, &evidence) != nil || evidence.Verify(s.validatorSet(), s.cfg.Node.chainID, evidence.First.Height) != nil { return }
+		if s.cfg.ProcessProposalEvidence != nil && s.cfg.ProcessProposalEvidence(evidence) != nil { return }
+		go func() { _ = s.cfg.Node.Broadcast(MessageProposalEvidence, evidence) }()
 	case MessageTimeoutEvidence:
 		var evidence consensus.TimeoutEquivocationEvidence
 		if json.Unmarshal(m.Payload, &evidence) != nil ||
@@ -473,6 +485,12 @@ func (s *Service) BroadcastTimeout(timeout consensus.TimeoutMessage) error {
  
 // BroadcastTimeoutEvidence relays cryptographically verifiable timeout
 // equivocation evidence. Any authenticated peer may report evidence.
+
+func (s *Service) BroadcastProposalEvidence(evidence consensus.ProposalEquivocationEvidence) error {
+	if evidence.Verify(s.validatorSet(), s.cfg.Node.chainID, evidence.First.Height) != nil { return ErrInvalidPayload }
+	return s.cfg.Node.Broadcast(MessageProposalEvidence, evidence)
+}
+
 func (s *Service) BroadcastTimeoutEvidence(evidence consensus.TimeoutEquivocationEvidence) error {
 	if err := evidence.Verify(s.validatorSet(), s.cfg.Node.chainID, evidence.First.Height); err != nil { return err }
 	id := payloadID(MessageTimeoutEvidence, mustJSON(evidence))
