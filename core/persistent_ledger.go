@@ -23,7 +23,7 @@ var (
 	ErrLedgerChainMismatch = errors.New("configured chain identifier does not match persisted ledger")
 )
 
-const persistentLedgerVersion = 14
+const persistentLedgerVersion = 15
 
 type persistentLedgerState struct {
 	Version int
@@ -31,6 +31,7 @@ type persistentLedgerState struct {
 	GenesisHash string
 	GenesisAllocations map[string]uint64
 	EconomicPolicy economics.Policy
+	GenesisValidators []GenesisValidator
 	Blocks []Block
 	StateRoot string
 }
@@ -50,11 +51,14 @@ type PersistentLedger struct {
 	ledger *Ledger
 	genesis map[string]uint64
 	genesisHash string
+	genesisValidators []GenesisValidator
 	poisoned bool
 	blockIndex map[uint64]int
 	txIndex map[string]TransactionLocation
 	persist func(string, persistentLedgerState) error
 }
+
+func cloneGenesisValidators(src []GenesisValidator) []GenesisValidator { out:=make([]GenesisValidator,len(src));for i,v:=range src{out[i]=GenesisValidator{PublicKey:append([]byte(nil),v.PublicKey...),Power:v.Power}};return out }
 
 func cloneAllocations(src map[string]uint64) map[string]uint64 {
 	out := make(map[string]uint64, len(src))
@@ -75,10 +79,10 @@ func cloneLedger(src *Ledger) *Ledger {
 	return out
 }
 
-func persistentState(genesis map[string]uint64, ledger *Ledger,genesisHash string) persistentLedgerState {
+func persistentState(genesis map[string]uint64, ledger *Ledger,genesisHash string,validators []GenesisValidator) persistentLedgerState {
 	blocks := make([]Block, len(ledger.blocks))
 	for i, b := range ledger.blocks { blocks[i] = cloneBlock(b) }
-	return persistentLedgerState{Version:persistentLedgerVersion, ChainID:ledger.chainID, GenesisHash:genesisHash, GenesisAllocations:cloneAllocations(genesis), EconomicPolicy:ledger.economicPolicy, Blocks:blocks, StateRoot:ledger.StateRoot()}
+	return persistentLedgerState{Version:persistentLedgerVersion, ChainID:ledger.chainID, GenesisHash:genesisHash, GenesisAllocations:cloneAllocations(genesis), EconomicPolicy:ledger.economicPolicy, GenesisValidators:cloneGenesisValidators(validators), Blocks:blocks, StateRoot:ledger.StateRoot()}
 }
 
 func persistLedgerState(path string, state persistentLedgerState) error {
@@ -104,7 +108,7 @@ func persistLedgerState(path string, state persistentLedgerState) error {
 	return dirFile.Sync()
 }
 
-func recoverPersistentLedger(path string, expectedChainID string, expectedGenesisHash string, expectedGenesis map[string]uint64, expectedPolicy economics.Policy) (*Ledger, error) {
+func recoverPersistentLedger(path string, expectedChainID string, expectedGenesisHash string, expectedGenesis map[string]uint64, expectedPolicy economics.Policy,expectedValidators []GenesisValidator) (*Ledger, error) {
 	data, err := os.ReadFile(path)
 	if err != nil { return nil, err }
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -126,12 +130,13 @@ func recoverPersistentLedger(path string, expectedChainID string, expectedGenesi
 	if state.ChainID != expectedChainID { return nil, ErrLedgerChainMismatch }
 	if state.GenesisHash!=expectedGenesisHash{return nil,ErrLedgerGenesisHashMismatch}
 	if state.EconomicPolicy != expectedPolicy { return nil, economics.ErrInvalidPolicy }
+	if !reflect.DeepEqual(state.GenesisValidators,expectedValidators){return nil,ErrGenesisMismatch}
 	genesis := state.Blocks[0]
 	if genesis.Height != 0 || genesis.PreviousHash != "" || len(genesis.Transactions) != 0 || !genesis.VerifyHash() {
 		return nil, ErrPersistentLedger
 	}
 	var ledger *Ledger
-	if expectedChainID=="" { ledger,err=NewLedgerWithEconomicPolicy(state.GenesisAllocations,expectedPolicy) } else { ledger,err=NewLedgerForChainWithEconomicPolicy(expectedChainID,state.GenesisAllocations,expectedPolicy) }
+	if expectedChainID=="" { ledger,err=NewLedgerWithEconomicPolicy(state.GenesisAllocations,expectedPolicy) } else { ledger,err=NewLedgerForChainWithEconomicPolicyAndValidators(expectedChainID,state.GenesisAllocations,expectedPolicy,expectedValidators) }
 	if err!=nil{return nil,err}
 	// The canonical ledger genesis must commit to the configured initial
 	// account state, not merely be any valid height-zero block.
@@ -162,20 +167,24 @@ func OpenPersistentLedgerForGenesis(path,chainID,genesisHash string,genesisAlloc
 }
 
 func OpenPersistentLedgerForGenesisWithPolicy(path,chainID,genesisHash string,genesisAllocations map[string]uint64,policy economics.Policy)(*PersistentLedger,error){
+	return OpenPersistentLedgerForGenesisWithPolicyAndValidators(path,chainID,genesisHash,genesisAllocations,policy,nil)
+}
+
+func OpenPersistentLedgerForGenesisWithPolicyAndValidators(path,chainID,genesisHash string,genesisAllocations map[string]uint64,policy economics.Policy,validators []GenesisValidator)(*PersistentLedger,error){
 	if path == "" || (genesisHash!=""&&!validHashString(genesisHash)) || validateEconomicPolicyForGenesis(genesisAllocations,policy)!=nil { return nil, ErrPersistentLedger }
 	genesis := cloneAllocations(genesisAllocations)
 	var ledger *Ledger
 	var err error
 	_, err = os.Stat(path)
 	if err == nil {
-		ledger, err = recoverPersistentLedger(path, chainID, genesisHash, genesis, policy)
+		ledger, err = recoverPersistentLedger(path, chainID, genesisHash, genesis, policy,validators)
 	} else if errors.Is(err, os.ErrNotExist) {
 		err = nil
-		if chainID == "" { ledger,err = NewLedgerWithEconomicPolicy(genesis,policy) } else { ledger,err = NewLedgerForChainWithEconomicPolicy(chainID,genesis,policy) }
-		if err == nil { err = persistLedgerState(path, persistentState(genesis, ledger,genesisHash)) }
+		if chainID == "" { ledger,err = NewLedgerWithEconomicPolicy(genesis,policy) } else { ledger,err = NewLedgerForChainWithEconomicPolicyAndValidators(chainID,genesis,policy,validators) }
+		if err == nil { err = persistLedgerState(path, persistentState(genesis, ledger,genesisHash,validators)) }
 	}
 	if err != nil { return nil, err }
-	p := &PersistentLedger{path:path, ledger:ledger, genesis:genesis, genesisHash:genesisHash, persist:persistLedgerState}
+	p := &PersistentLedger{path:path, ledger:ledger, genesis:genesis, genesisHash:genesisHash, genesisValidators:cloneGenesisValidators(validators), persist:persistLedgerState}
 	p.rebuildIndexesLocked()
 	return p, nil
 }
@@ -214,7 +223,7 @@ func (p *PersistentLedger) ApplyBlocks(blocks []Block) error {
 	for _,block:=range blocks {
 		if err:=next.ApplyBlock(cloneBlock(block));err!=nil{return err}
 	}
-	if err:=p.persist(p.path,persistentState(p.genesis,next,p.genesisHash));err!=nil {
+	if err:=p.persist(p.path,persistentState(p.genesis,next,p.genesisHash,p.genesisValidators));err!=nil {
 		p.poisoned=true
 		return err
 	}
