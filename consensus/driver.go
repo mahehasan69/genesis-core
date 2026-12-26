@@ -189,6 +189,12 @@ func (d *Driver) CommitCertificate() (CommitCertificate,error) {
 }
 
 // Snapshot exposes a copy of the durable consensus safety summary.
+
+func (d *Driver) Reconcile(canonicalHeight uint64, canonicalHash string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.engine.ReconcileCommittedBlock(canonicalHeight, canonicalHash)
+}
 func (d *Driver) Snapshot() RoundSnapshot { return d.engine.Snapshot() }
 
 func (d *Driver) ProposalEvidence() []ProposalEquivocationEvidence { return d.engine.ProposalEvidence() }
