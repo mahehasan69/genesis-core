@@ -3,6 +3,8 @@ package core
 import (
 	"encoding/hex"
 	"time"
+
+	"github.com/mahehasan69/genesis-core/economics"
 )
 
 type Block struct {
@@ -15,6 +17,7 @@ type Block struct {
 	ProducerPublicKey []byte
 	BaseFeePerUnit uint64
 	NextValidatorSetFingerprint string
+	EconomicStateRoot string
 	Receipts []TransactionReceipt
 }
 
@@ -23,6 +26,7 @@ func NewBlock(height uint64, previousHash string, txs []Transaction) Block {
 		Height:       height,
 		PreviousHash: previousHash,
 		Timestamp:    time.Now().UTC().Unix(),
+		EconomicStateRoot: emptyEconomicStateRoot(),
 		Transactions: make([]Transaction, len(txs)),
 	}
 	for i, tx := range txs { block.Transactions[i] = cloneTransactionData(tx) }
@@ -44,13 +48,18 @@ type BlockHeader struct {
 	ProducerPublicKey []byte `json:"producer_public_key,omitempty"`
 	BaseFeePerUnit uint64 `json:"base_fee_per_unit"`
 	NextValidatorSetFingerprint string `json:"next_validator_set_fingerprint,omitempty"`
+	EconomicStateRoot string `json:"economic_state_root"`
 }
 
+func emptyEconomicStateRoot()string{root,_:=economics.NewState().Root();return root}
+
 func (b Block) Header() BlockHeader {
+	economicRoot:=b.EconomicStateRoot
+	if economicRoot==""{economicRoot=emptyEconomicStateRoot()}
 	return BlockHeader{Height:b.Height,PreviousHash:b.PreviousHash,Timestamp:b.Timestamp,
 		TransactionCount:uint32(len(b.Transactions)),TransactionRoot:transactionMerkleRoot(b.Transactions),ReceiptRoot:blockReceiptRoot(b),
 		Hash:b.Hash,GenesisStateRoot:b.GenesisStateRoot,ProducerPublicKey:append([]byte(nil),b.ProducerPublicKey...),
-		BaseFeePerUnit:b.BaseFeePerUnit,NextValidatorSetFingerprint:b.NextValidatorSetFingerprint}
+		BaseFeePerUnit:b.BaseFeePerUnit,NextValidatorSetFingerprint:b.NextValidatorSetFingerprint,EconomicStateRoot:economicRoot}
 }
 
 func (h BlockHeader) CalculateHash() string {
@@ -59,7 +68,7 @@ func (h BlockHeader) CalculateHash() string {
 	data = append(data, []byte(h.PreviousHash)...)
 	data = append(data, 0)
 	data = appendUint64(data, uint64(h.Timestamp))
-	data = append(data, []byte("GENESIS-BLOCK-v7")...)
+	data = append(data, []byte("GENESIS-BLOCK-v8")...)
 	data = append(data, 0)
 	data = append(data, h.ProducerPublicKey...)
 	data = append(data, 0)
@@ -76,6 +85,8 @@ func (h BlockHeader) CalculateHash() string {
 	data = append(data,0)
 	data = append(data,[]byte(h.ReceiptRoot)...)
 	data = append(data,0)
+	data = append(data,[]byte(h.EconomicStateRoot)...)
+	data = append(data,0)
 	return hashBytes(data)
 }
 
@@ -84,7 +95,7 @@ func validHashString(value string) bool { raw,err:=hex.DecodeString(value); retu
 func (h BlockHeader) VerifyHash() bool {
 	root,err:=hex.DecodeString(h.TransactionRoot)
 	receiptRoot,receiptErr:=hex.DecodeString(h.ReceiptRoot)
-	if (h.NextValidatorSetFingerprint!="" && !validHashString(h.NextValidatorSetFingerprint)) || h.Hash=="" || err!=nil || len(root)!=32 || hex.EncodeToString(root)!=h.TransactionRoot || receiptErr!=nil || len(receiptRoot)!=32 || hex.EncodeToString(receiptRoot)!=h.ReceiptRoot ||
+	if (h.NextValidatorSetFingerprint!="" && !validHashString(h.NextValidatorSetFingerprint)) || !validHashString(h.EconomicStateRoot) || h.Hash=="" || err!=nil || len(root)!=32 || hex.EncodeToString(root)!=h.TransactionRoot || receiptErr!=nil || len(receiptRoot)!=32 || hex.EncodeToString(receiptRoot)!=h.ReceiptRoot ||
 		(h.TransactionCount==0 && h.TransactionRoot!=transactionMerkleRoot(nil)) ||
 		(h.TransactionCount==0 && h.ReceiptRoot!=receiptRootForReceipts(nil)) ||
 		(h.TransactionCount>0 && h.TransactionRoot==transactionMerkleRoot(nil)) ||
