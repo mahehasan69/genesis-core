@@ -243,3 +243,8 @@ A signed evidence transaction can report two conflicting Ed25519 consensus votes
 
 ## Validator jailing and unjailing (v8.8)
 A canonical double-sign slash can now also jail the offender for the genesis-configured minimum block duration. Jailed validators are excluded from stake-derived validator and reward candidate selection. The validator can request unjailing only after the jail deadline and after restoring minimum self-bond, using `genesis unjail --key-file wallet.key`; the action is signed by the validator's own encrypted wallet. Jail records and unjail heights are committed in the economic state root and survive JSON/bbolt recovery. The API exposes `/jail/records` and `/jail/record?validator=...`. See [Validator Jailing v8.8](docs/VALIDATOR-JAILING-v8.8.md). This does not yet automatically replace the active consensus validator set; that still requires the committed validator-set transition protocol.
+
+
+## Canonical stake-derived validator commitments (8.9)
+
+Canonical block application now independently derives the eligible validator set from the post-block staking state and rejects a missing or forged next-validator-set fingerprint. This closes the gap where an honest block producer derived the correct fingerprint but a directly constructed block could bypass that producer-side check. The rejection is atomic: invalid commitments cannot publish balances, receipts, economic state, or a block. See [Genesis 8.9](docs/CANONICAL-STAKE-DERIVED-VALIDATORS-v8.9.md). This verifies the commitment only; complete transition certificates, peer activation, adversarial network testing, and external security review remain required.
