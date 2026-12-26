@@ -27,9 +27,13 @@ type consensusVoteEvidenceJSON struct {
 	Signature []byte
 }
 
+type consensusValidatorJSON struct { PublicKey []byte; Power uint64 }
+
 type consensusEquivocationEvidenceJSON struct {
 	First consensusVoteEvidenceJSON
 	Second consensusVoteEvidenceJSON
+	ValidatorSet []consensusValidatorJSON
+	ValidatorSetFingerprint string
 }
 
 func decodeDoubleSignEvidence(data []byte)(economics.DoubleSignEvidence,error){
@@ -46,7 +50,8 @@ func decodeDoubleSignEvidence(data []byte)(economics.DoubleSignEvidence,error){
 	convert:=func(v consensusVoteEvidenceJSON)economics.SignedVoteEvidence{
 		return economics.SignedVoteEvidence{ChainID:v.ChainID,Height:v.Height,Round:v.Round,Step:v.Step,BlockHash:v.BlockHash,ValidatorPublicKey:append([]byte(nil),v.ValidatorPublicKey...),Signature:append([]byte(nil),v.Signature...)}
 	}
-	return economics.DoubleSignEvidence{First:convert(wire.First),Second:convert(wire.Second)},nil
+	entries:=make([]economics.ValidatorSetEntry,len(wire.ValidatorSet));for i,v:=range wire.ValidatorSet{entries[i]=economics.ValidatorSetEntry{PublicKey:append([]byte(nil),v.PublicKey...),Power:v.Power}}
+	return economics.DoubleSignEvidence{First:convert(wire.First),Second:convert(wire.Second),ValidatorSet:entries,ValidatorSetFingerprint:wire.ValidatorSetFingerprint},nil
 }
 
 func reportDoubleSign(args []string)error{
