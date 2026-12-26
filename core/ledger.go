@@ -224,6 +224,13 @@ func (l *Ledger) ApplyBlock(block Block) error {
 	}
 	nextEconomic,changes,economicErr:=l.economicTransitionForTransactions(block.Transactions,block.Height)
 	if economicErr!=nil{return economicErr}
+	// When canonical staking state has an eligible validator set, the block
+	// must commit that exact deterministic set. Checking only the producer's
+	// candidate path is insufficient: a malicious proposer can construct a
+	// block directly and choose an arbitrary next-set fingerprint.
+	_,expectedValidatorFingerprint,fingerprintErr:=validatorSetFromEconomicState(nextEconomic,l.economicPolicy)
+	if fingerprintErr!=nil{return fingerprintErr}
+	if expectedValidatorFingerprint!="" && block.NextValidatorSetFingerprint!=expectedValidatorFingerprint{return ErrInvalidBlock}
 	if err:=applyEconomicBalanceChanges(next,changes);err!=nil{return err}
 	economicRoot,rootErr:=nextEconomic.Root()
 	if rootErr!=nil||block.Header().EconomicStateRoot!=economicRoot{return ErrInvalidBlock}
