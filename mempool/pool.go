@@ -102,6 +102,7 @@ func (p *Pool) snapshotWith(tx *core.Transaction,remove map[string]bool) []core.
 
 func (p *Pool) Add(tx core.Transaction) error {
 	if err:=tx.Verify();err!=nil{return err}
+	if tx.Action!=core.ActionTransfer{return errors.Join(ErrRejected,core.ErrUnsupportedTransactionAction)}
 	if p.policy!=nil { if err:=p.policy(tx);err!=nil{return errors.Join(ErrRejected,err)} }
 	id,key:=tx.ID(),nonceKey(tx)
 	p.mu.Lock()
