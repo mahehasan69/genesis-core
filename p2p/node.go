@@ -89,13 +89,22 @@ func NewNode(chainID string, privateKey ed25519.PrivateKey, handler Handler) (*N
 // NewNodeWithGenesis binds the authenticated peer handshake to a canonical
 // genesis fingerprint as well as the chain identifier.
 func NewNodeWithGenesis(chainID, genesisHash string, privateKey ed25519.PrivateKey, handler Handler) (*Node,error) {
+ return NewNodeWithOptions(chainID, genesisHash, privateKey, handler, NodeOptions{})
+}
+
+// NewNodeWithOptions creates a node with explicit connection-admission limits.
+func NewNodeWithOptions(chainID, genesisHash string, privateKey ed25519.PrivateKey, handler Handler, options NodeOptions) (*Node,error) {
 	if chainID=="" || len(privateKey)!=ed25519.PrivateKeySize { return nil,ErrInvalidMessage }
+ defaults := DefaultNodeOptions()
+ if options.MaxPeers <= 0 { options.MaxPeers = defaults.MaxPeers }
+ if options.MaxInboundConnections <= 0 { options.MaxInboundConnections = defaults.MaxInboundConnections }
+ if options.MaxInboundConnections > options.MaxPeers { return nil, ErrInvalidMessage }
 	if genesisHash != "" {
 		raw, err := hex.DecodeString(genesisHash)
 		if err != nil || len(raw) != 32 || hex.EncodeToString(raw) != genesisHash { return nil,ErrInvalidMessage }
 	}
 	pub:=append(ed25519.PublicKey(nil),privateKey.Public().(ed25519.PublicKey)...)
-	return &Node{chainID:chainID,genesisHash:genesisHash,privateKey:append(ed25519.PrivateKey(nil),privateKey...),publicKey:pub,handler:handler,peers:make(map[string]*peer),closed:make(chan struct{})},nil
+	return &Node{chainID:chainID,genesisHash:genesisHash,privateKey:append(ed25519.PrivateKey(nil),privateKey...),publicKey:pub,handler:handler,peers:make(map[string]*peer),maxPeers:options.MaxPeers,inboundSlots:make(chan struct{},options.MaxInboundConnections),closed:make(chan struct{})},nil
 }
 
 func (n *Node) ID() string { return hex.EncodeToString(n.publicKey) }
@@ -181,13 +190,19 @@ func (n *Node) acceptLoop() {
 			select {case <-n.closed:return;default:}
 			continue
 		}
-		n.wg.Add(1)
-		go n.handleInbound(conn)
+        select {
+        case n.inboundSlots <- struct{}{}:
+            n.wg.Add(1)
+            go n.handleInbound(conn)
+        default:
+            _ = conn.Close()
+        }
 	}
 }
 
 func (n *Node) handleInbound(conn net.Conn) {
 	defer n.wg.Done()
+    defer func(){ <-n.inboundSlots }()
 	_ = conn.SetDeadline(time.Now().Add(5*time.Second))
 	r:=bufio.NewReaderSize(conn,4096)
 	msg,err:=readMessage(r)
@@ -235,6 +250,7 @@ func (n *Node) register(p *peer) error {
 	n.mu.Lock();defer n.mu.Unlock()
 	if p.id=="" || p.id==n.ID() {return ErrInvalidMessage}
 	if _,ok:=n.peers[p.id];ok{return ErrPeerExists}
+    if len(n.peers) >= n.maxPeers { return ErrPeerLimit }
 	n.peers[p.id]=p
 	return nil
 }
