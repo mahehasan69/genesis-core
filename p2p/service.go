@@ -58,6 +58,8 @@ type ServiceConfig struct {
 	// LoadValidatorSetState restores the application-persisted active set and last activation height.
 	// The application must persist transitions in ProcessValidatorSetTransition before returning nil.
 	LoadValidatorSetState func() (*consensus.ValidatorSet, uint64, error)
+	// PersistValidatorTransitionAck durably records a peer acknowledgement before it is exposed.
+	PersistValidatorTransitionAck func(peerID string, headerHeight uint64, fingerprint string) error
 	BlocksFrom func(uint64, int) ([]core.Block, error)
 	ApplySyncedBlock func(core.Block) error
 	// SyncAnchor returns the next expected height and its parent hash before a batch is applied.
@@ -108,6 +110,7 @@ type Service struct {
 	activeValidators *consensus.ValidatorSet
 	lastTransitionHeight uint64
 	transitionAcks map[uint64]map[string]struct{}
+	lastTransitionRequest time.Time
 	seen map[string]struct{}
 	order []string
 }
@@ -221,8 +224,11 @@ func (s *Service) handle(m Message) {
 		s.transitionMu.Lock()
 		active := s.validatorSet()
 		if active != nil && ack.HeaderHeight == s.lastTransitionHeight && ack.ValidatorSetFingerprint == active.Fingerprint() {
-			if s.transitionAcks[ack.HeaderHeight] == nil { s.transitionAcks[ack.HeaderHeight] = make(map[string]struct{}) }
-			s.transitionAcks[ack.HeaderHeight][m.From] = struct{}{}
+			persisted := s.cfg.PersistValidatorTransitionAck == nil || s.cfg.PersistValidatorTransitionAck(m.From, ack.HeaderHeight, ack.ValidatorSetFingerprint) == nil
+			if persisted {
+				if s.transitionAcks[ack.HeaderHeight] == nil { s.transitionAcks[ack.HeaderHeight] = make(map[string]struct{}) }
+				s.transitionAcks[ack.HeaderHeight][m.From] = struct{}{}
+			}
 		}
 		s.transitionMu.Unlock()
 	case MessageValidatorTransitionRequest:
@@ -425,6 +431,8 @@ func (s *Service) RunPeerMaintenance(ctx context.Context, seeds []string, interv
 		for _,seed:=range seeds {
 			if seed!="" { _ = s.cfg.Node.Connect(seed) }
 		}
+		// Periodically ask connected peers for any missing committed transitions.
+		_ = s.RetryValidatorTransitionCatchUp()
 		select {
 		case <-ctx.Done(): return nil
 		case <-ticker.C:
@@ -488,6 +496,15 @@ func (s *Service) SendValidatorTransitionHistory(peerID string, fromHeaderHeight
 	if len(records) == 0 || len(records) > limit { return ErrInvalidPayload }
 	for i, record := range records { if record.Header.Height != fromHeaderHeight+uint64(i) { return ErrInvalidPayload } }
 	return s.cfg.Node.SendToPeer(peerID, MessageValidatorTransitionBatch, validatorTransitionBatch{Records: records})
+}
+
+// RetryValidatorTransitionCatchUp rate-limits history discovery to one request per maintenance interval.
+func (s *Service) RetryValidatorTransitionCatchUp() error {
+	s.transitionMu.Lock()
+	if time.Since(s.lastTransitionRequest) < 0 { s.transitionMu.Unlock(); return nil }
+	s.lastTransitionRequest = time.Now()
+	s.transitionMu.Unlock()
+	return s.RequestValidatorTransitionHistoryFromPeers()
 }
 
 // RequestValidatorTransitionHistory asks one authenticated peer for missing committed transitions.
