@@ -17,6 +17,7 @@ type State struct {
 	MintedSupply uint64 `json:"minted_supply"`
 	BurnedSupply uint64 `json:"burned_supply"`
 	SlashRecords map[string]SlashRecord `json:"slash_records"`
+	JailedValidators map[string]JailRecord `json:"jailed_validators"`
 }
 
 type BalanceChanges struct {
@@ -31,7 +32,7 @@ type SlashResult struct {
 }
 
 func NewState() State {
-	return State{Governance:NewGovernanceState(),Delegations:make(map[string]map[string]uint64),Commissions:make(map[string]uint32),Unbondings:[]UnbondingEntry{},SlashRecords:make(map[string]SlashRecord)}
+	return State{Governance:NewGovernanceState(),Delegations:make(map[string]map[string]uint64),Commissions:make(map[string]uint32),Unbondings:[]UnbondingEntry{},SlashRecords:make(map[string]SlashRecord),JailedValidators:make(map[string]JailRecord)}
 }
 
 func (s State) clone() State {
@@ -46,6 +47,7 @@ func (s State) clone() State {
 		out.Delegations[owner]=copyPositions
 	}
 	out.SlashRecords=make(map[string]SlashRecord,len(s.SlashRecords));for id,record:=range s.SlashRecords{out.SlashRecords[id]=record}
+	out.JailedValidators=make(map[string]JailRecord,len(s.JailedValidators));for id,record:=range s.JailedValidators{out.JailedValidators[id]=record}
 	out.Unbondings=make([]UnbondingEntry,len(s.Unbondings))
 	for i,item:=range s.Unbondings{out.Unbondings[i]=item;out.Unbondings[i].ValidatorPublicKey=append(ed25519.PublicKey(nil),item.ValidatorPublicKey...)}
 	return out
