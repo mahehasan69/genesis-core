@@ -69,3 +69,20 @@ func CheckSupply(initial,minted,burned,circulating,maxSupply uint64)error{
 	if circulating+burned!=total{return ErrSupplyInvariant}
 	return nil
 }
+
+
+// CheckEconomicSupply reconciles all economic compartments. Bonded and
+// unbonding stake are excluded from liquid balances, while the community pool
+// remains circulating supply. Burns are permanently excluded.
+func CheckEconomicSupply(initial,minted,burned,liquid,bonded,unbonding,community,maxSupply uint64)error{
+	total:=initial
+	for _,value:=range []uint64{minted}{if math.MaxUint64-total<value{return ErrArithmeticOverflow};total+=value}
+	if maxSupply>0&&total>maxSupply{return ErrMaximumSupplyExceeded}
+	circulating:=uint64(0)
+	for _,value:=range []uint64{liquid,bonded,unbonding,community,burned}{
+		if math.MaxUint64-circulating<value{return ErrArithmeticOverflow}
+		circulating+=value
+	}
+	if circulating!=total{return ErrSupplyInvariant}
+	return nil
+}
