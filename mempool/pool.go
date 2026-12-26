@@ -47,6 +47,7 @@ func Open(path string,max int,policy Policy) (*Pool,error) {
 	if len(txs)>max{return nil,ErrFull}
 	for _,tx:=range txs {
 		if err:=tx.Verify();err!=nil{return nil,err}
+		if tx.Action!=core.ActionTransfer{return nil,errors.Join(ErrRejected,core.ErrUnsupportedTransactionAction)}
 		if policy!=nil {if err:=policy(tx);err!=nil{return nil,errors.Join(ErrRejected,err)}}
 		id,key:=tx.ID(),nonceKey(tx)
 		if _,ok:=p.transactions[id];ok{return nil,ErrDuplicate}
