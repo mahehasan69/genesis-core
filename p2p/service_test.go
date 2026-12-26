@@ -446,3 +446,92 @@ func TestServiceRestoresPersistedValidatorActivationOnRestart(t *testing.T) {
 		t.Fatalf("restored transition height = %d, want %d", got, storedHeight)
 	}
 }
+
+
+func TestOfflineValidatorCatchesUpMultipleCommittedSetTransitions(t *testing.T) {
+	const chainID = "genesis-offline-validator-catchup"
+	const n = 4
+	keys := make([]ed25519.PrivateKey, n)
+	sets := make([]*consensus.ValidatorSet, 3)
+	validators := make([][]consensus.Validator, 3)
+	for i := 0; i < n; i++ {
+		pub, priv := keyPair(t)
+		keys[i] = priv
+		for version := range validators {
+			validators[version] = append(validators[version], consensus.Validator{PublicKey: pub, Power: uint64((version+1)*(i+1))})
+		}
+	}
+	for i := range sets {
+		var err error
+		sets[i], err = consensus.NewValidatorSet(validators[i])
+		if err != nil { t.Fatal(err) }
+	}
+	ledger := core.NewLedger(nil)
+	genesis, err := ledger.BlockByHeight(0)
+	if err != nil { t.Fatal(err) }
+	records := make([]ValidatorSetTransitionRecord, 0, 2)
+	parent := genesis.Hash
+	for version := 0; version < 2; version++ {
+		block := core.NewBlock(uint64(version+1), parent, nil)
+		block.BaseFeePerUnit = core.DefaultFeePolicy().BaseFeePerUnit
+		block.NextValidatorSetFingerprint = sets[version+1].Fingerprint()
+		block.Hash = block.CalculateHash()
+		votes := make([]consensus.Vote, 3)
+		for i := range votes {
+			votes[i] = consensus.Vote{ChainID: chainID, Height: block.Height, Round: 0, Step: consensus.Precommit, BlockHash: block.Hash}
+			if err := consensus.SignVote(&votes[i], keys[i]); err != nil { t.Fatal(err) }
+		}
+		cert, err := consensus.BuildCommitCertificate(votes, sets[version], chainID, block.Height, 0, block.Hash)
+		if err != nil { t.Fatal(err) }
+		tr := consensus.ValidatorSetTransition{
+			ActivationHeight: block.Height + 1,
+			PreviousValidatorSetFingerprint: sets[version].Fingerprint(),
+			NextValidatorSetFingerprint: sets[version+1].Fingerprint(),
+			Validators: validators[version+1],
+		}
+		records = append(records, ValidatorSetTransitionRecord{Header: block.Header(), Certificate: cert, Transition: tr})
+		parent = block.Hash
+	}
+	_, serverKey := keyPair(t)
+	_, offlineKey := keyPair(t)
+	serverNode, err := NewNode(chainID, serverKey, nil)
+	if err != nil { t.Fatal(err) }
+	offlineNode, err := NewNode(chainID, offlineKey, nil)
+	if err != nil { t.Fatal(err) }
+	server, err := NewService(ServiceConfig{
+		Node: serverNode, Validators: sets[2],
+		LoadValidatorTransitions: func(from uint64, limit int) ([]ValidatorSetTransitionRecord, error) {
+			var out []ValidatorSetTransitionRecord
+			for _, record := range records {
+				if record.Header.Height >= from && len(out) < limit { out = append(out, record) }
+			}
+			return out, nil
+		},
+	})
+	if err != nil { t.Fatal(err) }
+	_ = server
+	var persistedSet = sets[0]
+	var persistedHeight uint64
+	offline, err := NewService(ServiceConfig{
+		Node: offlineNode, Validators: sets[0],
+		LoadValidatorSetState: func() (*consensus.ValidatorSet, uint64, error) { return persistedSet, persistedHeight, nil },
+		ProcessValidatorSetTransition: func(next *consensus.ValidatorSet, header core.BlockHeader, cert consensus.CommitCertificate, tr consensus.ValidatorSetTransition) error {
+			if header.Height != persistedHeight+1 { return fmt.Errorf("non-contiguous transition height") }
+			persistedSet, persistedHeight = next, header.Height
+			return nil
+		},
+	})
+	if err != nil { t.Fatal(err) }
+	if err := serverNode.Start("127.0.0.1:0"); err != nil { t.Fatal(err) }
+	if err := offlineNode.Start("127.0.0.1:0"); err != nil { t.Fatal(err) }
+	defer serverNode.Close()
+	defer offlineNode.Close()
+	if err := offlineNode.Connect(serverNode.Addr()); err != nil { t.Fatal(err) }
+	if err := offline.RequestValidatorTransitionHistory(serverNode.ID()); err != nil { t.Fatal(err) }
+	deadline := time.Now().Add(5*time.Second)
+	for time.Now().Before(deadline) {
+		if offline.LastValidatorTransitionHeight() == 2 && offline.ActiveValidatorSet().Fingerprint() == sets[2].Fingerprint() { return }
+		time.Sleep(10*time.Millisecond)
+	}
+	t.Fatalf("offline node failed catch-up: height=%d fingerprint=%s", offline.LastValidatorTransitionHeight(), offline.ActiveValidatorSet().Fingerprint())
+}
