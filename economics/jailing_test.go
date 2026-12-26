@@ -39,12 +39,12 @@ func TestUnjailRequiresRestoredMinimumSelfBond(t *testing.T){
 	policy.MinSelfBond=50
 	for state.Height<14{next,err:=state.AdvanceHeight(state.Height+1);if err!=nil{t.Fatal(err)};state=next}
 	operations:=[]StakingOperation{{Owner:owner,ValidatorPublicKey:pub,Action:StakingUnjail}}
-	if _,_,err:=ApplyStakingBlock(state,policy,14,operations);!errors.Is(err,ErrInsufficientSelfBond){t.Fatalf("underbonded unjail error = %v",err)}
+	if _,_,err:=ApplyStakingBlock(state,policy,15,operations);!errors.Is(err,ErrInsufficientSelfBond){t.Fatalf("underbonded unjail error = %v",err)}
 	operations=[]StakingOperation{
 		{Owner:owner,ValidatorPublicKey:pub,Action:StakingBond,Amount:25},
 		{Owner:owner,ValidatorPublicKey:pub,Action:StakingUnjail},
 	}
-	next,_,err:=ApplyStakingBlock(state,policy,14,operations);if err!=nil{t.Fatal(err)}
+	next,_,err:=ApplyStakingBlock(state,policy,15,operations);if err!=nil{t.Fatal(err)}
 	if next.JailedValidators[owner].UnjailedAtHeight!=15{t.Fatal("validator was not unjailed after restoring minimum self-bond")}
 	stakes,err:=next.ValidatorStakes();if err!=nil{t.Fatal(err)}
 	if len(stakes)!=1||stakes[0].SelfBond<policy.MinSelfBond{t.Fatalf("validator eligibility not restored: %+v",stakes)}
