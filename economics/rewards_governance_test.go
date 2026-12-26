@@ -3,6 +3,7 @@ package economics
 import (
 	"math"
 	"testing"
+	"encoding/hex"
 )
 
 func TestRewardDistributionIsDeterministicAndConservesMintedAmount(t *testing.T){
@@ -11,7 +12,7 @@ func TestRewardDistributionIsDeterministicAndConservesMintedAmount(t *testing.T)
 	shares:=[]RewardShare{{PublicKey:a,Power:2,CommissionPPM:100_000},{PublicKey:b,Power:1,CommissionPPM:200_000}}
 	result,err:=CalculateBlockRewards(1000,100_000,shares);if err!=nil{t.Fatal(err)}
 	if result.TotalMinted!=1000||len(result.Allocations)!=2{t.Fatal("wrong reward distribution shape")}
-	if result.Allocations[0].ValidatorPublicKey!=stringHex(b){t.Fatal("reward allocations are not sorted by validator key")}
+	if result.Allocations[0].ValidatorPublicKey!=hex.EncodeToString(b){t.Fatal("reward allocations are not sorted by validator key")}
 	var allocated=result.CommunityPool
 	for _,item:=range result.Allocations{
 		if item.Commission+item.DelegatorPool!=item.Gross{t.Fatal("commission split does not conserve gross reward")}
