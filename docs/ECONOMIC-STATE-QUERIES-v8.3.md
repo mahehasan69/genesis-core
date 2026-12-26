@@ -1,28 +1,22 @@
 # Genesis 8.3 — Durable Economic State Queries
 
-The economic sidecar now exposes read-only summaries derived from one locked,
-validated snapshot:
+This milestone added read-only summary APIs to the durable application-side
+economic store:
 
-- `Store.Summary()` reports the staking height, deterministic economic
-  root, total bonded stake, total unbonding stake, community pool, minted and
-  burned supply, and current eligible validator count.
-- `Store.ValidatorSet()` derives the eligible validator set using the
-  same immutable policy bound to the store.
-- `Store.CheckSupply(initialSupply, liquidBalances)` reconciles liquid
-  account balances with bonded stake, unbonding stake, community pool, burned
-  supply, and the configured maximum supply.
-- `Store.Policy()` returns the network policy bound when the store was
-  opened.
-- `ValidateValidatorKey` provides strict Ed25519 public-key length
-  validation for callers.
+- `Store.Summary()` reports the sidecar's staking height, root, bonded and
+  unbonding totals, community pool, minted/burned supply and eligible validator
+  count.
+- `Store.ValidatorSet()` derives eligible validators using the store policy.
+- `Store.CheckSupply(initialSupply, liquidBalances)` checks supply
+  compartments against the configured maximum.
+- `Store.Policy()` returns the immutable policy bound to the store.
 
-Tests cover a bonded validator, summary and validator-set derivation, supply
-reconciliation, restart consistency, failed-block non-publication, and supply
-mismatch rejection.
+Genesis 8.4 subsequently moved staking execution into the canonical ledger.
+The application-side store remains useful for governance state, but its
+staking snapshot is no longer authoritative for canonical staking balances.
+The node API reports canonical staking separately from application-side
+governance state.
 
-## Important limitation
+See [Canonical Staking Execution v8.4](CANONICAL-STAKING-EXECUTION-v8.4.md)
+for the signed bond, unbond, and withdrawal transaction path.
 
-These APIs read the durable economic sidecar. They do **not** make the sidecar
-and canonical account ledger one atomic database transaction. The caller still
-has to reconcile returned liquid-balance changes with canonical account
-balances. Genesis remains experimental and is not ready for public funds.
