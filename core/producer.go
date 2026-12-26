@@ -47,7 +47,7 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 	totalBytes:=0
 	for _,tx:=range transactions {
 		if err:=tx.Verify();err!=nil{return Block{},err}
-		if p.ChainID != "" && (tx.Version != TransactionVersionChainBound || tx.ChainID != p.ChainID) {
+		if p.ChainID != "" && ((tx.Version != TransactionVersionChainBound && tx.Version != TransactionVersionEconomic) || tx.ChainID != p.ChainID) {
 			return Block{}, ErrTransactionChainMismatch
 		}
 		id:=tx.ID()
