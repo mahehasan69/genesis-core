@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"crypto/ed25519"
 	"math"
 	"sort"
 )
@@ -41,6 +42,10 @@ func (s State) Validate()error{
 		if entry.Owner==""||len(entry.ValidatorPublicKey)!=32||entry.Amount==0||entry.ReleaseHeight<=entry.CreatedHeight{return ErrInvalidStake}
 		if math.MaxUint64-total<entry.Amount{return ErrArithmeticOverflow}
 		total+=entry.Amount
+	}
+	for id,record:=range s.SlashRecords{
+		raw,err:=hex.DecodeString(id);if err!=nil||len(raw)!=32||hex.EncodeToString(raw)!=id||record.EvidenceID!=id{return ErrInvalidDoubleSignEvidence}
+		validator,err:=hex.DecodeString(record.ValidatorPublicKey);if err!=nil||len(validator)!=ed25519.PublicKeySize||hex.EncodeToString(validator)!=record.ValidatorPublicKey||record.Height==0||record.AppliedAtHeight<=record.Height||(record.Step!=1&&record.Step!=2)||record.Burned>record.TotalSlashed||record.Community!=record.TotalSlashed-record.Burned{return ErrInvalidDoubleSignEvidence}
 	}
 	return nil
 }
@@ -91,6 +96,9 @@ func (s State) Root()(string,error){
 		data=appendUint64(data,entry.CreatedHeight)
 		data=appendUint64(data,entry.ReleaseHeight)
 	}
+	slashIDs:=make([]string,0,len(s.SlashRecords));for id:=range s.SlashRecords{slashIDs=append(slashIDs,id)};sort.Strings(slashIDs)
+	data=appendUint64(data,uint64(len(slashIDs)))
+	for _,id:=range slashIDs{record:=s.SlashRecords[id];data=appendBytes(data,[]byte(id));data=appendBytes(data,[]byte(record.ValidatorPublicKey));data=appendUint64(data,record.Height);data=appendUint64(data,record.Round);data=append(data,record.Step);data=appendUint64(data,record.TotalSlashed);data=appendUint64(data,record.Burned);data=appendUint64(data,record.Community);data=appendUint64(data,record.AppliedAtHeight)}
 	sum:=sha256.Sum256(data)
 	return hex.EncodeToString(sum[:]),nil
 }
