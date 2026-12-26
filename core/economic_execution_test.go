@@ -3,6 +3,7 @@ package core
 import (
 	"crypto/ed25519"
 	"path/filepath"
+	"encoding/hex"
 	"testing"
 
 	"github.com/mahehasan69/genesis-core/economics"
@@ -231,4 +232,59 @@ func TestCanonicalRewardsDistributeAcrossValidatorAndDelegatorStake(t *testing.T
 	if !summary.InvariantValid||summary.BondedSupply!=1500||summary.MintedSupply!=100||summary.CommunityPool!=10||summary.BurnedSupply!=240{
 		t.Fatalf("delegator reward supply invariant failed: %+v",summary)
 	}
+}
+
+func TestGovernanceProposalVotingAndActivationAreCanonicalBlockState(t *testing.T) {
+	alicePub,alicePriv,_,_:=economicTestKeys(t)
+	bobPub,bobPriv,_,_:=economicTestKeys(t)
+	chainID:="genesis-canonical-governance"
+	policy:=economics.NoIssuancePolicy()
+	policy.GovernanceDeposit=10
+	policy.GovernanceVotingBlocks=2
+	policy.GovernanceQuorumPPM=500_000
+	policy.GovernancePassPPM=600_000
+	policy.GovernanceTimelockBlocks=2
+	ledger,err:=NewLedgerForChainWithEconomicPolicy(chainID,map[string]uint64{AccountID(alicePub):10_000,AccountID(bobPub):10_000},policy)
+	if err!=nil{t.Fatal(err)}
+	producer:=BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:alicePub,FeePolicy:DefaultFeePolicy()}
+	bondAlice:=Transaction{Recipient:alicePub,Amount:100,Nonce:1}
+	if err:=bondAlice.SignEconomicForChain(alicePriv,chainID,ActionBond,1000,0);err!=nil{t.Fatal(err)}
+	bondBob:=Transaction{Recipient:bobPub,Amount:100,Nonce:1}
+	if err:=bondBob.SignEconomicForChain(bobPriv,chainID,ActionBond,1000,0);err!=nil{t.Fatal(err)}
+	block,err:=producer.Produce([]Transaction{bondAlice,bondBob},1);if err!=nil{t.Fatal(err)}
+	if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
+
+	payload:=[]byte("protocol-parameter:max-validators=80")
+	proposal:=Transaction{Recipient:alicePub,Amount:10,Nonce:2}
+	if err:=proposal.SignGovernanceForChain(alicePriv,chainID,ActionSubmitProposal,alicePub,10,payload,1000,0);err!=nil{t.Fatal(err)}
+	block,err=producer.Produce([]Transaction{proposal},2);if err!=nil{t.Fatalf("produce proposal block: %v",err)}
+	if err=ledger.ApplyBlock(block);err!=nil{t.Fatalf("apply proposal block: %v",err)}
+	proposalID:=hashBytes(append([]byte(nil),[]byte(nil)...))
+	_ = proposalID
+	// Proposal IDs are SHA-256 commitments to the payload.
+	proposalID=hashBytes(payload)
+	proposalBytes,err:=hex.DecodeString(proposalID);if err!=nil{t.Fatal(err)}
+	if _,ok:=ledger.EconomicStateSnapshot().Governance.Proposals[proposalID];!ok{t.Fatal("proposal absent from canonical state")}
+	if ledger.Account(AccountID(alicePub)).Balance>=9_900{t.Fatal("proposal deposit was not debited")}
+
+	voteAlice:=Transaction{Recipient:proposalBytes,Amount:uint64(economics.VoteYes),Nonce:3}
+	if err:=voteAlice.SignGovernanceForChain(alicePriv,chainID,ActionVote,proposalBytes,uint64(economics.VoteYes),nil,1000,0);err!=nil{t.Fatal(err)}
+	voteBob:=Transaction{Recipient:proposalBytes,Amount:uint64(economics.VoteYes),Nonce:2}
+	if err:=voteBob.SignGovernanceForChain(bobPriv,chainID,ActionVote,proposalBytes,uint64(economics.VoteYes),nil,1000,0);err!=nil{t.Fatal(err)}
+	block,err=producer.Produce([]Transaction{voteAlice,voteBob},3);if err!=nil{t.Fatalf("produce governance votes: %v",err)}
+	if err=ledger.ApplyBlock(block);err!=nil{t.Fatalf("apply governance votes: %v",err)}
+	if got:=len(ledger.EconomicStateSnapshot().Governance.Votes[proposalID]);got!=2{t.Fatalf("canonical vote count=%d",got)}
+
+	block,err=producer.Produce(nil,4);if err!=nil{t.Fatal(err)}
+	if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
+	state:=ledger.EconomicStateSnapshot()
+	if state.Governance.Proposals[proposalID].Status!=economics.ProposalPassed{t.Fatalf("proposal did not finalize from block height: %+v",state.Governance.Proposals[proposalID])}
+	if ledger.Account(AccountID(alicePub)).Balance>=9_900{t.Fatal("passed proposal deposit refunded before timelock")}
+
+	block,err=producer.Produce(nil,5);if err!=nil{t.Fatal(err)}
+	if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
+	state=ledger.EconomicStateSnapshot()
+	if state.Governance.Proposals[proposalID].Status!=economics.ProposalActivated{t.Fatalf("proposal did not activate at committed timelock: %+v",state.Governance.Proposals[proposalID])}
+	if ledger.Account(AccountID(alicePub)).Balance<=9_800{t.Fatal("proposal deposit was not refunded after activation")}
+	if ledger.Blocks()[5].Header().EconomicStateRoot!=ledger.EconomicStateRoot(){t.Fatal("block header does not commit canonical governance state")}
 }
