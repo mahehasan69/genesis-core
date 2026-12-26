@@ -68,9 +68,9 @@ func TestBoltLedgerBindsDatabaseToGenesisFingerprint(t *testing.T){
 	path:=filepath.Join(t.TempDir(),"genesis.db")
 	hashA:="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	hashB:="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	ledger,err:=OpenBoltLedgerForGenesis(path,"economic-chain",hashA,map[string]uint64{"alice":10});if err!=nil{t.Fatal(err)}
+	ledger,err:=OpenBoltLedgerForGenesis(path,"",hashA,map[string]uint64{"alice":10});if err!=nil{t.Fatal(err)}
 	if err=ledger.Close();err!=nil{t.Fatal(err)}
-	if _,err=OpenBoltLedgerForGenesis(path,"economic-chain",hashB,map[string]uint64{"alice":10});!errors.Is(err,ErrLedgerGenesisHashMismatch){t.Fatalf("ledger accepted changed genesis fingerprint: %v",err)}
-	ledger,err=OpenBoltLedgerForGenesis(path,"economic-chain",hashA,map[string]uint64{"alice":10});if err!=nil{t.Fatalf("original genesis fingerprint failed to reopen: %v",err)}
+	if _,err=OpenBoltLedgerForGenesis(path,"",hashB,map[string]uint64{"alice":10});!errors.Is(err,ErrLedgerGenesisHashMismatch){t.Fatalf("ledger accepted changed genesis fingerprint: %v",err)}
+	ledger,err=OpenBoltLedgerForGenesis(path,"",hashA,map[string]uint64{"alice":10});if err!=nil{t.Fatalf("original genesis fingerprint failed to reopen: %v",err)}
 	_ = ledger.Close()
 }
