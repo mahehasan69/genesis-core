@@ -209,9 +209,9 @@ func verifyMessage(m Message) error {
 func writeMessage(p *peer,m Message) error {
 	data,err:=json.Marshal(m); if err!=nil { return err }
 	if len(data)>maxFrameBytes { return ErrInvalidMessage }
+	p.mu.Lock(); defer p.mu.Unlock()
 	_ = p.conn.SetWriteDeadline(time.Now().Add(5*time.Second))
 	defer p.conn.SetWriteDeadline(time.Time{})
-	p.mu.Lock(); defer p.mu.Unlock()
 	if _,err=p.writer.Write(data);err!=nil{return err}
 	if err=p.writer.WriteByte('\n');err!=nil{return err}
 	return p.writer.Flush()
