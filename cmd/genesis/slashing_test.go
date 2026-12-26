@@ -25,9 +25,12 @@ func cliDoubleSignEvidence(t *testing.T,chain string)economics.DoubleSignEvidenc
 	}
 	a:=makeVote("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
 	b:=makeVote("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+	entries:=[]economics.ValidatorSetEntry{{PublicKey:append([]byte(nil),pub...),Power:1}}
+	fingerprint,err:=economics.CalculateValidatorSetFingerprint(entries);if err!=nil{t.Fatal(err)}
 	return economics.DoubleSignEvidence{
 		First:economics.SignedVoteEvidence{ChainID:a.ChainID,Height:a.Height,Round:a.Round,Step:uint8(a.Step),BlockHash:a.BlockHash,ValidatorPublicKey:pub,Signature:a.Signature},
 		Second:economics.SignedVoteEvidence{ChainID:b.ChainID,Height:b.Height,Round:b.Round,Step:uint8(b.Step),BlockHash:b.BlockHash,ValidatorPublicKey:pub,Signature:b.Signature},
+		ValidatorSet:entries,ValidatorSetFingerprint:fingerprint,
 	}
 }
 
