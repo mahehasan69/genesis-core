@@ -75,6 +75,33 @@ func TestFourValidatorsAdvanceRoundFromNetworkedTimeoutQuorum(t *testing.T) {
 		time.Sleep(10*time.Millisecond)
 	}
 	for i, node := range nodes { if node.PeerCount() != count-1 { t.Fatalf("node %d only connected to %d peers", i, node.PeerCount()) } }
+	// First establish the same real prevote lock on every validator. Their
+	// timeout messages must carry that quorum proof across the network.
+	proposer := set.Proposer(1,0)
+	proposerIndex := -1
+	for i,key := range keys { if string(key.Public().(ed25519.PublicKey)) == string(proposer.PublicKey) { proposerIndex=i; break } }
+	if proposerIndex < 0 { t.Fatal("proposer key not found") }
+	proposal, proposerVote, err := drivers[proposerIndex].Propose("locked-block")
+	if err != nil { t.Fatal(err) }
+	prevotes := make([]consensus.Vote,0,count)
+	prevotes = append(prevotes,proposerVote)
+	for i,driver := range drivers {
+		if i == proposerIndex { continue }
+		vote,err := driver.HandleProposal(proposal)
+		if err != nil { t.Fatalf("validator %d handle proposal: %v",i,err) }
+		prevotes = append(prevotes,vote)
+	}
+	for i,driver := range drivers {
+		for j,vote := range prevotes {
+			if i == j { continue }
+			if _,_,err := driver.HandleVote(vote); err != nil && err != consensus.ErrDuplicateVote {
+				t.Fatalf("validator %d handle prevote: %v",i,err)
+			}
+		}
+		if snapshot:=driver.Snapshot();snapshot.LockedHash!="locked-block" || snapshot.LockedRound!=0 {
+			t.Fatalf("validator %d did not establish test lock: %+v",i,snapshot)
+		}
+	}
 	// All validators persist their timeout for the same round before any
 	// network delivery can cause a peer to advance into the next round.
 	timeouts := make([]consensus.TimeoutMessage, count)
