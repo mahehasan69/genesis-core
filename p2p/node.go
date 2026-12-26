@@ -98,7 +98,7 @@ func NewNodeWithOptions(chainID, genesisHash string, privateKey ed25519.PrivateK
  defaults := DefaultNodeOptions()
  if options.MaxPeers <= 0 { options.MaxPeers = defaults.MaxPeers }
  if options.MaxInboundConnections <= 0 { options.MaxInboundConnections = defaults.MaxInboundConnections }
- if options.MaxInboundConnections > options.MaxPeers { return nil, ErrInvalidMessage }
+ if options.MaxInboundConnections > options.MaxPeers { options.MaxInboundConnections = options.MaxPeers }
 	if genesisHash != "" {
 		raw, err := hex.DecodeString(genesisHash)
 		if err != nil || len(raw) != 32 || hex.EncodeToString(raw) != genesisHash { return nil,ErrInvalidMessage }
