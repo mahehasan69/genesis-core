@@ -213,7 +213,11 @@ func (e *RoundEngine) AddTimeout(m TimeoutMessage) (TimeoutCertificate, bool, er
 	if cert, ok := e.timeoutCertificates[m.Round]; ok { return cloneTimeoutCertificate(cert), true, nil }
 	for _, old := range e.timeouts[m.Round] {
 		if string(old.ValidatorPublicKey) == string(m.ValidatorPublicKey) {
-			if string(old.Signature) == string(m.Signature) { return TimeoutCertificate{}, false, ErrDuplicateVote }
+			// Different proof encodings for the same lock report are retries,
+			// not equivocation. Only a conflicting lock decision is evidence.
+			if old.LockedRound == m.LockedRound && old.LockedHash == m.LockedHash {
+				return TimeoutCertificate{}, false, ErrDuplicateVote
+			}
 			e.timeoutEvidence = append(e.timeoutEvidence, TimeoutEquivocationEvidence{
 				First: cloneTimeoutMessage(old), Second: cloneTimeoutMessage(m),
 			})
