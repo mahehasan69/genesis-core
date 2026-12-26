@@ -31,6 +31,7 @@ var (
 	ErrChainMismatch = errors.New("peer belongs to a different chain")
 	ErrPeerExists = errors.New("peer is already connected")
 	ErrGenesisMismatch = errors.New("peer belongs to a different genesis configuration")
+	ErrPeerLimit = errors.New("peer admission limit reached")
 )
 
 type Message struct {
@@ -57,6 +58,13 @@ type helloPayload struct {
 	GenesisHash string `json:"genesis_hash"`
 }
 
+// NodeOptions bounds authenticated peers and concurrent inbound handshakes.
+type NodeOptions struct {
+ MaxPeers int
+ MaxInboundConnections int
+}
+func DefaultNodeOptions() NodeOptions { return NodeOptions{MaxPeers:64,MaxInboundConnections:32} }
+
 type Node struct {
 	chainID string
 	genesisHash string
@@ -67,6 +75,8 @@ type Node struct {
 	handler Handler
 	mu sync.RWMutex
 	peers map[string]*peer
+	maxPeers int
+	inboundSlots chan struct{}
 	closeOnce sync.Once
 	closed chan struct{}
 	wg sync.WaitGroup
