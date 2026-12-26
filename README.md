@@ -197,3 +197,5 @@ The `p2p.NewValidatorService` adapter wires the durable driver into the authenti
 The finality path runs non-mutating ledger execution validation on a private state copy before archiving a certificate, so an invalid transaction/state transition cannot be recorded as finalized.
 
 The standard adapter rejects mismatched transport/consensus identities and supports application-owned validator-transition persistence and recovery callbacks.
+
+The consensus threat model, safety assumptions, liveness boundaries and remaining formal-review work are documented in [Consensus Threat Model v5.6](docs/CONSENSUS-THREAT-MODEL-v5.6.md). This is an engineering argument, not a formal proof or external audit.
