@@ -15,10 +15,10 @@ func TestApplyEconomicBlockCombinesStakeAndRewardAtomically(t *testing.T){
 	policy.MaxSupply=1100
 	policy.MaxCommissionPPM=100_000
 	state,err=state.SetValidatorCommission(owner,pub,100_000,policy);if err!=nil{t.Fatal(err)}
-	next,changes,rewards,err:=ApplyEconomicBlock(state,policy,1000,1,nil,[]RewardShare{{PublicKey:pub,Power:100,CommissionPPM:100_000}})
+	next,changes,rewards,err:=ApplyEconomicBlock(state,policy,1000,1,[]StakingOperation{{Owner:"delegator",ValidatorPublicKey:pub,Action:StakingBond,Amount:50}},[]RewardShare{{PublicKey:pub,Power:150,CommissionPPM:100_000}})
 	if err!=nil{t.Fatal(err)}
 	if next.Height!=1||next.MintedSupply!=100{t.Fatalf("unexpected economic block state: %+v",next)}
-	if changes.Debits[owner]!=100||changes.Credits[owner]!=100{t.Fatalf("combined balance changes incorrect: %+v",changes)}
+	if changes.Debits["delegator"]!=50||changes.Credits[owner]!=70||changes.Credits["delegator"]!=30{t.Fatalf("combined balance changes incorrect: %+v",changes)}
 	if rewards.TotalMinted!=100{t.Fatalf("reward amount=%d",rewards.TotalMinted)}
 }
 
