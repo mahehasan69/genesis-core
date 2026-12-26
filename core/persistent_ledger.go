@@ -232,3 +232,9 @@ func (p *PersistentLedger) AccountProof(id string) (AccountProof,error) {
 	if p.poisoned{return AccountProof{},ErrPersistentLedgerUnavailable}
 	return p.ledger.AccountProof(id)
 }
+
+func (p *PersistentLedger) EconomicStateRootForTransactions(transactions []Transaction,height uint64)(string,error){
+	p.mu.Lock();defer p.mu.Unlock()
+	if p.poisoned{return "",ErrPersistentLedgerUnavailable}
+	return p.ledger.EconomicStateRootForTransactions(transactions,height)
+}
