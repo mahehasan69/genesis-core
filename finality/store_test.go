@@ -98,6 +98,7 @@ func TestApplyFinalizedBlockArchivesFirstAndRecoversAfterLedgerFailure(t *testin
 	genesis,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
 	block:=core.NewBlock(1,genesis.Hash,nil);block.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit;block.Hash=block.CalculateHash()
 	if block.Hash!=header.Hash{t.Fatal("fixture block hash mismatch")}
+	if err:=ledger.ValidateBlock(block);err!=nil{t.Fatalf("preflight valid finalized block: %v (height=%d prev=%s timestamp=%d basefee=%d verify=%v)",err,block.Height,block.PreviousHash,block.Timestamp,block.BaseFeePerUnit,block.VerifyHash())}
 	entry:=makeFinalizedEntry(t,header,cfg.InitialValidatorSet,keys)
 	store,err:=Open(cfg);if err!=nil{t.Fatal(err)}
 	injected:=errors.New("simulated ledger write failure")
@@ -121,6 +122,7 @@ func TestApplyFinalizedBlockRejectsUncertifiedOrConflictingCanonicalBlocks(t *te
 	if ledger.Height()!=0{t.Fatal("uncertified block changed canonical ledger")}
 	if height,_:=store.Latest();height!=0{t.Fatal("invalid certificate changed finality archive")}
 	conflict:=core.NewBlock(1,genesis.Hash,nil);conflict.Timestamp++;conflict.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit;conflict.Hash=conflict.CalculateHash()
+	if err:=ledger.ValidateBlock(conflict);err!=nil{t.Fatalf("conflict fixture invalid before apply: %v (height=%d prev=%s timestamp=%d basefee=%d verify=%v)",err,conflict.Height,conflict.PreviousHash,conflict.Timestamp,conflict.BaseFeePerUnit,conflict.VerifyHash())}
 	if err:=ledger.ApplyBlock(conflict);err!=nil{t.Fatal(err)}
 	validEntry:=makeFinalizedEntry(t,header,cfg.InitialValidatorSet,keys)
 	if err:=store.ApplyFinalizedBlock(ledger,block,validEntry.Certificate,nil);!errors.Is(err,ErrFinalityConflict){t.Fatalf("conflicting canonical ledger accepted: %v",err)}
