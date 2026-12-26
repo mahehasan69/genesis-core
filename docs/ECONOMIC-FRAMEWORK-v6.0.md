@@ -31,3 +31,9 @@ Until those steps are complete and verified, the economics package is experiment
 The governance state machine now snapshots bonded voting power when a proposal is submitted, prevents duplicate votes, tallies against that immutable snapshot, enforces the voting window and activation timelock, and refunds deposits on rejection or successful activation. Proposal payloads and voting snapshots have deterministic governance-state commitments. The application still has to validate and execute approved parameter changes.
 
 The staking state also has a deterministic economic root covering active delegations, unbondings, community pool, minted supply and burned supply. This root is not yet committed in core block headers; that is part of the remaining on-chain integration work.
+
+## Economic state persistence
+
+`economics.Store` provides a separate, checksummed JSON persistence layer for the staking and governance state machines. Updates execute against private copies, validate both state machines, write one versioned envelope, fsync the file and containing directory, and only then publish the new in-memory state. A storage error poisons the live store until it is reopened. Restart recovery checks the checksum, schema version, strict JSON shape, staking invariants and governance snapshots. This is currently a single-process application-side store; it is not yet atomically committed with the canonical block ledger.
+
+The supply checker now reconciles liquid balances, active bonded stake, unbonding stake, community pool and burned supply against initial plus minted supply, and enforces an optional maximum-supply ceiling.
