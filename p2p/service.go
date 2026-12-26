@@ -24,6 +24,7 @@ const (
 	MessageValidatorSetTransition = "validator_set_transition"
 	MessageValidatorTransitionRequest = "validator_transition_request"
 	MessageValidatorTransitionBatch = "validator_transition_batch"
+	MessageValidatorTransitionAck = "validator_transition_ack"
 	maxValidatorTransitionBatch = 100
 	maxSyncBatch = 100
 	defaultSeenLimit = 10000
@@ -88,6 +89,11 @@ type validatorTransitionBatch struct {
 	Records []ValidatorSetTransitionRecord `json:"records"`
 }
 
+type validatorTransitionAck struct {
+	HeaderHeight uint64 `json:"header_height"`
+	ValidatorSetFingerprint string `json:"validator_set_fingerprint"`
+}
+
 type validatorSetTransitionMessage struct {
 	Header core.BlockHeader `json:"header"`
 	Certificate consensus.CommitCertificate `json:"certificate"`
@@ -101,6 +107,7 @@ type Service struct {
 	transitionMu sync.Mutex
 	activeValidators *consensus.ValidatorSet
 	lastTransitionHeight uint64
+	transitionAcks map[uint64]map[string]struct{}
 	seen map[string]struct{}
 	order []string
 }
@@ -116,7 +123,7 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 		if loaded == nil { return nil, errors.New("loaded validator set is nil") }
 		activeValidators, lastTransitionHeight = loaded, height
 	}
-	s := &Service{cfg:cfg, seen:make(map[string]struct{}), order:make([]string,0,cfg.SeenLimit), activeValidators:activeValidators, lastTransitionHeight:lastTransitionHeight}
+	s := &Service{cfg:cfg, seen:make(map[string]struct{}), order:make([]string,0,cfg.SeenLimit), activeValidators:activeValidators, lastTransitionHeight:lastTransitionHeight, transitionAcks:make(map[uint64]map[string]struct{})}
 	// Replace the node's application handler before it is started or connected.
 	cfg.Node.mu.Lock()
 	if cfg.Node.listener != nil || len(cfg.Node.peers) != 0 {
@@ -208,6 +215,16 @@ func (s *Service) handle(m Message) {
 		}
 		if s.cfg.HandleProposal!=nil && s.cfg.HandleProposal(proposal)!=nil { return }
 		_ = s.cfg.Node.Broadcast(m.Type,proposal)
+	case MessageValidatorTransitionAck:
+		var ack validatorTransitionAck
+		if json.Unmarshal(m.Payload, &ack) != nil || ack.HeaderHeight == 0 { return }
+		s.transitionMu.Lock()
+		active := s.validatorSet()
+		if active != nil && ack.HeaderHeight == s.lastTransitionHeight && ack.ValidatorSetFingerprint == active.Fingerprint() {
+			if s.transitionAcks[ack.HeaderHeight] == nil { s.transitionAcks[ack.HeaderHeight] = make(map[string]struct{}) }
+			s.transitionAcks[ack.HeaderHeight][m.From] = struct{}{}
+		}
+		s.transitionMu.Unlock()
 	case MessageValidatorTransitionRequest:
 		var request validatorTransitionRequest
 		if json.Unmarshal(m.Payload, &request) != nil || request.FromHeaderHeight == 0 || request.Limit <= 0 || request.Limit > maxValidatorTransitionBatch || s.cfg.LoadValidatorTransitions == nil { return }
@@ -234,7 +251,9 @@ func (s *Service) handle(m Message) {
 			s.validatorsMu.Lock(); s.activeValidators = current; s.validatorsMu.Unlock()
 			s.lastTransitionHeight = height
 		}
+		ack := validatorTransitionAck{HeaderHeight: height, ValidatorSetFingerprint: current.Fingerprint()}
 		s.transitionMu.Unlock()
+		_ = s.cfg.Node.SendToPeer(m.From, MessageValidatorTransitionAck, ack)
 	case MessageValidatorSetTransition:
 		var message validatorSetTransitionMessage
 		if json.Unmarshal(m.Payload,&message)!=nil || s.cfg.ProcessValidatorSetTransition==nil { return }
@@ -246,7 +265,9 @@ func (s *Service) handle(m Message) {
 		if err=s.cfg.ProcessValidatorSetTransition(next,message.Header,message.Certificate,message.Transition);err!=nil { s.transitionMu.Unlock(); return }
 		s.validatorsMu.Lock(); s.activeValidators=next; s.validatorsMu.Unlock()
 		s.lastTransitionHeight=message.Header.Height
+		ack := validatorTransitionAck{HeaderHeight: message.Header.Height, ValidatorSetFingerprint: next.Fingerprint()}
 		s.transitionMu.Unlock()
+		_ = s.cfg.Node.SendToPeer(m.From, MessageValidatorTransitionAck, ack)
 		go func(){ _ = s.cfg.Node.Broadcast(m.Type,message) }()
 	case MessageTimeoutEvidence:
 		var evidence consensus.TimeoutEquivocationEvidence
@@ -449,6 +470,24 @@ func (s *Service) BroadcastTimeoutEvidence(evidence consensus.TimeoutEquivocatio
 	id := payloadID(MessageTimeoutEvidence, mustJSON(evidence))
 	if !s.remember(id) { return ErrDuplicateMessage }
 	return s.cfg.Node.Broadcast(MessageTimeoutEvidence, evidence)
+}
+
+// TransitionAcknowledgementCount returns the number of authenticated peers that acknowledged the active set at a transition height.
+func (s *Service) TransitionAcknowledgementCount(headerHeight uint64) int {
+	s.transitionMu.Lock()
+	defer s.transitionMu.Unlock()
+	return len(s.transitionAcks[headerHeight])
+}
+
+// SendValidatorTransitionHistory retries a bounded portion of the application archive to one authenticated peer.
+func (s *Service) SendValidatorTransitionHistory(peerID string, fromHeaderHeight uint64, limit int) error {
+	if peerID == "" || fromHeaderHeight == 0 || limit <= 0 || limit > maxValidatorTransitionBatch { return ErrInvalidPayload }
+	if s.cfg.LoadValidatorTransitions == nil { return errors.New("validator transition archive is unavailable") }
+	records, err := s.cfg.LoadValidatorTransitions(fromHeaderHeight, limit)
+	if err != nil { return err }
+	if len(records) == 0 || len(records) > limit { return ErrInvalidPayload }
+	for i, record := range records { if record.Header.Height != fromHeaderHeight+uint64(i) { return ErrInvalidPayload } }
+	return s.cfg.Node.SendToPeer(peerID, MessageValidatorTransitionBatch, validatorTransitionBatch{Records: records})
 }
 
 // RequestValidatorTransitionHistory asks one authenticated peer for missing committed transitions.
