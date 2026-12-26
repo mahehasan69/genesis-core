@@ -65,7 +65,7 @@ func (a *APIServer) handler() http.Handler {
 			_,legacyGovernance,storeErr:=a.runtime.Economics.Snapshot()
 			if storeErr==nil{legacySidecarAvailable=true;legacyProposalCount=len(legacyGovernance.Proposals)}
 		}
-		writeJSON(w,map[string]any{"canonical_staking":true,"canonical_governance":true,"integration_status":"staking-and-governance-canonical","height":a.runtime.Ledger.Height(),"staking_root":stakingRoot,"governance_root":governanceRoot,"bonded_stake":bonded,"unbonding_stake":unbonding,"community_pool":staking.CommunityPool,"minted_supply":staking.MintedSupply,"burned_supply":staking.BurnedSupply,"slashing_records":len(staking.SlashRecords),"proposals":proposalCount,"legacy_sidecar_available":legacySidecarAvailable,"legacy_sidecar_proposals":legacyProposalCount,"required_proposal_deposit":a.runtime.Config.EconomicPolicy.GovernanceDeposit})
+		writeJSON(w,map[string]any{"canonical_staking":true,"canonical_governance":true,"integration_status":"staking-and-governance-canonical","height":a.runtime.Ledger.Height(),"staking_root":stakingRoot,"governance_root":governanceRoot,"bonded_stake":bonded,"unbonding_stake":unbonding,"community_pool":staking.CommunityPool,"minted_supply":staking.MintedSupply,"burned_supply":staking.BurnedSupply,"slashing_records":len(staking.SlashRecords),"jailed_validators":activeJailCount(staking.JailedValidators),"proposals":proposalCount,"legacy_sidecar_available":legacySidecarAvailable,"legacy_sidecar_proposals":legacyProposalCount,"required_proposal_deposit":a.runtime.Config.EconomicPolicy.GovernanceDeposit})
 	})
 
 
@@ -85,6 +85,24 @@ func (a *APIServer) handler() http.Handler {
 		id:=r.URL.Query().Get("id");raw,decodeErr:=hex.DecodeString(id);if decodeErr!=nil||len(raw)!=32||hex.EncodeToString(raw)!=id{http.Error(w,"invalid evidence ID",http.StatusBadRequest);return}
 		state,err:=a.runtime.Ledger.EconomicStateSnapshot();if err!=nil{http.Error(w,err.Error(),http.StatusServiceUnavailable);return}
 		record,ok:=state.SlashRecords[id];if !ok{http.Error(w,"slashing record not found",http.StatusNotFound);return}
+		writeJSON(w,map[string]any{"height":state.Height,"record":record})
+	})
+	mux.HandleFunc("/jail/records",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		limit:=50;offset:=0
+		if raw:=r.URL.Query().Get("limit");raw!=""{parsed,parseErr:=strconv.Atoi(raw);if parseErr!=nil||parsed<1||parsed>100{http.Error(w,"limit must be between 1 and 100",http.StatusBadRequest);return};limit=parsed}
+		if raw:=r.URL.Query().Get("offset");raw!=""{parsed,parseErr:=strconv.Atoi(raw);if parseErr!=nil||parsed<0||parsed>MaxGovernanceProposalOffset{http.Error(w,"invalid jail record offset",http.StatusBadRequest);return};offset=parsed}
+		state,err:=a.runtime.Ledger.EconomicStateSnapshot();if err!=nil{http.Error(w,err.Error(),http.StatusServiceUnavailable);return}
+		keys:=make([]string,0,len(state.JailedValidators));for key:=range state.JailedValidators{keys=append(keys,key)};sort.Strings(keys)
+		total:=len(keys);if offset>total{offset=total};end:=offset+limit;if end>total{end=total}
+		records:=make([]economics.JailRecord,0,end-offset);for _,key:=range keys[offset:end]{records=append(records,state.JailedValidators[key])}
+		writeJSON(w,map[string]any{"height":state.Height,"total":total,"offset":offset,"limit":limit,"records":records})
+	})
+	mux.HandleFunc("/jail/record",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		validator:=r.URL.Query().Get("validator");raw,decodeErr:=hex.DecodeString(validator);if decodeErr!=nil||len(raw)!=ed25519.PublicKeySize||hex.EncodeToString(raw)!=validator{http.Error(w,"invalid validator public key",http.StatusBadRequest);return}
+		state,err:=a.runtime.Ledger.EconomicStateSnapshot();if err!=nil{http.Error(w,err.Error(),http.StatusServiceUnavailable);return}
+		record,ok:=state.JailedValidators[validator];if !ok{http.Error(w,"jail record not found",http.StatusNotFound);return}
 		writeJSON(w,map[string]any{"height":state.Height,"record":record})
 	})
 	mux.HandleFunc("/governance/proposals",func(w http.ResponseWriter,r *http.Request){
@@ -303,3 +321,7 @@ func errorString(err error)string{if err==nil{return ""};return err.Error()}
 
 // Addr reports the actual HTTP listener address, including an ephemeral port.
 func (a *APIServer) Addr() string { if a.listener==nil{return ""}; return a.listener.Addr().String() }
+
+func activeJailCount(records map[string]economics.JailRecord)int{
+	count:=0;for _,record:=range records{if record.UnjailedAtHeight==0{count++}};return count
+}
