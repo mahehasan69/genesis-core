@@ -24,7 +24,7 @@ err := report.SignDoubleSignReportForChain(
 )
 ```
 
-Set the reporter transaction's account nonce before signing. Submit the signed transaction through the ordinary node transaction endpoint.
+Set the reporter transaction's account nonce before signing. Submit the signed transaction through the ordinary node transaction endpoint. The operator CLI can do this with an encrypted reporter wallet: `genesis report-double-sign --evidence-file evidence.json --key-file wallet.key --api http://127.0.0.1:8545`. It reads the chain ID and next nonce from the node, obtains a fee quote, verifies the reporter balance, signs the evidence transaction, and submits it. Set `GENESIS_WALLET_PASSWORD` (or `--password-env`) for the wallet password.
 
 ## Deterministic penalty
 
