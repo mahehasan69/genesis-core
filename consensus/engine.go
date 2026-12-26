@@ -99,8 +99,11 @@ func (e *RoundEngine) AcceptProposal(p Proposal, validateBlock func(string) erro
 	if p.Round != e.round { return ErrWrongRound }
 	if err := p.Verify(e.set, e.chainID, e.height); err != nil { return err }
 	if p.Round > 0 {
-		accepted, ok := e.timeoutCertificates[p.Round-1]
-		if !ok || p.TimeoutCertificate == nil || !timeoutCertificatesEqual(accepted, *p.TimeoutCertificate) { return ErrInvalidProposal }
+		// Different validators may form different valid timeout quorum subsets.
+		// Require that this node advanced with a certificate, but do not require
+		// byte-identical certificates; the local lock and the proposal's own
+		// verified certificate enforce the safety rules.
+		if _, ok := e.timeoutCertificates[p.Round-1]; !ok || p.TimeoutCertificate == nil { return ErrInvalidProposal }
 	}
 	if e.lockedHash != "" && e.lockedHash != p.BlockHash {
 		if p.ValidRound < 0 || uint64(p.ValidRound) <= e.lockedRound { return ErrInvalidProposal }
