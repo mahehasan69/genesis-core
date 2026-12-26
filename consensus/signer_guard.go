@@ -10,6 +10,7 @@ import (
  "fmt"
  "os"
  "sort"
+ "strings"
  "sync"
 )
 
@@ -61,6 +62,12 @@ func (g *SignerGuard) recover() error {
   line++;var d signerDecision
   if err:=json.Unmarshal(scanner.Bytes(),&d);err!=nil{return fmt.Errorf("signer journal line %d corrupt: %w",line,err)}
   if d.ChainID!=g.chainID || d.PublicKey!=hex.EncodeToString(g.publicKey) || d.Height==0 || (d.Step!=Prevote && d.Step!=Precommit && d.Step!=TimeoutStep && d.Step!=ProposalStep) || (d.Step==TimeoutStep && (d.Version!=2 || d.BlockHash!="__GENESIS_TIMEOUT__" || d.LockedRound < -1 || (d.LockedRound==-1 && d.LockedHash!="") || (d.LockedRound>=0 && (d.LockedHash=="" || uint64(d.LockedRound)>d.Round)))) {return fmt.Errorf("signer journal line %d has incompatible context",line)}
+  if d.Step==ProposalStep {
+   digest, decodeErr := hex.DecodeString(strings.TrimPrefix(d.BlockHash,"GENESIS-PROPOSAL/"))
+   if d.Version!=0 || !strings.HasPrefix(d.BlockHash,"GENESIS-PROPOSAL/") || decodeErr!=nil || len(digest)!=sha256.Size {
+    return fmt.Errorf("signer journal line %d has invalid proposal decision",line)
+   }
+  }
   k:=signerDecisionKey(d.Height,d.Round,d.Step)
   value := d.BlockHash
   if d.Step == TimeoutStep { value = timeoutDecisionValue(d.LockedRound, d.LockedHash) }
