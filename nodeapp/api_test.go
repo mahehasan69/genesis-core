@@ -292,3 +292,16 @@ func TestJailRecordQueryAPIIsBoundedAndValidatesValidatorKeys(t *testing.T){
 	api.handler().ServeHTTP(badKey,httptest.NewRequest(http.MethodGet,"/jail/record?validator=xyz",nil))
 	if badKey.Code!=http.StatusBadRequest{t.Fatalf("invalid validator key returned %d",badKey.Code)}
 }
+
+func TestStakeDerivedValidatorSetPreviewAPI(t *testing.T){
+	ledger,err:=core.OpenBoltLedger(filepath.Join(t.TempDir(),"validator-preview.db"),map[string]uint64{})
+	if err!=nil{t.Fatal(err)}
+	defer ledger.Close()
+	api:=NewAPIServer(&Runtime{Ledger:ledger})
+	recorder:=httptest.NewRecorder()
+	api.handler().ServeHTTP(recorder,httptest.NewRequest(http.MethodGet,"/validator-set/preview",nil))
+	if recorder.Code!=http.StatusOK{t.Fatalf("validator set preview returned %d: %s",recorder.Code,recorder.Body.String())}
+	var response struct{ActivationHeight uint64 `json:"activation_height"`;Fingerprint string `json:"fingerprint"`;EligibleCount int `json:"eligible_count"`;Validators []map[string]any `json:"validators"`}
+	if err:=json.Unmarshal(recorder.Body.Bytes(),&response);err!=nil{t.Fatal(err)}
+	if response.ActivationHeight!=1||response.EligibleCount!=0||len(response.Validators)!=0||response.Fingerprint!=""{t.Fatalf("unexpected empty validator preview: %+v",response)}
+}
