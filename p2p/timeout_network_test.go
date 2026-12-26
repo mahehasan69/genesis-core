@@ -92,7 +92,7 @@ func TestFourValidatorsAdvanceRoundFromNetworkedTimeoutQuorum(t *testing.T) {
 		prevotes = append(prevotes,vote)
 	}
 	for i,driver := range drivers {
-		for j,vote := range prevotes {
+		for _,vote := range prevotes {
 			if string(vote.ValidatorPublicKey) == string(keys[i].Public().(ed25519.PublicKey)) { continue }
 			if _,_,err := driver.HandleVote(vote); err != nil && err != consensus.ErrDuplicateVote {
 				t.Fatalf("validator %d handle prevote: %v",i,err)
