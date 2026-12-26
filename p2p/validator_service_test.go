@@ -70,3 +70,18 @@ func TestNewValidatorServiceWiresDurableConsensusAndFinality(t *testing.T) {
 	if commitCallbacks!=0{t.Fatal("OnConsensusCommit should be called by network service handler, not direct callback invocation")}
 	if certificateCallbacks!=1{t.Fatalf("certificate callback count=%d, want 1",certificateCallbacks)}
 }
+
+
+func TestNewValidatorServiceRejectsTransportIdentityMismatch(t *testing.T){
+	const chainID="validator-service-identity"
+	keys:=make([]ed25519.PrivateKey,2);validators:=make([]consensus.Validator,2)
+	for i:=range keys{pub,priv,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)};keys[i]=priv;validators[i]=consensus.Validator{PublicKey:pub,Power:1}}
+	set,err:=consensus.NewValidatorSet(validators);if err!=nil{t.Fatal(err)}
+	dir:=t.TempDir()
+	driver,err:=consensus.OpenDriver(consensus.DriverConfig{ChainID:chainID,Height:1,ValidatorSet:set,PrivateKey:keys[0],EnginePath:filepath.Join(dir,"engine.json"),SignerJournalPath:filepath.Join(dir,"signer.jsonl"),ValidateBlock:func(string)error{return nil}})
+	if err!=nil{t.Fatal(err)}
+	defer driver.Close()
+	node,err:=NewNode(chainID,keys[1],nil);if err!=nil{t.Fatal(err)}
+	defer node.Close()
+	if _,err:=NewValidatorService(ValidatorServiceConfig{Node:node,Driver:driver,Validators:set});err==nil{t.Fatal("validator service accepted mismatched transport identity")}
+}
