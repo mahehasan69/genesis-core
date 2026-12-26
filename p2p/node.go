@@ -62,8 +62,18 @@ type helloPayload struct {
 type NodeOptions struct {
  MaxPeers int
  MaxInboundConnections int
+ MaxInboundAttemptsPerIP int
+ MaxInboundAttemptsPerSubnet int
+ AdmissionWindow time.Duration
+ MaxTrackedAdmissionSources int
 }
-func DefaultNodeOptions() NodeOptions { return NodeOptions{MaxPeers:64,MaxInboundConnections:32} }
+func DefaultNodeOptions() NodeOptions {
+ return NodeOptions{
+  MaxPeers:64, MaxInboundConnections:32,
+  MaxInboundAttemptsPerIP:20, MaxInboundAttemptsPerSubnet:128,
+  AdmissionWindow:time.Minute, MaxTrackedAdmissionSources:8192,
+ }
+}
 
 type Node struct {
 	chainID string
@@ -77,6 +87,7 @@ type Node struct {
 	peers map[string]*peer
 	maxPeers int
 	inboundSlots chan struct{}
+	admission *AdmissionLimiter
 	closeOnce sync.Once
 	closed chan struct{}
 	wg sync.WaitGroup
@@ -99,12 +110,23 @@ func NewNodeWithOptions(chainID, genesisHash string, privateKey ed25519.PrivateK
  if options.MaxPeers <= 0 { options.MaxPeers = defaults.MaxPeers }
  if options.MaxInboundConnections <= 0 { options.MaxInboundConnections = defaults.MaxInboundConnections }
  if options.MaxInboundConnections > options.MaxPeers { options.MaxInboundConnections = options.MaxPeers }
+ if options.MaxInboundAttemptsPerIP <= 0 { options.MaxInboundAttemptsPerIP = defaults.MaxInboundAttemptsPerIP }
+ if options.MaxInboundAttemptsPerSubnet <= 0 { options.MaxInboundAttemptsPerSubnet = defaults.MaxInboundAttemptsPerSubnet }
+ if options.AdmissionWindow <= 0 { options.AdmissionWindow = defaults.AdmissionWindow }
+ if options.MaxTrackedAdmissionSources <= 0 { options.MaxTrackedAdmissionSources = defaults.MaxTrackedAdmissionSources }
+ admission, err := NewAdmissionLimiter(AdmissionLimits{
+  PerIP:options.MaxInboundAttemptsPerIP,
+  PerSubnet:options.MaxInboundAttemptsPerSubnet,
+  Window:options.AdmissionWindow,
+  MaxTrackedSources:options.MaxTrackedAdmissionSources,
+ })
+ if err != nil { return nil, err }
 	if genesisHash != "" {
 		raw, err := hex.DecodeString(genesisHash)
 		if err != nil || len(raw) != 32 || hex.EncodeToString(raw) != genesisHash { return nil,ErrInvalidMessage }
 	}
 	pub:=append(ed25519.PublicKey(nil),privateKey.Public().(ed25519.PublicKey)...)
-	return &Node{chainID:chainID,genesisHash:genesisHash,privateKey:append(ed25519.PrivateKey(nil),privateKey...),publicKey:pub,handler:handler,peers:make(map[string]*peer),maxPeers:options.MaxPeers,inboundSlots:make(chan struct{},options.MaxInboundConnections),closed:make(chan struct{})},nil
+	return &Node{chainID:chainID,genesisHash:genesisHash,privateKey:append(ed25519.PrivateKey(nil),privateKey...),publicKey:pub,handler:handler,peers:make(map[string]*peer),maxPeers:options.MaxPeers,inboundSlots:make(chan struct{},options.MaxInboundConnections),admission:admission,closed:make(chan struct{})},nil
 }
 
 func (n *Node) ID() string { return hex.EncodeToString(n.publicKey) }
@@ -190,6 +212,10 @@ func (n *Node) acceptLoop() {
 			select {case <-n.closed:return;default:}
 			continue
 		}
+        if n.admission == nil || !n.admission.Allow(conn.RemoteAddr().String()) {
+            _ = conn.Close()
+            continue
+        }
         select {
         case n.inboundSlots <- struct{}{}:
             n.wg.Add(1)
