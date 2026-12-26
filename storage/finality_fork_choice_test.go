@@ -10,7 +10,7 @@ import (
 	"github.com/mahehasan69/genesis-core/core"
 )
 
-func certifiedForkFixture(t *testing.T, blocks []core.Block, chainID string) FinalizedHistory {
+func forkValidatorFixture(t *testing.T) (*consensus.ValidatorSet, []ed25519.PrivateKey) {
 	t.Helper()
 	validators := make([]consensus.Validator, 4)
 	keys := make([]ed25519.PrivateKey, 4)
@@ -22,6 +22,11 @@ func certifiedForkFixture(t *testing.T, blocks []core.Block, chainID string) Fin
 	}
 	set, err := consensus.NewValidatorSet(validators)
 	if err != nil { t.Fatal(err) }
+	return set, keys
+}
+
+func certifiedForkFixture(t *testing.T, blocks []core.Block, chainID string, set *consensus.ValidatorSet, keys []ed25519.PrivateKey) FinalizedHistory {
+	t.Helper()
 	history := FinalizedHistory{Blocks: blocks, Certificates: make(map[uint64]consensus.CommitCertificate), ValidatorSets: make(map[uint64]*consensus.ValidatorSet)}
 	for _, block := range blocks[1:] {
 		var votes []consensus.Vote
@@ -49,8 +54,9 @@ func TestSelectFinalizedForkChoosesHigherCertifiedPrefixNotLongerTip(t *testing.
 	common := forkBlock(1, genesis.Hash, genesis.Timestamp+1)
 	localTip := forkBlock(2, common.Hash, common.Timestamp+1)
 	remoteTip := forkBlock(2, common.Hash, common.Timestamp+2)
-	local := certifiedForkFixture(t, []core.Block{genesis, common, localTip}, "fork-choice-chain")
-	remote := certifiedForkFixture(t, []core.Block{genesis, common, remoteTip}, "fork-choice-chain")
+	set, keys := forkValidatorFixture(t)
+	local := certifiedForkFixture(t, []core.Block{genesis, common, localTip}, "fork-choice-chain", set, keys)
+	remote := certifiedForkFixture(t, []core.Block{genesis, common, remoteTip}, "fork-choice-chain", set, keys)
 	delete(local.Certificates, 2)
 	delete(local.ValidatorSets, 2)
 	decision, err := SelectFinalizedFork("fork-choice-chain", local, remote)
@@ -65,8 +71,9 @@ func TestSelectFinalizedForkRejectsConflictingFinalizedCertificates(t *testing.T
 	common := forkBlock(1, genesis.Hash, genesis.Timestamp+1)
 	localTip := forkBlock(2, common.Hash, common.Timestamp+1)
 	remoteTip := forkBlock(2, common.Hash, common.Timestamp+2)
-	local := certifiedForkFixture(t, []core.Block{genesis, common, localTip}, "fork-conflict-chain")
-	remote := certifiedForkFixture(t, []core.Block{genesis, common, remoteTip}, "fork-conflict-chain")
+	set, keys := forkValidatorFixture(t)
+	local := certifiedForkFixture(t, []core.Block{genesis, common, localTip}, "fork-conflict-chain", set, keys)
+	remote := certifiedForkFixture(t, []core.Block{genesis, common, remoteTip}, "fork-conflict-chain", set, keys)
 	if _, err := SelectFinalizedFork("fork-conflict-chain", local, remote); !errors.Is(err, ErrConflictingFinality) {
 		t.Fatalf("conflicting finalized histories were not rejected: %v", err)
 	}
@@ -77,8 +84,9 @@ func TestSelectFinalizedForkNeverUsesUncertifiedHeight(t *testing.T) {
 	common := forkBlock(1, genesis.Hash, genesis.Timestamp+1)
 	localTip := forkBlock(2, common.Hash, common.Timestamp+1)
 	remoteTip := forkBlock(2, common.Hash, common.Timestamp+2)
-	local := certifiedForkFixture(t, []core.Block{genesis, common, localTip}, "fork-unfinalized-chain")
-	remote := certifiedForkFixture(t, []core.Block{genesis, common, remoteTip}, "fork-unfinalized-chain")
+	set, keys := forkValidatorFixture(t)
+	local := certifiedForkFixture(t, []core.Block{genesis, common, localTip}, "fork-unfinalized-chain", set, keys)
+	remote := certifiedForkFixture(t, []core.Block{genesis, common, remoteTip}, "fork-unfinalized-chain", set, keys)
 	for height := range remote.Certificates { if height > 1 { delete(remote.Certificates, height); delete(remote.ValidatorSets, height) } }
 	decision, err := SelectFinalizedFork("fork-unfinalized-chain", local, remote)
 	if err != nil { t.Fatal(err) }
@@ -90,7 +98,8 @@ func TestSelectFinalizedForkNeverUsesUncertifiedHeight(t *testing.T) {
 func TestSelectFinalizedForkRejectsMissingValidatorSet(t *testing.T) {
 	genesis := core.NewBlock(0, "", nil)
 	block := forkBlock(1, genesis.Hash, genesis.Timestamp+1)
-	history := certifiedForkFixture(t, []core.Block{genesis, block}, "fork-missing-set")
+	set, keys := forkValidatorFixture(t)
+	history := certifiedForkFixture(t, []core.Block{genesis, block}, "fork-missing-set", set, keys)
 	delete(history.ValidatorSets, 1)
 	if _, err := SelectFinalizedFork("fork-missing-set", history, history); !errors.Is(err, ErrInvalidFinalityHistory) {
 		t.Fatalf("missing validator set was not rejected: %v", err)
