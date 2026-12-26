@@ -181,6 +181,7 @@ func (s *Store) ApplyFinalizedBlock(ledger core.LedgerStore, block core.Block, c
 		tip,err:=ledger.BlockByHeight(height)
 		if err!=nil{return err}
 		if tip.Hash!=block.PreviousHash{return ErrFinalityConflict}
+		if err:=ledger.ValidateBlock(block);err!=nil{return fmt.Errorf("%w: block execution validation failed: %v",ErrInvalidState,err)}
 	}
 	entry:=lightclient.FinalizedHeader{Header:block.Header(),Certificate:certificate,Transition:transition}
 	if err:=s.Append(entry);err!=nil{return err}
