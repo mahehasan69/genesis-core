@@ -59,7 +59,7 @@ func SignVote(v *Vote, privateKey ed25519.PrivateKey) error {
 }
 
 func (v Vote) validateFields() error {
-	if v.ChainID == "" || v.Height == 0 || (v.Step != Prevote && v.Step != Precommit) || v.BlockHash == "" || len(v.ValidatorPublicKey) != ed25519.PublicKeySize {
+	if v.ChainID == "" || v.Height == 0 || (v.Step != Prevote && v.Step != Precommit) || len(v.ValidatorPublicKey) != ed25519.PublicKeySize {
 		return ErrInvalidVote
 	}
 	if len(v.ChainID) > math.MaxUint32 || len(v.BlockHash) > math.MaxUint32 { return ErrInvalidVote }
