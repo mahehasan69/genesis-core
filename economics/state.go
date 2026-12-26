@@ -40,6 +40,7 @@ type SlashResult struct {
 	TotalSlashed uint64
 	Burned uint64
 	Community uint64
+	JailedUntilHeight uint64
 }
 
 func NewState() State {
