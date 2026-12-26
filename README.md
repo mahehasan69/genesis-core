@@ -142,3 +142,10 @@ Finalized headers can commit to the fingerprint of a next validator set. The cur
 ### Network-wide validator activation (4.11)
 
 Authenticated peers can relay a finalized validator-set transition. Each node verifies the old-set commit certificate and next-set fingerprint, invokes an application callback for canonical-ledger/durable-driver reconciliation, and only then updates its active validator set. See [Genesis 4.11](docs/NETWORK-VALIDATOR-ACTIVATION-v4.11.md). A local activation is not proof that every peer has activated; acknowledgement, retry and missed-transition recovery remain required.
+
+
+### Validator activation recovery (v4.12)
+
+The P2P service can restore its active validator set and last successful activation height through the application-owned `LoadValidatorSetState` callback. The application must persist the new validator set and activation height inside `ProcessValidatorSetTransition` before returning success; only then does the service publish the new set in memory. This supports deterministic restart recovery without pretending that the transport layer is itself a durable database.
+
+Applications should treat the persisted validator-set fingerprint and activation height as canonical state, reject stale or skipped transitions during their own ledger reconciliation, and retain the commit certificates and transition records needed for audit and peer catch-up. The service does not yet provide a replicated transition-history store, peer acknowledgements, or automatic replay to nodes that were offline during activation.
