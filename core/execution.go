@@ -14,6 +14,9 @@ const (
 	ReceiptStatusSuccess = "success"
 	ReceiptCodeApplied = "APPLIED"
 	ReceiptCodeSelfTransfer = "SELF_TRANSFER"
+	ReceiptCodeBond = "STAKE_BOND"
+	ReceiptCodeUnbond = "STAKE_UNBOND"
+	ReceiptCodeWithdraw = "STAKE_WITHDRAW"
 	ExecutionBaseUnits uint64 = 10
 	ExecutionSignatureUnits uint64 = 50
 	ExecutionTransferUnits uint64 = 20
