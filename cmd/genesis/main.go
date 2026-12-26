@@ -21,6 +21,7 @@ import (
 
 	"github.com/mahehasan69/genesis-core/core"
 	"github.com/mahehasan69/genesis-core/nodeapp"
+	"github.com/mahehasan69/genesis-core/economics"
 )
 
 func main() {
@@ -76,6 +77,22 @@ func initNode(args []string) error {
 	seedList:=fs.String("seeds","","comma-separated static peer addresses")
 	validatorList:=fs.String("validators","","comma-separated initial validator public keys in hex")
 	validatorPower:=fs.Uint64("validator-power",1,"power assigned to each initial validator")
+	maxValidators:=fs.Uint("max-validators",100,"maximum active validator count")
+	minSelfBond:=fs.Uint64("min-self-bond",1,"minimum validator self-bond")
+	maxPower:=fs.Uint64("max-validator-power",0,"maximum validator voting power; zero is uncapped")
+	unbondingBlocks:=fs.Uint64("unbonding-blocks",100,"stake unbonding delay in blocks")
+	slashDoubleSign:=fs.Uint("slash-double-sign-ppm",0,"double-sign penalty in parts per million")
+	slashDowntime:=fs.Uint("slash-downtime-ppm",0,"downtime penalty in parts per million")
+	slashBurn:=fs.Uint("slash-burn-ppm",500000,"fraction of slashed stake burned in parts per million")
+	blockReward:=fs.Uint64("block-reward",0,"new tokens issued per block; zero disables issuance")
+	communityTax:=fs.Uint("community-tax-ppm",0,"community share of block rewards in parts per million")
+	maxCommission:=fs.Uint("max-commission-ppm",0,"maximum validator commission in parts per million")
+	maxSupply:=fs.Uint64("max-supply",0,"maximum total token supply; required when block rewards are enabled")
+	governanceDeposit:=fs.Uint64("governance-deposit",0,"minimum governance proposal deposit; zero disables governance")
+	governanceVotingBlocks:=fs.Uint64("governance-voting-blocks",0,"governance voting period")
+	governanceQuorum:=fs.Uint("governance-quorum-ppm",0,"governance quorum in parts per million")
+	governancePass:=fs.Uint("governance-pass-ppm",0,"yes-vote threshold in parts per million")
+	governanceTimelock:=fs.Uint64("governance-timelock-blocks",0,"delay between proposal close and activation")
 	if err:=fs.Parse(args);err!=nil{return err}
 	allocations:=map[string]uint64{}
 	if *genesisAccount!="" {
@@ -93,7 +110,24 @@ func initNode(args []string) error {
 		if err!=nil || len(raw)!=ed25519.PublicKeySize || *validatorPower==0 { return errors.New("validators must be 32-byte hex public keys and validator-power must be positive") }
 		validators=append(validators,nodeapp.GenesisValidatorConfig{PublicKey:value,Power:*validatorPower})
 	}
-	cfg:=nodeapp.Config{ChainID:*chainID,DataDir:*dataDir,ListenAddress:*listen,APIAddress:*api,Seeds:seeds,PoolCapacity:10000,GenesisAllocations:allocations,GenesisValidators:validators,DevMode:*devMode}
+	economicPolicy:=economics.NoIssuancePolicy()
+	economicPolicy.MaxValidators=uint32(*maxValidators)
+	economicPolicy.MinSelfBond=*minSelfBond
+	economicPolicy.MaxPowerPerValidator=*maxPower
+	economicPolicy.UnbondingBlocks=*unbondingBlocks
+	economicPolicy.SlashDoubleSignPPM=uint32(*slashDoubleSign)
+	economicPolicy.SlashDowntimePPM=uint32(*slashDowntime)
+	economicPolicy.SlashBurnPPM=uint32(*slashBurn)
+	economicPolicy.BlockReward=*blockReward
+	economicPolicy.CommunityTaxPPM=uint32(*communityTax)
+	economicPolicy.MaxCommissionPPM=uint32(*maxCommission)
+	economicPolicy.MaxSupply=*maxSupply
+	economicPolicy.GovernanceDeposit=*governanceDeposit
+	economicPolicy.GovernanceVotingBlocks=*governanceVotingBlocks
+	economicPolicy.GovernanceQuorumPPM=uint32(*governanceQuorum)
+	economicPolicy.GovernancePassPPM=uint32(*governancePass)
+	economicPolicy.GovernanceTimelockBlocks=*governanceTimelock
+	cfg:=nodeapp.Config{ChainID:*chainID,DataDir:*dataDir,ListenAddress:*listen,APIAddress:*api,Seeds:seeds,PoolCapacity:10000,GenesisAllocations:allocations,GenesisValidators:validators,DevMode:*devMode,EconomicPolicy:economicPolicy}
 	if err:=nodeapp.Init(*configPath,cfg);err!=nil{return err}
 	fmt.Printf("Initialized node configuration: %s\nData directory: %s\nChain ID: %s\nInitial validators: %d\nGenesis fingerprint: %s\n",*configPath,*dataDir,*chainID,len(cfg.GenesisValidators),cfg.GenesisHash)
 	fmt.Println("Keep this node's node.key private. All nodes on the same network must use the same chain ID and genesis fingerprint.")
