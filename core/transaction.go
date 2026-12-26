@@ -3,6 +3,9 @@ package core
 import (
 	"crypto/ed25519"
 	"encoding/hex"
+	"encoding/json"
+
+	"github.com/mahehasan69/genesis-core/economics"
 	"errors"
 )
 
@@ -21,6 +24,7 @@ const (
 	TransactionVersionChainBound uint8 = 2
 	TransactionVersionEconomic uint8 = 3
 	TransactionVersionGovernance uint8 = 4
+	TransactionVersionEvidence uint8 = 5
 )
 
 type TransactionAction uint8
@@ -33,6 +37,7 @@ const (
 	ActionSetCommission
 	ActionSubmitProposal
 	ActionVote
+	ActionReportDoubleSign
 )
 
 type Transaction struct {
@@ -63,7 +68,7 @@ func (tx Transaction) signingBytes() []byte {
 		out = append(out, []byte(tx.ChainID)...)
 		out = appendUint64(out, tx.FeeCapPerUnit)
 		out = appendUint64(out, tx.TipPerUnit)
-	} else if tx.Version == TransactionVersionEconomic || tx.Version == TransactionVersionGovernance {
+	} else if tx.Version == TransactionVersionEconomic || tx.Version == TransactionVersionGovernance || tx.Version == TransactionVersionEvidence {
 		if tx.Version==TransactionVersionGovernance { out=append(out,[]byte("GENESIS-TX-v4")...) } else { out = append(out, []byte("GENESIS-TX-v3")...) }
 		out = append(out, tx.Version, byte(tx.Action))
 		out = appendUint64(out, uint64(len(tx.ChainID)))
@@ -75,7 +80,7 @@ func (tx Transaction) signingBytes() []byte {
 	out = append(out, tx.Recipient...)
 	out = appendUint64(out, tx.Amount)
 	out = appendUint64(out, tx.Nonce)
-	if tx.Version==TransactionVersionGovernance { out=appendUint64(out,uint64(len(tx.Payload)));out=append(out,tx.Payload...) }
+	if tx.Version==TransactionVersionGovernance || tx.Version==TransactionVersionEvidence { out=appendUint64(out,uint64(len(tx.Payload)));out=append(out,tx.Payload...) }
 	return out
 }
 
@@ -95,14 +100,14 @@ func (tx *Transaction) Sign(privateKey ed25519.PrivateKey) error {
 }
 
 func (tx Transaction) Verify() error {
-	if tx.Version > TransactionVersionGovernance { return ErrUnsupportedTransactionVersion }
+	if tx.Version > TransactionVersionEvidence { return ErrUnsupportedTransactionVersion }
 	if tx.Version == TransactionVersionLegacy && (tx.ChainID != "" || tx.FeeCapPerUnit != 0 || tx.TipPerUnit != 0) { return ErrInvalidFeeFields }
 	if tx.Version == TransactionVersionFeeAware && (tx.ChainID != "" || tx.TipPerUnit > tx.FeeCapPerUnit) { return ErrInvalidFeeFields }
 	if tx.Version == TransactionVersionChainBound && (tx.ChainID == "" || len(tx.ChainID) > 256 || tx.TipPerUnit > tx.FeeCapPerUnit) { return ErrInvalidFeeFields }
 	if tx.Version == TransactionVersionEconomic && (tx.ChainID == "" || len(tx.ChainID) > 256 || tx.TipPerUnit > tx.FeeCapPerUnit || tx.Action > ActionSetCommission) { return ErrInvalidFeeFields }
 	if tx.Version == TransactionVersionGovernance && (tx.ChainID==""||len(tx.ChainID)>256||tx.TipPerUnit>tx.FeeCapPerUnit||tx.Action<ActionSubmitProposal||tx.Action>ActionVote){return ErrInvalidFeeFields}
-	if tx.Version != TransactionVersionEconomic && tx.Version != TransactionVersionGovernance && tx.Action != ActionTransfer { return ErrInvalidFeeFields }
-	if tx.Version==TransactionVersionGovernance { if tx.Action==ActionSubmitProposal&&(len(tx.Payload)==0||len(tx.Payload)>65536||tx.Amount==0){return ErrInvalidFeeFields};if tx.Action==ActionVote&&(len(tx.Payload)!=0||tx.Amount<1||tx.Amount>3){return ErrInvalidFeeFields} } else if len(tx.Payload)!=0 { return ErrInvalidFeeFields }
+	if tx.Version != TransactionVersionEconomic && tx.Version != TransactionVersionGovernance && tx.Version != TransactionVersionEvidence && tx.Action != ActionTransfer { return ErrInvalidFeeFields }
+	if tx.Version==TransactionVersionGovernance { if tx.Action==ActionSubmitProposal&&(len(tx.Payload)==0||len(tx.Payload)>65536||tx.Amount==0){return ErrInvalidFeeFields};if tx.Action==ActionVote&&(len(tx.Payload)!=0||tx.Amount<1||tx.Amount>3){return ErrInvalidFeeFields} } else if tx.Version!=TransactionVersionEvidence && len(tx.Payload)!=0 { return ErrInvalidFeeFields }
 	if len(tx.Sender) != ed25519.PublicKeySize || len(tx.Recipient) != ed25519.PublicKeySize {
 		return ErrInvalidPublicKey
 	}
@@ -184,6 +189,27 @@ func (tx *Transaction) SignGovernanceForChain(privateKey ed25519.PrivateKey,chai
 	tx.Recipient=append([]byte(nil),recipient...)
 	tx.Amount=amount
 	tx.Payload=append([]byte(nil),payload...)
+	tx.Signature=ed25519.Sign(privateKey,tx.signingBytes())
+	return tx.Verify()
+}
+
+ 
+// SignDoubleSignReportForChain creates a fee-paying, chain-bound transaction
+// that submits cryptographically verifiable conflicting votes for slashing.
+func (tx *Transaction) SignDoubleSignReportForChain(privateKey ed25519.PrivateKey,chainID string,evidence economics.DoubleSignEvidence,feeCapPerUnit,tipPerUnit uint64)error{
+	if len(privateKey)!=ed25519.PrivateKeySize||chainID==""||len(chainID)>256||tipPerUnit>feeCapPerUnit{return ErrInvalidFeeFields}
+	if err:=economics.VerifyDoubleSignEvidence(evidence,chainID,evidence.First.Height+1);err!=nil{return err}
+	if string(evidence.First.ValidatorPublicKey)!=string(evidence.Second.ValidatorPublicKey){return ErrInvalidFeeFields}
+	payload,err:=json.Marshal(evidence);if err!=nil||len(payload)>65536{return ErrInvalidFeeFields}
+	tx.Version=TransactionVersionEvidence
+	tx.Action=ActionReportDoubleSign
+	tx.ChainID=chainID
+	tx.FeeCapPerUnit=feeCapPerUnit
+	tx.TipPerUnit=tipPerUnit
+	tx.Sender=append([]byte(nil),privateKey.Public().(ed25519.PublicKey)...)
+	tx.Recipient=append([]byte(nil),evidence.First.ValidatorPublicKey...)
+	tx.Amount=1
+	tx.Payload=payload
 	tx.Signature=ed25519.Sign(privateKey,tx.signingBytes())
 	return tx.Verify()
 }
