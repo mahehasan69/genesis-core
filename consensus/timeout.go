@@ -25,7 +25,7 @@ type TimeoutMessage struct {
 }
 
 func (m TimeoutMessage) signingBytes() []byte {
-	out := []byte("GENESIS-CONSENSUS-TIMEOUT-v1")
+	out := []byte("GENESIS-CONSENSUS-TIMEOUT-v2")
 	out = appendField(out, []byte(m.ChainID))
 	var n [8]byte
 	binary.BigEndian.PutUint64(n[:], m.Height); out = append(out, n[:]...)
