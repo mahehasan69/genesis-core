@@ -63,3 +63,12 @@ func TestDurableStoreAppliesSlashingOnceAcrossRestart(t *testing.T){
 	if len(staking.SlashRecords)!=1||staking.BurnedSupply!=20||staking.CommunityPool!=80{t.Fatalf("slashing not recovered: %+v",staking)}
 	if _,err=reopened.ApplyDoubleSignEvidence(evidence,"genesis-test",12);err!=ErrEvidenceAlreadyProcessed{t.Fatalf("replayed evidence error = %v",err)}
 }
+
+func TestSlashRejectsEvidenceForNonValidatorKey(t *testing.T){
+	state:=NewState();state.Height=10
+	policy:=NoIssuancePolicy();policy.SlashDoubleSignPPM=500000
+	pub,private,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	evidence:=testDoubleSignEvidence(t,"genesis-test",10,pub,private)
+	advanced,err:=state.AdvanceHeight(11);if err!=nil{t.Fatal(err)}
+	if _,_,err=advanced.SlashDoubleSigner(evidence,policy,"genesis-test",11);err!=ErrInvalidDoubleSignEvidence{t.Fatalf("non-validator evidence error = %v",err)}
+}
