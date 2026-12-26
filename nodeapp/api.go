@@ -58,12 +58,12 @@ func (a *APIServer) handler() http.Handler {
 		if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
 		proposalCount:=len(staking.Governance.Proposals)
 		legacyProposalCount:=0
+		legacySidecarAvailable:=false
 		if a.runtime.Economics!=nil{
 			_,legacyGovernance,storeErr:=a.runtime.Economics.Snapshot()
-			if storeErr!=nil{http.Error(w,storeErr.Error(),http.StatusServiceUnavailable);return}
-			legacyProposalCount=len(legacyGovernance.Proposals)
+			if storeErr==nil{legacySidecarAvailable=true;legacyProposalCount=len(legacyGovernance.Proposals)}
 		}
-		writeJSON(w,map[string]any{"canonical_staking":true,"canonical_governance":true,"integration_status":"staking-and-governance-canonical","height":a.runtime.Ledger.Height(),"staking_root":stakingRoot,"governance_root":governanceRoot,"bonded_stake":bonded,"unbonding_stake":unbonding,"community_pool":staking.CommunityPool,"minted_supply":staking.MintedSupply,"burned_supply":staking.BurnedSupply,"proposals":proposalCount,"legacy_sidecar_proposals":legacyProposalCount,"required_proposal_deposit":a.runtime.Config.EconomicPolicy.GovernanceDeposit})
+		writeJSON(w,map[string]any{"canonical_staking":true,"canonical_governance":true,"integration_status":"staking-and-governance-canonical","height":a.runtime.Ledger.Height(),"staking_root":stakingRoot,"governance_root":governanceRoot,"bonded_stake":bonded,"unbonding_stake":unbonding,"community_pool":staking.CommunityPool,"minted_supply":staking.MintedSupply,"burned_supply":staking.BurnedSupply,"proposals":proposalCount,"legacy_sidecar_available":legacySidecarAvailable,"legacy_sidecar_proposals":legacyProposalCount,"required_proposal_deposit":a.runtime.Config.EconomicPolicy.GovernanceDeposit})
 	})
 
 
