@@ -251,8 +251,8 @@ func TestEquivalentLockProofRetryIsNotTimeoutEquivocation(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	proofA := signedLockProof(t,keys[:3],0,"block-A")
 	proofB := signedLockProof(t,[]ed25519.PrivateKey{keys[0],keys[1],keys[3]},0,"block-A")
-	first := signedTimeoutWithLockProof(t,keys[3],1,"block-A",0,proofA)
-	second := signedTimeoutWithLockProof(t,keys[3],1,"block-A",0,proofB)
+	first := signedTimeoutWithLockProof(t,keys[3],0,"block-A",0,proofA)
+	second := signedTimeoutWithLockProof(t,keys[3],0,"block-A",0,proofB)
 	if _,_,err := engine.AddTimeout(first); err != nil { t.Fatal(err) }
 	if _,_,err := engine.AddTimeout(second); err != ErrDuplicateVote {
 		t.Fatalf("equivalent lock report should be a duplicate, not equivocation: %v",err)
