@@ -34,9 +34,10 @@ var (
 	boltGenesisHashKey = []byte("genesis_hash")
 	boltHeightKey = []byte("height")
 	boltStateRootKey = []byte("state_root")
+	boltEconomicPolicyKey = []byte("economic_policy")
 )
 
-const boltLedgerSchemaVersion uint64 = 12
+const boltLedgerSchemaVersion uint64 = 13
 
 // LedgerStore is the read/write surface shared by the JSON prototype and the
 // embedded database implementation.
@@ -152,6 +153,7 @@ func OpenBoltLedgerForGenesisWithEconomicPolicy(path,chainID,genesisHash string,
 			if e:=putJSON(meta,boltGenesisKey,store.genesis);e!=nil{return e}
 			if e:=putJSON(meta,boltChainIDKey,store.chainID);e!=nil{return e}
 			if e:=putJSON(meta,boltGenesisHashKey,store.genesisHash);e!=nil{return e}
+			if e:=putJSON(meta,boltEconomicPolicyKey,store.economicPolicy);e!=nil{return e}
 			if e:=putJSON(meta,boltHeightKey,uint64(0));e!=nil{return e}
 			if e:=putJSON(meta,boltStateRootKey,genesis.StateRoot());e!=nil{return e}
 			if e:=putJSON(tx.Bucket(boltBlocksBucket),boltHeightKeyBytes(0),genesis.blocks[0]);e!=nil{return e}
@@ -178,6 +180,8 @@ func (p *BoltLedger) recover() (*Ledger,error) {
 		var storedChainID string
 		if err:=json.Unmarshal(meta.Get(boltChainIDKey),&storedChainID);err!=nil{return ErrPersistentLedger}
 		if storedChainID != p.chainID { return ErrLedgerChainMismatch }
+		var storedEconomicPolicy economics.Policy
+		if err:=json.Unmarshal(meta.Get(boltEconomicPolicyKey),&storedEconomicPolicy);err!=nil||storedEconomicPolicy!=p.economicPolicy{return economics.ErrInvalidPolicy}
 		var storedGenesisHash string
 		if err:=json.Unmarshal(meta.Get(boltGenesisHashKey),&storedGenesisHash);err!=nil{return ErrPersistentLedger}
 		if storedGenesisHash!=p.genesisHash{return ErrLedgerGenesisHashMismatch}
