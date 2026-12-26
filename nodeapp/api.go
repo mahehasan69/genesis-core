@@ -2,6 +2,7 @@ package nodeapp
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"encoding/hex"
 	"errors"
