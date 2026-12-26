@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/binary"
+	"path/filepath"
 	"testing"
 
 	"github.com/mahehasan69/genesis-core/economics"
@@ -45,4 +46,33 @@ func TestBlockProducerCommitsStakeDerivedValidatorSetAndExcludesJailedValidator(
 	if err=ledger.ApplyBlock(block2);err!=nil{t.Fatal(err)}
 	preview,previewFingerprint,err:=ledger.ValidatorSetForTransactions(nil,3);if err!=nil{t.Fatal(err)}
 	if len(preview)!=1||string(preview[0].PublicKey)!=string(validatorB)||previewFingerprint!=block2.NextValidatorSetFingerprint{t.Fatalf("post-slash validator preview mismatch: %+v",preview)}
+}
+
+
+func TestBoltLedgerExposesStakeDerivedValidatorSetPreview(t *testing.T) {
+	validator, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil { t.Fatal(err) }
+	chainID := "bolt-stake-derived-preview"
+	ledger, err := OpenBoltLedgerForChain(filepath.Join(t.TempDir(), "ledger.db"), chainID, map[string]uint64{AccountID(validator): 2_000})
+	if err != nil { t.Fatal(err) }
+	defer ledger.Close()
+
+	bond := Transaction{Recipient: validator, Amount: 1_000, Nonce: 1}
+	if err := bond.SignEconomicForChain(privateKey, chainID, ActionBond, 1_000, 0); err != nil { t.Fatal(err) }
+	producer := BlockProducer{Ledger: ledger, ChainID: chainID, ProducerPublicKey: validator, FeePolicy: DefaultFeePolicy()}
+	block, err := producer.Produce([]Transaction{bond}, 1)
+	if err != nil { t.Fatalf("bbolt-backed block production failed: %v", err) }
+
+	validators, fingerprint, err := ledger.ValidatorSetForTransactions([]Transaction{bond}, 1)
+	if err != nil { t.Fatalf("bbolt validator-set preview failed: %v", err) }
+	if len(validators) != 1 || fingerprint == "" || block.NextValidatorSetFingerprint != fingerprint {
+		t.Fatalf("bbolt preview did not match candidate commitment: validators=%+v fingerprint=%q block=%q", validators, fingerprint, block.NextValidatorSetFingerprint)
+	}
+	if err := ledger.ApplyBlock(block); err != nil { t.Fatalf("apply bbolt candidate: %v", err) }
+
+	activePreview, activeFingerprint, err := ledger.ValidatorSetForTransactions(nil, 2)
+	if err != nil { t.Fatalf("bbolt post-commit preview failed: %v", err) }
+	if len(activePreview) != 1 || activeFingerprint != fingerprint {
+		t.Fatalf("bbolt preview changed after commit: validators=%+v fingerprint=%q", activePreview, activeFingerprint)
+	}
 }
