@@ -537,7 +537,7 @@ func (s *Service) BroadcastCommitCertificate(certificate consensus.CommitCertifi
 }
 
 func (s *Service) BroadcastProposalEvidence(evidence consensus.ProposalEquivocationEvidence) error {
-	if evidence.Verify(s.validatorSet(), s.cfg.Node.chainID, evidence.First.Height) != nil { return ErrInvalidPayload }
+	if evidence.Verify(s.validatorSetForHeight(evidence.First.Height), s.cfg.Node.chainID, evidence.First.Height) != nil { return ErrInvalidPayload }
 	return s.cfg.Node.Broadcast(MessageProposalEvidence, evidence)
 }
 
