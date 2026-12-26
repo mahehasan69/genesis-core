@@ -201,3 +201,35 @@ func TestDurableEngineReconstructsCommitCertificateAfterRestart(t *testing.T) {
 	after,err:=afterCert.Digest();if err!=nil{t.Fatal(err)}
 	if before!=after{t.Fatal("recovered durable certificate changed digest")}
 }
+
+
+func TestDurableEngineRecoversNilVotesWithoutInventingCommit(t *testing.T) {
+	_, keys, validators := makeEngine(t)
+	set, err := NewValidatorSet(validators)
+	if err != nil { t.Fatal(err) }
+	path := filepath.Join(t.TempDir(), "nil-votes.json")
+	engine, err := OpenDurableRoundEngine(path, "genesis-dev", 7, set)
+	if err != nil { t.Fatal(err) }
+	for i := 0; i < 3; i++ {
+		v := Vote{ChainID:"genesis-dev", Height:7, Round:0, Step:Prevote}
+		if err := SignVote(&v, keys[i]); err != nil { t.Fatal(err) }
+		action, err := engine.AddVote(v)
+		if err != nil { t.Fatalf("persist nil prevote: %v", err) }
+		if i == 2 && (action.Kind != ActionPrecommit || action.BlockHash != "") {
+			t.Fatalf("unexpected nil prevote quorum action: %+v", action)
+		}
+	}
+	for i := 0; i < 3; i++ {
+		v := Vote{ChainID:"genesis-dev", Height:7, Round:0, Step:Precommit}
+		if err := SignVote(&v, keys[i]); err != nil { t.Fatal(err) }
+		action, err := engine.AddVote(v)
+		if err != nil { t.Fatalf("persist nil precommit: %v", err) }
+		if action.Kind != ActionNone { t.Fatalf("nil precommit unexpectedly committed: %+v", action) }
+	}
+	recovered, err := OpenDurableRoundEngine(path, "genesis-dev", 7, set)
+	if err != nil { t.Fatalf("recover durable nil votes: %v", err) }
+	snapshot := recovered.Snapshot()
+	if snapshot.CommittedHash != "" || snapshot.LockedHash != "" || snapshot.Round != 0 {
+		t.Fatalf("nil votes changed durable safety state: %+v", snapshot)
+	}
+}
