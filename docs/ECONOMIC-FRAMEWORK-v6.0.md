@@ -27,3 +27,7 @@ Remaining work in this package:
 7. Add full network and persistence integration tests.
 
 Until those steps are complete and verified, the economics package is experimental and not launch-ready.
+
+The governance state machine now snapshots bonded voting power when a proposal is submitted, prevents duplicate votes, tallies against that immutable snapshot, enforces the voting window and activation timelock, and refunds deposits on rejection or successful activation. Proposal payloads and voting snapshots have deterministic governance-state commitments. The application still has to validate and execute approved parameter changes.
+
+The staking state also has a deterministic economic root covering active delegations, unbondings, community pool, minted supply and burned supply. This root is not yet committed in core block headers; that is part of the remaining on-chain integration work.
