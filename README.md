@@ -231,3 +231,7 @@ Chain-bound wallets can submit signed `bond`, `unbond`, and `withdraw` actions. 
 The genesis economic policy can configure a per-block reward, community tax, commission ceiling, and maximum supply. The ledger derives the eligible validator set from post-staking state, distributes rewards deterministically to validators and delegators, supports self-authorized validator commissions, credits the community pool, and commits the resulting economic state root. A block cannot mint above the configured maximum or mint without an eligible validator. See [Canonical Validator Rewards v8.5](docs/CANONICAL-VALIDATOR-REWARDS-v8.5.md).
 
 Validator commission can be updated with the encrypted-wallet command `genesis commission --validator <self-public-key-hex> --commission-ppm <value>`; the node enforces the genesis-configured ceiling. See [Canonical Validator Rewards v8.5](docs/CANONICAL-VALIDATOR-REWARDS-v8.5.md).
+
+## Canonical governance transactions (v8.6)
+
+Proposal submissions and weighted votes are now signed chain-bound transactions. Proposal payloads, voting-power snapshots, votes, deterministic finalization, activation height, and deposit refunds are committed in the canonical economic state root. The JSON ledger schema is v13 and bbolt schema v14. Proposal payload activation is recorded in consensus state but arbitrary protocol-upgrade payload execution is not yet implemented; see [Canonical Governance v8.6](docs/CANONICAL-GOVERNANCE-v8.6.md).
