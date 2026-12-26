@@ -3,6 +3,7 @@ package p2p
 import (
 	"bufio"
 	"crypto/ed25519"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -80,6 +81,7 @@ type Node struct {
 	genesisHash string
 	privateKey ed25519.PrivateKey
 	publicKey ed25519.PublicKey
+	tlsCertificate tls.Certificate
 	listener net.Listener
 	lifecycleMu sync.Mutex
 	handler Handler
@@ -126,7 +128,9 @@ func NewNodeWithOptions(chainID, genesisHash string, privateKey ed25519.PrivateK
 		if err != nil || len(raw) != 32 || hex.EncodeToString(raw) != genesisHash { return nil,ErrInvalidMessage }
 	}
 	pub:=append(ed25519.PublicKey(nil),privateKey.Public().(ed25519.PublicKey)...)
-	return &Node{chainID:chainID,genesisHash:genesisHash,privateKey:append(ed25519.PrivateKey(nil),privateKey...),publicKey:pub,handler:handler,peers:make(map[string]*peer),maxPeers:options.MaxPeers,inboundSlots:make(chan struct{},options.MaxInboundConnections),admission:admission,closed:make(chan struct{})},nil
+	certificate, certErr := makeNodeTLSCertificate(privateKey)
+	if certErr != nil { return nil, certErr }
+	return &Node{chainID:chainID,genesisHash:genesisHash,privateKey:append(ed25519.PrivateKey(nil),privateKey...),publicKey:pub,tlsCertificate:certificate,handler:handler,peers:make(map[string]*peer),maxPeers:options.MaxPeers,inboundSlots:make(chan struct{},options.MaxInboundConnections),admission:admission,closed:make(chan struct{})},nil
 }
 
 func (n *Node) ID() string { return hex.EncodeToString(n.publicKey) }
@@ -137,7 +141,7 @@ func (n *Node) Start(address string) error {
 	select {case <-n.closed:return errors.New("node is closed");default:}
 	if n.listener!=nil { return errors.New("node already started") }
 	ln,err:=net.Listen("tcp",address); if err!=nil { return err }
-	n.listener=ln
+	n.listener=tls.NewListener(ln,n.serverTLSConfig())
 	n.wg.Add(1)
 	go n.acceptLoop()
 	return nil
@@ -230,10 +234,12 @@ func (n *Node) handleInbound(conn net.Conn) {
 	defer n.wg.Done()
     defer func(){ <-n.inboundSlots }()
 	_ = conn.SetDeadline(time.Now().Add(5*time.Second))
+	tlsConn, ok := conn.(*tls.Conn)
+	if !ok || tlsConn.Handshake() != nil { _ = conn.Close(); return }
 	r:=bufio.NewReaderSize(conn,4096)
 	msg,err:=readMessage(r)
 	if err!=nil || msg.Type!="hello" { conn.Close();return }
-	if msg.ChainID!=n.chainID { conn.Close();return }
+	if msg.ChainID!=n.chainID || verifyTLSPeerIdentity(conn,msg.From)!=nil { conn.Close();return }
 	var remoteHello helloPayload
 	if json.Unmarshal(msg.Payload,&remoteHello)!=nil || remoteHello.Version!=protocolVersion { conn.Close();return }
 	p:=&peer{conn:conn,writer:bufio.NewWriter(conn),id:msg.From,remoteAddress:conn.RemoteAddr().String(),lastSeen:time.Now()}
@@ -251,7 +257,8 @@ func (n *Node) Connect(address string) error {
 	n.lifecycleMu.Lock()
 	defer n.lifecycleMu.Unlock()
 	select {case <-n.closed:return errors.New("node is closed");default:}
-	conn,err:=net.DialTimeout("tcp",address,5*time.Second);if err!=nil{return err}
+	dialer := &net.Dialer{Timeout:5*time.Second}
+	conn,err:=tls.DialWithDialer(dialer,"tcp",address,n.clientTLSConfig());if err!=nil{return err}
 	_ = conn.SetDeadline(time.Now().Add(5*time.Second))
 	p:=&peer{conn:conn,writer:bufio.NewWriter(conn),remoteAddress:address}
 	hello,err:=n.hello();if err!=nil{conn.Close();return err}
@@ -260,6 +267,7 @@ func (n *Node) Connect(address string) error {
 	response,err:=readMessage(r)
 	if err!=nil || response.Type!="hello" {conn.Close();if err!=nil{return err};return ErrInvalidMessage}
 	if response.ChainID!=n.chainID {conn.Close();return ErrChainMismatch}
+	if verifyTLSPeerIdentity(conn,response.From)!=nil { conn.Close(); return ErrInvalidMessage }
 	var remoteHello helloPayload
 	if json.Unmarshal(response.Payload,&remoteHello)!=nil || remoteHello.Version!=protocolVersion {conn.Close();return ErrInvalidMessage}
 	if remoteHello.GenesisHash != n.genesisHash {conn.Close();return ErrGenesisMismatch}
