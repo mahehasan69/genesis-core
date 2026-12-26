@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/mahehasan69/genesis-core/core"
@@ -351,3 +352,45 @@ func TestBondCLIRejectsInsufficientLiquidBalance(t *testing.T) {
 }
 
 
+
+func TestGovernanceCLICommandsBuildSignedProposalAndVoteTransactions(t *testing.T) {
+	password:="correct horse battery staple"
+	t.Setenv("GENESIS_WALLET_PASSWORD",password)
+	walletPublic,walletPrivate,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	walletData,_,err:=encryptWallet(walletPrivate,password);if err!=nil{t.Fatal(err)}
+	keyPath:=filepath.Join(t.TempDir(),"wallet.json")
+	if err=os.WriteFile(keyPath,walletData,0600);err!=nil{t.Fatal(err)}
+	proposalID:=strings.Repeat("ab",32)
+	for _,test:=range []struct{name string;action core.TransactionAction;args []string;wantPayload string;wantOption uint64}{
+		{name:"proposal",action:core.ActionSubmitProposal,args:[]string{"--payload","max-validators=80","--deposit","10"},wantPayload:"max-validators=80"},
+		{name:"vote",action:core.ActionVote,args:[]string{"--proposal-id",proposalID,"--option","no"},wantOption:uint64(economics.VoteNo)},
+	}{
+		t.Run(test.name,func(t *testing.T){
+			var submitted core.Transaction
+			server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+				w.Header().Set("Content-Type","application/json")
+				switch r.URL.Path{
+				case "/status": _=json.NewEncoder(w).Encode(map[string]string{"chain_id":"governance-cli-test"})
+				case "/account":
+					if r.URL.Query().Get("address")!=hex.EncodeToString(walletPublic){t.Errorf("wrong governance wallet account")}
+					_=json.NewEncoder(w).Encode(map[string]any{"account":map[string]uint64{"balance":1000,"nonce":4}})
+				case "/fee-quote":
+					var tx core.Transaction;if err:=json.NewDecoder(r.Body).Decode(&tx);err!=nil{t.Error(err);return}
+					if err:=tx.Verify();err!=nil{t.Error(err)}
+					if tx.Version!=core.TransactionVersionGovernance||tx.Action!=test.action||tx.ChainID!="governance-cli-test"||tx.Nonce!=5{t.Errorf("wrong governance transaction: %+v",tx)}
+					_=json.NewEncoder(w).Encode(core.FeeQuote{ResourceUnits:100,EstimatedFee:80})
+				case "/tx":
+					if err:=json.NewDecoder(r.Body).Decode(&submitted);err!=nil{t.Error(err);return}
+					_=json.NewEncoder(w).Encode(map[string]string{"status":"accepted"})
+				default:http.NotFound(w,r)
+				}
+			}))
+			defer server.Close()
+			args:=append([]string{"--key-file",keyPath,"--api",server.URL},test.args...)
+			if err:=governanceAction(args,test.action);err!=nil{t.Fatal(err)}
+			if submitted.Action!=test.action||submitted.Nonce!=5||submitted.Version!=core.TransactionVersionGovernance{t.Fatalf("wrong submitted governance transaction: %+v",submitted)}
+			if test.action==core.ActionSubmitProposal&&string(submitted.Payload)!=test.wantPayload{t.Fatalf("proposal payload mismatch: %q",submitted.Payload)}
+			if test.action==core.ActionVote&&submitted.Amount!=test.wantOption{t.Fatalf("vote option mismatch: %d",submitted.Amount)}
+		})
+	}
+}
