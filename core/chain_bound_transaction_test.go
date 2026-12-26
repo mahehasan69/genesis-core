@@ -81,3 +81,30 @@ func TestChainBoundFeeAwareTransactionHasChainSpecificSignature(t *testing.T) {
 		t.Fatalf("chain-bound fee-aware transaction failed fee validation: %v", err)
 	}
 }
+
+
+func TestEconomicTransactionsAreChainBoundAndActionSigned(t *testing.T){
+	sender,key,validator,_:=chainBoundFixture(t)
+	tx:=Transaction{Recipient:validator,Amount:25,Nonce:1}
+	if err:=tx.SignEconomicForChain(key,"chain-A",ActionBond,100,2);err!=nil{t.Fatal(err)}
+	if err:=tx.Verify();err!=nil{t.Fatal(err)}
+	if tx.Version!=TransactionVersionEconomic||tx.Action!=ActionBond{t.Fatal("economic action/version not retained")}
+	other:=Transaction{Recipient:validator,Amount:25,Nonce:1}
+	if err:=other.SignEconomicForChain(key,"chain-B",ActionBond,100,2);err!=nil{t.Fatal(err)}
+	if tx.ID()==other.ID(){t.Fatal("economic transaction can replay across chains")}
+	mutated:=tx
+	mutated.Action=ActionUnbond
+	if err:=mutated.Verify();!errors.Is(err,ErrInvalidSignature){t.Fatalf("economic action mutation not covered by signature: %v",err)}
+	ledger,err:=NewLedgerForChain("chain-A",map[string]uint64{AccountID(sender):1000});if err!=nil{t.Fatal(err)}
+	block,err:=(BlockProducer{Ledger:ledger,ChainID:"chain-A",FeePolicy:DefaultFeePolicy()}).Produce([]Transaction{tx},1)
+	if err!=nil{t.Fatalf("producer rejected chain-bound economic transaction: %v",err)}
+	if err:=ledger.ValidateBlock(block);err!=nil{t.Fatalf("ledger rejected chain-bound economic transaction envelope: %v",err)}
+}
+
+func TestTransferSigningResetsEconomicAction(t *testing.T){
+	_,key,recipient,_:=chainBoundFixture(t)
+	tx:=Transaction{Recipient:recipient,Amount:1,Nonce:1,Action:ActionBond}
+	if err:=tx.SignForChain(key,"chain-A",10,0);err!=nil{t.Fatal(err)}
+	if tx.Action!=ActionTransfer{t.Fatal("ordinary transfer signing retained previous economic action")}
+	if err:=tx.Verify();err!=nil{t.Fatal(err)}
+}
