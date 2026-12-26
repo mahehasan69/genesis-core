@@ -8,6 +8,7 @@ import (
 )
 
 type State struct {
+	Governance GovernanceState `json:"governance"`
 	Height uint64 `json:"height"`
 	Delegations map[string]map[string]uint64 `json:"delegations"` // owner account ID -> validator public-key hex -> active stake
 	Commissions map[string]uint32 `json:"commissions"`
@@ -34,6 +35,7 @@ func NewState() State {
 
 func (s State) clone() State {
 	out:=s
+	out.Governance=s.Governance.clone()
 	out.Delegations=make(map[string]map[string]uint64,len(s.Delegations))
 	out.Commissions=make(map[string]uint32,len(s.Commissions))
 	for validator,commission:=range s.Commissions{out.Commissions[validator]=commission}
