@@ -55,7 +55,7 @@ func TestCanonicalDoubleSignJailAndUnjailSurviveLedgerRecovery(t *testing.T){
 	if err:=unjail.Verify();err!=nil{t.Fatalf("unjail transaction verify: %v",err)}
 	if err:=DefaultFeePolicy().Validate(unjail);err!=nil{t.Fatalf("unjail fee validation: %v",err)}
 	if _,err:=economicOperationsFromTransactions([]Transaction{unjail});err!=nil{t.Fatalf("unjail operation mapping: %v",err)}
-	if _,_,err:=ledger.EconomicExecutionForTransactions([]Transaction{unjail},5);err!=nil{t.Fatalf("unjail economic preview: %v",err)}
+	if _,_,err:=ledger.EconomicExecutionForTransactions([]Transaction{unjail},6);err!=nil{t.Fatalf("unjail economic preview: %v",err)}
 	block,err=producer.Produce([]Transaction{unjail},6);if err!=nil{t.Fatal(err)}
 	if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
 	state,err=ledger.EconomicStateSnapshot();if err!=nil{t.Fatal(err)}
@@ -65,5 +65,5 @@ func TestCanonicalDoubleSignJailAndUnjailSurviveLedgerRecovery(t *testing.T){
 	root:=ledger.EconomicStateRoot();if err=ledger.Close();err!=nil{t.Fatal(err)};ledger=nil
 	reopened,err:=OpenBoltLedgerForGenesisWithEconomicPolicyAndValidators(path,chainID,"",allocations,policy,validators);if err!=nil{t.Fatal(err)};ledger=reopened
 	recovered,err:=ledger.EconomicStateSnapshot();if err!=nil{t.Fatal(err)}
-	if ledger.EconomicStateRoot()!=root||recovered.JailedValidators[validatorID].UnjailedAtHeight!=5{t.Fatal("jail and unjail history did not survive bbolt recovery")}
+	if ledger.EconomicStateRoot()!=root||recovered.JailedValidators[validatorID].UnjailedAtHeight!=6{t.Fatal("jail and unjail history did not survive bbolt recovery")}
 }
