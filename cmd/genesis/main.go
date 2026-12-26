@@ -41,6 +41,8 @@ func run(args []string) error {
 	case "fees": return apiCommand(args[1:],"GET","/fees")
 	case "supply": return apiCommand(args[1:],"GET","/supply")
 	case "economics": return apiCommand(args[1:],"GET","/economics/status")
+	case "slash-records": return apiCommand(args[1:],"GET","/slashing/records")
+	case "slash-record": return queryValueCommand(args[1:],"slash-record","/slashing/record","id","evidence ID",validateHashHex)
 	case "account": return queryValueCommand(args[1:],"account","/account","address","address",validatePublicKeyHex)
 	case "proof": return accountProofCommand(args[1:])
 	case "tx-proof": return transactionProofCommand(args[1:])
@@ -69,7 +71,7 @@ func run(args []string) error {
 
 func usage() {
 	fmt.Println("Genesis Core — experimental local node")
-	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, economics, account, proof, tx-proof, receipt-proof, verify-headers, verify-finality, block, block-header, blocks, transaction, receipt, block-summary, wallet, transfer, bond, unbond, withdraw, commission, proposal, vote, report-double-sign")
+	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, economics, slash-records, slash-record, account, proof, tx-proof, receipt-proof, verify-headers, verify-finality, block, block-header, blocks, transaction, receipt, block-summary, wallet, transfer, bond, unbond, withdraw, commission, proposal, vote, report-double-sign")
 	fmt.Println("Use 'genesis <command> -h' for command flags.")
 }
 
