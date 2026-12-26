@@ -81,3 +81,13 @@ func TestBlockProducerCommitsNextValidatorSetFingerprint(t *testing.T) {
 	producer.NextValidatorSetFingerprint="not-a-fingerprint"
 	if _,err:=producer.Produce(nil,1);err!=ErrInvalidBlock{t.Fatalf("malformed next validator fingerprint accepted: %v",err)}
 }
+
+
+func TestBlockProducerRejectsUnintegratedEconomicActions(t *testing.T){
+	pub,priv,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	validator,_,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	ledger,err:=NewLedgerForChain("genesis-test",map[string]uint64{AccountID(pub):100});if err!=nil{t.Fatal(err)}
+	tx:=Transaction{Recipient:validator,Amount:10,Nonce:1}
+	if err:=tx.SignEconomicForChain(priv,"genesis-test",ActionBond,1000,0);err!=nil{t.Fatal(err)}
+	if _,err:=(BlockProducer{Ledger:ledger,ChainID:"genesis-test",FeePolicy:DefaultFeePolicy()}).Produce([]Transaction{tx},1);err!=ErrUnsupportedTransactionAction{t.Fatalf("unintegrated bond action was not rejected: %v",err)}
+}
