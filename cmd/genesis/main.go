@@ -324,7 +324,6 @@ func transfer(args []string) error {
 		*chainID=status.ChainID
 	}
 	publicKey:=privateKey.Public().(ed25519.PublicKey)
-	if action==core.ActionSetCommission&&!bytes.Equal(publicKey,validator){return errors.New("validator commission can only be changed by the validator owner")}
 	var accountResponse struct { Account struct { Balance uint64 `json:"balance"`; Nonce uint64 `json:"nonce"` } `json:"account"` }
 	if err=apiJSON(baseURL+"/account?address="+hex.EncodeToString(publicKey),http.MethodGet,nil,&accountResponse);err!=nil{return err}
 	if accountResponse.Account.Nonce==^uint64(0){return errors.New("account nonce is exhausted")}
@@ -379,6 +378,7 @@ func stakingAction(args []string, action core.TransactionAction) error {
 		*chainID=status.ChainID
 	}
 	publicKey:=privateKey.Public().(ed25519.PublicKey)
+	if action==core.ActionSetCommission&&!bytes.Equal(publicKey,validator){return errors.New("validator commission can only be changed by the validator owner")}
 	var accountResponse struct{Account struct{Balance uint64 `json:"balance"`;Nonce uint64 `json:"nonce"`} `json:"account"`}
 	if err=apiJSON(baseURL+"/account?address="+hex.EncodeToString(publicKey),http.MethodGet,nil,&accountResponse);err!=nil{return err}
 	if accountResponse.Account.Nonce==^uint64(0){return errors.New("account nonce is exhausted")}
@@ -395,7 +395,8 @@ func stakingAction(args []string, action core.TransactionAction) error {
 		required+=*amount
 	}
 	if accountResponse.Account.Balance<required{return fmt.Errorf("insufficient liquid balance: this action requires %d including fee; account has %d",required,accountResponse.Account.Balance)}
-	fmt.Printf("Chain: %s\nAction: %s\nValidator: %s\nNonce: %d\nAmount: %d\nEstimated fee: %d\nTransaction ID: %s\n",*chainID,command,*validatorText,*nonce,*amount,quote.EstimatedFee,tx.ID())
+	valueLabel:="Amount";if action==core.ActionSetCommission{valueLabel="Commission PPM"}
+	fmt.Printf("Chain: %s\nAction: %s\nValidator: %s\nNonce: %d\n%s: %d\nEstimated fee: %d\nTransaction ID: %s\n",*chainID,command,*validatorText,*nonce,valueLabel,*amount,quote.EstimatedFee,tx.ID())
 	return requestJSON(baseURL+"/tx",http.MethodPost,body,os.Stdout)
 }
 
