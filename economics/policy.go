@@ -18,22 +18,22 @@ var (
 // Policy contains network-selected economic parameters. Genesis deliberately
 // does not hard-code a public token supply or reward schedule.
 type Policy struct {
-	MaxValidators uint32
-	MinSelfBond uint64
-	MaxPowerPerValidator uint64 // zero means uncapped
-	UnbondingBlocks uint64
-	SlashDoubleSignPPM uint32
-	SlashDowntimePPM uint32
-	SlashBurnPPM uint32
-	BlockReward uint64
-	CommunityTaxPPM uint32
-	MaxCommissionPPM uint32
-	MaxSupply uint64 // required when block rewards are enabled
-	GovernanceDeposit uint64 // zero disables governance proposals
-	GovernanceVotingBlocks uint64
-	GovernanceQuorumPPM uint32
-	GovernancePassPPM uint32
-	GovernanceTimelockBlocks uint64
+	MaxValidators uint32 `json:"max_validators"`
+	MinSelfBond uint64 `json:"min_self_bond"`
+	MaxPowerPerValidator uint64 `json:"max_power_per_validator"` // zero means uncapped
+	UnbondingBlocks uint64 `json:"unbonding_blocks"`
+	SlashDoubleSignPPM uint32 `json:"slash_double_sign_ppm"`
+	SlashDowntimePPM uint32 `json:"slash_downtime_ppm"`
+	SlashBurnPPM uint32 `json:"slash_burn_ppm"`
+	BlockReward uint64 `json:"block_reward"`
+	CommunityTaxPPM uint32 `json:"community_tax_ppm"`
+	MaxCommissionPPM uint32 `json:"max_commission_ppm"`
+	MaxSupply uint64 `json:"max_supply"` // required when block rewards are enabled
+	GovernanceDeposit uint64 `json:"governance_deposit"` // zero disables governance proposals
+	GovernanceVotingBlocks uint64 `json:"governance_voting_blocks"`
+	GovernanceQuorumPPM uint32 `json:"governance_quorum_ppm"`
+	GovernancePassPPM uint32 `json:"governance_pass_ppm"`
+	GovernanceTimelockBlocks uint64 `json:"governance_timelock_blocks"`
 }
 
 func (p Policy) Validate(initialSupply uint64) error {
