@@ -180,3 +180,30 @@ func TestNodeStatusIncludesCanonicalEconomicStateRoot(t *testing.T){
 	if err=json.Unmarshal(recorder.Body.Bytes(),&status);err!=nil{t.Fatal(err)}
 	if status.EconomicStateRoot==""||status.EconomicStateRoot!=runtime.Ledger.EconomicStateRoot(){t.Fatal("status did not report canonical economic state root")}
 }
+
+func TestEconomicStatusReportsCanonicalStakingAfterBlockExecution(t *testing.T) {
+	ownerPub,ownerPriv,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	validatorPub,_,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	chainID:="canonical-staking-status"
+	ledger,err:=core.OpenBoltLedgerForChain(filepath.Join(t.TempDir(),"ledger.db"),chainID,map[string]uint64{core.AccountID(ownerPub):1000})
+	if err!=nil{t.Fatal(err)}
+	defer ledger.Close()
+	tx:=core.Transaction{Recipient:validatorPub,Amount:50,Nonce:1}
+	if err:=tx.SignEconomicForChain(ownerPriv,chainID,core.ActionBond,1000,0);err!=nil{t.Fatal(err)}
+	block,err:=(core.BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:ownerPub,FeePolicy:core.DefaultFeePolicy()}).Produce([]core.Transaction{tx},1)
+	if err!=nil{t.Fatal(err)}
+	if err:=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
+	sidecar,err:=economics.OpenStore(filepath.Join(t.TempDir(),"governance.json"));if err!=nil{t.Fatal(err)}
+	api:=NewAPIServer(&Runtime{Ledger:ledger,Economics:sidecar})
+	recorder:=httptest.NewRecorder()
+	api.handler().ServeHTTP(recorder,httptest.NewRequest(http.MethodGet,"/economics/status",nil))
+	if recorder.Code!=http.StatusOK{t.Fatalf("economics status returned %d: %s",recorder.Code,recorder.Body.String())}
+	var response map[string]any
+	if err:=json.Unmarshal(recorder.Body.Bytes(),&response);err!=nil{t.Fatal(err)}
+	if response["canonical_staking"]!=true||response["canonical_governance"]!=false||response["bonded_stake"]!=float64(50)||response["height"]!=float64(1){
+		t.Fatalf("canonical staking status is incorrect: %+v",response)
+	}
+	state:=ledger.EconomicStateSnapshot()
+	root,err:=state.Root();if err!=nil{t.Fatal(err)}
+	if response["staking_root"]!=root{t.Fatal("API staking root does not match canonical ledger state")}
+}
