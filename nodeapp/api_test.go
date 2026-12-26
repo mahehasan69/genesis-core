@@ -207,7 +207,7 @@ func TestEconomicStatusReportsCanonicalStakingAfterBlockExecution(t *testing.T) 
 	if recorder.Code!=http.StatusOK{t.Fatalf("economics status returned %d: %s",recorder.Code,recorder.Body.String())}
 	var response map[string]any
 	if err:=json.Unmarshal(recorder.Body.Bytes(),&response);err!=nil{t.Fatal(err)}
-	if response["canonical_staking"]!=true||response["canonical_governance"]!=false||response["bonded_stake"]!=float64(50)||response["height"]!=float64(1){
+	if response["canonical_staking"]!=true||response["canonical_governance"]!=true||response["bonded_stake"]!=float64(50)||response["height"]!=float64(1){
 		t.Fatalf("canonical staking status is incorrect: %+v",response)
 	}
 	state,err:=ledger.EconomicStateSnapshot();if err!=nil{t.Fatal(err)}
