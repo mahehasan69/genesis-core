@@ -227,6 +227,9 @@ func (l *Ledger) ApplyBlock(block Block) error {
 	if err:=applyEconomicBalanceChanges(next,changes);err!=nil{return err}
 	economicRoot,rootErr:=nextEconomic.Root()
 	if rootErr!=nil||block.Header().EconomicStateRoot!=economicRoot{return ErrInvalidBlock}
+	_,expectedValidatorFingerprint,validatorErr:=validatorSetFromEconomicState(nextEconomic,l.economicPolicy)
+	if validatorErr!=nil{return validatorErr}
+	if expectedValidatorFingerprint!=""&&block.NextValidatorSetFingerprint!=expectedValidatorFingerprint{return ErrInvalidBlock}
 	for index,tx:=range block.Transactions{
 		id:=tx.ID()
 		receipt:=newReceipts[id]
