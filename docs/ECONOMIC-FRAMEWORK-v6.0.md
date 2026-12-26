@@ -15,16 +15,17 @@ The package currently provides:
 
 ## Important integration boundary
 
-This is the first economics engine batch, not a complete on-chain tokenomics implementation. The core transaction envelope now has a chain-bound, action-tagged economic transaction version, but canonical ledger execution still rejects bond/unbond/withdraw actions. Block headers do not yet commit the economic state root, and governance/reward/slash operations are not canonical block transitions. The new state machine therefore is not yet authoritative ledger state, and it must not be used to mint, transfer, or slash real tokens.
+This is the first economics engine batch, not a complete on-chain tokenomics implementation. The core transaction envelope has chain-bound, action-tagged economic transactions. Bond, unbond and matured withdrawal are now executed by canonical memory, JSON-persistent and bbolt ledgers. Each block commits the resulting staking-state root in its header; replay recomputes the same root. Governance, reward issuance and slashing are not yet canonical block transitions. The economics sidecar is retained for governance application state, not authoritative staking balances.
 
 Remaining work in this package:
-1. Add signed, chain-bound staking and governance transaction types.
-2. Commit staking, unbonding, reward and slash state roots in block headers.
-3. Integrate economic transitions into memory, JSON-persistent and bbolt ledger execution and recovery.
-4. Make block rewards and slashing evidence protocol-authorized and replay-verifiable.
-5. Add governance proposal payloads, voting records, execution delays and parameter-upgrade validation.
-6. Reconcile the monetary invariant across liquid balances, bonded stake, unbonding stake, community pool, minted supply and burned supply.
-7. Add full network and persistence integration tests.
+1. Add signed, chain-bound governance proposal, vote and activation transactions.
+2. Integrate configured block rewards, commissions, delegator payouts and community tax into canonical block execution.
+3. Add protocol-authorized slashing evidence, deterministic penalty application and replay verification.
+4. Bind the full economics policy into the active chain genesis fingerprint and enforce it in every ledger backend.
+5. Derive consensus validator membership and power from canonical bonded stake, with safe activation and recovery.
+6. Reconcile the monetary invariant across liquid balances, bonded stake, unbonding stake, community pool, minted supply and burned supply for all canonical actions.
+7. Integrate governance state and approved parameter changes with canonical blocks, timelocks and protocol upgrades.
+8. Add multi-node network, sync, persistence and adversarial integration tests.
 
 Until those steps are complete and verified, the economics package is experimental and not launch-ready.
 
@@ -63,3 +64,12 @@ The persistent store is now bound to the genesis economics policy. The policy is
 ## Block-header commitment groundwork
 
 Block headers now include a domain-separated `EconomicStateRoot`, and the block hash commits it. Genesis and current transfer-only blocks commit the canonical empty economic state root; candidate production carries the previous root forward, and ledger validation rejects any root change that was not executed. The experimental sidecar's non-empty root is not yet applied to canonical blocks. The next integration step must execute staking/reward/governance operations in the ledger and set the resulting root before a block can be accepted.
+
+
+## Canonical staking transaction integration — v8.3 work
+
+The core ledger now executes signed, chain-bound bond, unbond and withdraw actions. A staking transaction identifies the validator by the recipient public key and the delegator by the signer. Bonding debits liquid balance into active stake; unbonding moves stake into a height-locked queue; withdrawal credits only matured unbonding entries. All actions consume the sender nonce and pay the normal transaction fee.
+
+The resulting staking root is committed into the block header. The block producer computes the post-block root, and memory, JSON-persistent and bbolt ledgers independently execute and verify the same transition during application and restart replay. The mempool now admits these action-tagged transactions and reserves fees and bond amounts during candidate selection. Supply accounting includes liquid, bonded, unbonding, community-pool and burned compartments.
+
+The /economics/status endpoint now reads staking data from the canonical ledger and labels governance separately as application-sidecar state. Governance voting and activation are still not canonical block execution. Block rewards and slashing are also still pending canonical integration.
