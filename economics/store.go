@@ -16,15 +16,17 @@ var (
 	ErrStoreCorrupt = errors.New("economic state store is corrupt")
 	ErrStoreUnavailable = errors.New("economic state store unavailable; reopen after storage failure")
 	ErrStoreVersion = errors.New("unsupported economic state store version")
+	ErrStorePolicyMismatch = errors.New("economic state store policy does not match network genesis")
 )
 
-const economicStoreVersion = 1
+const economicStoreVersion = 2
 const maxEconomicStoreBytes = 64 << 20
 
 type persistedEconomicState struct {
 	Version int `json:"version"`
 	Staking State `json:"staking"`
 	Governance GovernanceState `json:"governance"`
+	Policy Policy `json:"policy"`
 }
 
 type economicStoreEnvelope struct {
@@ -37,6 +39,7 @@ type Store struct {
 	path string
 	staking State
 	governance GovernanceState
+	policy Policy
 	poisoned bool
 	persist func(string,persistedEconomicState)error
 }
@@ -75,20 +78,28 @@ func readEconomicState(path string)(persistedEconomicState,error){
 	if err=payloadDecoder.Decode(&state);err!=nil{return persistedEconomicState{},ErrStoreCorrupt}
 	if err=payloadDecoder.Decode(&struct{}{});err!=io.EOF{return persistedEconomicState{},ErrStoreCorrupt}
 	if state.Version!=economicStoreVersion{return persistedEconomicState{},ErrStoreVersion}
-	if err=state.Staking.Validate();err!=nil{return persistedEconomicState{},ErrStoreCorrupt}
-	if err=state.Governance.Validate();err!=nil{return persistedEconomicState{},ErrStoreCorrupt}
+	if err=state.Staking.ValidateWithPolicy(state.Policy);err!=nil{return persistedEconomicState{},ErrStoreCorrupt}
+	if err=state.Governance.ValidateWithPolicy(state.Policy);err!=nil{return persistedEconomicState{},ErrStoreCorrupt}
 	return state,nil
 }
 
 // OpenStore opens a single-process, checksummed economic-state store. All
 // staking and governance changes are committed together before publication.
 func OpenStore(path string)(*Store,error){
-	if path==""{return nil,ErrStoreCorrupt}
-	state:=persistedEconomicState{Version:economicStoreVersion,Staking:NewState(),Governance:NewGovernanceState()}
+	return OpenStoreWithPolicy(path,NoIssuancePolicy())
+}
+
+// OpenStoreWithPolicy binds the sidecar store to the immutable genesis
+// economics policy and rejects reuse under a different tokenomics configuration.
+func OpenStoreWithPolicy(path string,policy Policy)(*Store,error){
+	if path==""||policy.Validate(0)!=nil{return nil,ErrStoreCorrupt}
+	state:=persistedEconomicState{Version:economicStoreVersion,Staking:NewState(),Governance:NewGovernanceState(),Policy:policy}
 	if _,err:=os.Stat(path);err==nil{
-		loaded,readErr:=readEconomicState(path);if readErr!=nil{return nil,readErr};state=loaded
+		loaded,readErr:=readEconomicState(path);if readErr!=nil{return nil,readErr}
+		if loaded.Policy!=policy{return nil,ErrStorePolicyMismatch}
+		state=loaded
 	}else if !os.IsNotExist(err){return nil,err}
-	store:=&Store{path:path,staking:state.Staking,governance:state.Governance,persist:persistEconomicState}
+	store:=&Store{path:path,staking:state.Staking,governance:state.Governance,policy:policy,persist:persistEconomicState}
 	if _,err:=os.Stat(path);os.IsNotExist(err){
 		if err=store.persist(path,state);err!=nil{return nil,err}
 	}
@@ -110,9 +121,9 @@ func (s *Store) Apply(transition func(State,GovernanceState)(State,GovernanceSta
 	if s.poisoned{return ErrStoreUnavailable}
 	nextStaking,nextGovernance,err:=transition(s.staking.clone(),s.governance.clone())
 	if err!=nil{return err}
-	if err=nextStaking.Validate();err!=nil{return err}
-	if err=nextGovernance.Validate();err!=nil{return err}
-	candidate:=persistedEconomicState{Version:economicStoreVersion,Staking:nextStaking,Governance:nextGovernance}
+	if err=nextStaking.ValidateWithPolicy(s.policy);err!=nil{return err}
+	if err=nextGovernance.ValidateWithPolicy(s.policy);err!=nil{return err}
+	candidate:=persistedEconomicState{Version:economicStoreVersion,Staking:nextStaking,Governance:nextGovernance,Policy:s.policy}
 	if err=s.persist(s.path,candidate);err!=nil{s.poisoned=true;return err}
 	s.staking=nextStaking.clone()
 	s.governance=nextGovernance.clone()
