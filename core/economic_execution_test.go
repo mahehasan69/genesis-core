@@ -259,10 +259,8 @@ func TestGovernanceProposalVotingAndActivationAreCanonicalBlockState(t *testing.
 	if err:=proposal.SignGovernanceForChain(alicePriv,chainID,ActionSubmitProposal,alicePub,10,payload,1000,0);err!=nil{t.Fatal(err)}
 	block,err=producer.Produce([]Transaction{proposal},2);if err!=nil{t.Fatalf("produce proposal block: %v",err)}
 	if err=ledger.ApplyBlock(block);err!=nil{t.Fatalf("apply proposal block: %v",err)}
-	proposalID:=hashBytes(append([]byte(nil),[]byte(nil)...))
-	_ = proposalID
 	// Proposal IDs are SHA-256 commitments to the payload.
-	proposalID=hashBytes(payload)
+	proposalID:=hashBytes(payload)
 	proposalBytes,err:=hex.DecodeString(proposalID);if err!=nil{t.Fatal(err)}
 	if _,ok:=ledger.EconomicStateSnapshot().Governance.Proposals[proposalID];!ok{t.Fatal("proposal absent from canonical state")}
 	if ledger.Account(AccountID(alicePub)).Balance>=9_900{t.Fatal("proposal deposit was not debited")}
