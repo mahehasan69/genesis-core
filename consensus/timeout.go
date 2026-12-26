@@ -19,6 +19,7 @@ type TimeoutMessage struct {
 	Round uint64
 	LockedRound int64 // -1 means no lock.
 	LockedHash string
+	LockProof []Vote
 	ValidatorPublicKey ed25519.PublicKey
 	Signature []byte
 }
@@ -31,6 +32,10 @@ func (m TimeoutMessage) signingBytes() []byte {
 	binary.BigEndian.PutUint64(n[:], m.Round); out = append(out, n[:]...)
 	binary.BigEndian.PutUint64(n[:], uint64(m.LockedRound)); out = append(out, n[:]...)
 	out = appendField(out, []byte(m.LockedHash))
+	var count [4]byte
+	binary.BigEndian.PutUint32(count[:], uint32(len(m.LockProof)))
+	out = append(out, count[:]...)
+	for _, vote := range m.LockProof { out = appendField(out, vote.signingBytes()); out = appendField(out, vote.Signature) }
 	out = appendField(out, m.ValidatorPublicKey)
 	return out
 }
@@ -40,21 +45,29 @@ func SignTimeout(m *TimeoutMessage, privateKey ed25519.PrivateKey) error {
 	m.ValidatorPublicKey = append(ed25519.PublicKey(nil), privateKey.Public().(ed25519.PublicKey)...)
 	if m.ChainID == "" || m.Height == 0 || len(m.ValidatorPublicKey) != ed25519.PublicKeySize ||
 		uint64(len(m.ChainID)) > math.MaxUint32 || m.LockedRound < -1 ||
-		(m.LockedRound == -1 && m.LockedHash != "") ||
-		(m.LockedRound >= 0 && (m.LockedHash == "" || uint64(m.LockedRound) > m.Round)) { return ErrInvalidTimeout }
+		(m.LockedRound == -1 && (m.LockedHash != "" || len(m.LockProof) != 0)) ||
+		(m.LockedRound >= 0 && (m.LockedHash == "" || len(m.LockProof) == 0 || uint64(m.LockedRound) > m.Round)) { return ErrInvalidTimeout }
+	sort.Slice(m.LockProof, func(i, j int) bool { return string(m.LockProof[i].ValidatorPublicKey) < string(m.LockProof[j].ValidatorPublicKey) })
 	m.Signature = ed25519.Sign(privateKey, m.signingBytes())
 	return nil
 }
 
 func (m TimeoutMessage) Verify(set *ValidatorSet, chainID string, height uint64) error {
 	if m.ChainID != chainID || m.Height != height || m.Height == 0 ||
-		m.LockedRound < -1 || (m.LockedRound == -1 && m.LockedHash != "") ||
-		(m.LockedRound >= 0 && (m.LockedHash == "" || uint64(m.LockedRound) > m.Round)) ||
+		m.LockedRound < -1 || (m.LockedRound == -1 && (m.LockedHash != "" || len(m.LockProof) != 0)) ||
+		(m.LockedRound >= 0 && (m.LockedHash == "" || len(m.LockProof) == 0 || uint64(m.LockedRound) > m.Round)) ||
 		len(m.ValidatorPublicKey) != ed25519.PublicKeySize ||
 		len(m.Signature) != ed25519.SignatureSize { return ErrInvalidTimeout }
 	if set == nil { return ErrEmptyValidatorSet }
 	if _, ok := set.Validator(m.ValidatorPublicKey); !ok { return ErrUnknownValidator }
 	if !ed25519.Verify(m.ValidatorPublicKey, m.signingBytes(), m.Signature) { return ErrInvalidTimeout }
+	if m.LockedRound >= 0 {
+		for i, vote := range m.LockProof {
+			if vote.ChainID != chainID || vote.Height != height || vote.Round != uint64(m.LockedRound) || vote.Step != Prevote || vote.BlockHash != m.LockedHash || (i > 0 && string(m.LockProof[i-1].ValidatorPublicKey) >= string(vote.ValidatorPublicKey)) { return ErrInvalidTimeout }
+		}
+		ok, err := set.HasQuorum(m.LockProof, chainID, height, uint64(m.LockedRound), Prevote, m.LockedHash)
+		if err != nil || !ok { return ErrInvalidTimeout }
+	}
 	return nil
 }
 
