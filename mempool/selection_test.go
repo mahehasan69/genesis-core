@@ -22,8 +22,8 @@ func TestSelectCandidatesPrioritizesTipsAndPreservesNonceOrder(t *testing.T) {
 	b1:=makeFeeTx(privB,1,5)
 	for _,tx:=range []core.Transaction{a1,a2,b1}{if err:=pool.Add(tx);err!=nil{t.Fatal(err)}}
 	accounts:=map[string]core.Account{
-		core.AccountID(pubA):{Balance:10},
-		core.AccountID(pubB):{Balance:10},
+		core.AccountID(pubA):{Balance:1000},
+		core.AccountID(pubB):{Balance:1000},
 	}
 	result,err:=pool.SelectCandidates(func(id string)core.Account{return accounts[id]},core.FeePolicy{BaseFeePerUnit:1,RequireFeeAware:true},SelectionLimits{MaxTransactions:3})
 	if err!=nil{t.Fatal(err)}
