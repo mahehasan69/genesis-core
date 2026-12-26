@@ -95,3 +95,19 @@ func TestBlockProducerBuildsCanonicalEconomicAction(t *testing.T){
 	if err:=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
 	if ledger.Account(AccountID(pub)).Balance!=910{t.Fatalf("bond amount or fee not deducted: %d",ledger.Account(AccountID(pub)).Balance)}
 }
+
+func TestBlockProducerPreservesExistingProducerBalanceWhenCollectingTips(t *testing.T) {
+	senderPub,senderPriv,recipientPub,_:=economicTestKeys(t)
+	producerPub,producerPriv,_,_:=economicTestKeys(t)
+	chainID:="genesis-producer-tip-balance"
+	ledger,err:=NewLedgerForChain(chainID,map[string]uint64{AccountID(senderPub):1000,AccountID(producerPub):500})
+	if err!=nil{t.Fatal(err)}
+	first:=Transaction{Recipient:recipientPub,Amount:10,Nonce:1}
+	if err:=first.SignForChain(senderPriv,chainID,1000,2);err!=nil{t.Fatal(err)}
+	second:=Transaction{Recipient:recipientPub,Amount:300,Nonce:1}
+	if err:=second.SignForChain(producerPriv,chainID,1000,0);err!=nil{t.Fatal(err)}
+	block,err:=(BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:producerPub,FeePolicy:DefaultFeePolicy()}).Produce([]Transaction{first,second},1)
+	if err!=nil{t.Fatalf("producer balance was not carried between transactions: %v",err)}
+	if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
+	if got:=ledger.Account(AccountID(producerPub)).Balance;got!=280{t.Fatalf("producer balance=%d, want 280",got)}
+}
