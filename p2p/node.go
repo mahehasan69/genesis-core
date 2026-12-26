@@ -93,6 +93,7 @@ type Node struct {
 	maxPeers int
 	inboundSlots chan struct{}
 	admission *AdmissionLimiter
+	outboundAdmission *AdmissionLimiter
 	closeOnce sync.Once
 	closed chan struct{}
 	wg sync.WaitGroup
