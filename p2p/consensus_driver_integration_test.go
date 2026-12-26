@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"path/filepath"
 	"sync/atomic"
+	"strings"
 	"fmt"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 func TestFourValidatorDriversReachCommitOverAuthenticatedTCP(t *testing.T) {
 	const chainID = "genesis-network-consensus-test"
 	const count = 4
+	blockHash := strings.Repeat("a",64)
 	keys := make([]ed25519.PrivateKey, count)
 	validators := make([]consensus.Validator, count)
 	for i := range keys {
@@ -41,7 +43,7 @@ func TestFourValidatorDriversReachCommitOverAuthenticatedTCP(t *testing.T) {
 			EnginePath: filepath.Join(dir, "engine.json"),
 			SignerJournalPath: filepath.Join(dir, "signer.jsonl"),
 			ValidateBlock: func(hash string) error {
-				if hash != "network-block-1" { t.Errorf("unexpected block hash %q", hash) }
+				if hash != blockHash { t.Errorf("unexpected block hash %q", hash) }
 				return nil
 			},
 		})
@@ -68,7 +70,7 @@ func TestFourValidatorDriversReachCommitOverAuthenticatedTCP(t *testing.T) {
 				return out, action, processErr
 			},
 			OnConsensusCommit: func(action consensus.Action) error {
-				if action.Height != 1 || action.BlockHash != "network-block-1" {
+				if action.Height != 1 || action.BlockHash != blockHash {
 					t.Errorf("validator %d received unexpected commit: %+v", idx, action)
 					return consensus.ErrInvalidVote
 				}
@@ -78,7 +80,7 @@ func TestFourValidatorDriversReachCommitOverAuthenticatedTCP(t *testing.T) {
 			LoadCommitCertificate: func(height uint64, blockHash string) (consensus.CommitCertificate,error) { certificate,err:=driver.CommitCertificate(); if err!=nil{t.Errorf("load commit certificate at validator %d: %v",idx,err);return consensus.CommitCertificate{},err}; if certificate.Height!=height || certificate.BlockHash!=blockHash{t.Errorf("validator %d returned mismatched certificate height/hash %d/%s for %d/%s",idx,certificate.Height,certificate.BlockHash,height,blockHash);return consensus.CommitCertificate{},consensus.ErrInvalidCommitCertificate}; return certificate,nil },
 			ProcessCommitCertificate: func(certificate consensus.CommitCertificate) error {
 				if err := certificate.Verify(set); err != nil { return err }
-				if certificate.BlockHash != "network-block-1" || certificate.Height != 1 { return consensus.ErrInvalidCommitCertificate }
+				if certificate.BlockHash != blockHash || certificate.Height != 1 { return consensus.ErrInvalidCommitCertificate }
 				certificates[idx].Add(1)
 				return nil
 			},
@@ -102,7 +104,7 @@ func TestFourValidatorDriversReachCommitOverAuthenticatedTCP(t *testing.T) {
 		if string(key.Public().(ed25519.PublicKey)) == string(proposer.PublicKey) { proposerIndex = i }
 	}
 	if proposerIndex < 0 { t.Fatal("could not identify deterministic proposer") }
-	proposal, prevote, err := drivers[proposerIndex].Propose("network-block-1")
+	proposal, prevote, err := drivers[proposerIndex].Propose(blockHash)
 	if err != nil { t.Fatal(err) }
 	if err := services[proposerIndex].BroadcastProposal(proposal); err != nil { t.Fatal(err) }
 	if err := services[proposerIndex].BroadcastVote(prevote); err != nil { t.Fatal(err) }
@@ -128,7 +130,7 @@ func TestFourValidatorDriversReachCommitOverAuthenticatedTCP(t *testing.T) {
 		for certificates[i].Load()==0 && time.Now().Before(deadline) { time.Sleep(10*time.Millisecond) }
 		if certificates[i].Load()==0 { t.Fatalf("validator %d did not receive verified commit certificate",i) }
 		snapshot := drivers[i].Snapshot()
-		if snapshot.CommittedHash != "network-block-1" {
+		if snapshot.CommittedHash != blockHash {
 			t.Fatalf("validator %d durable state did not commit: %+v", i, snapshot)
 		}
 	}
