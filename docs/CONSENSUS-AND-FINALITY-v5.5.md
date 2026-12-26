@@ -33,3 +33,10 @@ Weighted quorum tests now exhaustively check that any two strict greater-than-tw
 The archive is single-process and currently stores the full finalized history. It has no pruning, replication protocol, or schema migration. Validator-set history must be supplied by the application. A quorum certificate proves the signatures and voting power under a trusted validator set; it does not replace formal protocol analysis, independent implementation review, adversarial network simulation, or external security audit.
 
 Genesis remains experimental and must not secure public funds yet.
+
+
+## Standard validator-service adapter
+
+`p2p.NewValidatorService` wires a `consensus.Driver` into the authenticated transport with the normal proposal, vote, timeout, evidence, and commit-certificate callbacks. Applications supply the commit/finality archival callbacks and historical validator-set resolver. This reduces the chance that an operator accidentally deploys a validator with missing evidence or finality handlers.
+
+Timeout, vote, and proposal equivocation evidence can be loaded directly from the driver's durable journals and automatically relayed when the corresponding conflict is detected. The adapter does not apply committed blocks to the canonical ledger automatically; the application must validate and atomically reconcile the ledger and finality archive.
