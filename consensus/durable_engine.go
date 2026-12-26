@@ -176,31 +176,33 @@ func recoverDurableState(path string, set *ValidatorSet) (*RoundEngine, error) {
 		if k != voteKey(v) || v.ChainID != e.chainID || v.Height != e.height || v.Verify(set) != nil { return nil, ErrDurableState }
 		e.seen[k] = cloneVote(v)
 	}
-	indexed := make(map[string]string)
+	indexed := make(map[string]struct{})
 	for round, votes := range s.Prevotes {
 		for _, v := range votes {
 			k := voteKey(v)
 			stored, ok := e.seen[k]
+			_, alreadyIndexed := indexed[k]
 			if round != v.Round || v.Step != Prevote || v.ChainID != e.chainID || v.Height != e.height ||
-				v.Verify(set) != nil || !ok || stored.BlockHash != v.BlockHash || indexed[k] != "" {
+				v.Verify(set) != nil || !ok || stored.BlockHash != v.BlockHash || alreadyIndexed {
 				return nil, ErrDurableState
 			}
-			indexed[k] = v.BlockHash
+			indexed[k] = struct{}{}
 		}
 	}
 	for round, votes := range s.Precommits {
 		for _, v := range votes {
 			k := voteKey(v)
 			stored, ok := e.seen[k]
+			_, alreadyIndexed := indexed[k]
 			if round != v.Round || v.Step != Precommit || v.ChainID != e.chainID || v.Height != e.height ||
-				v.Verify(set) != nil || !ok || stored.BlockHash != v.BlockHash || indexed[k] != "" {
+				v.Verify(set) != nil || !ok || stored.BlockHash != v.BlockHash || alreadyIndexed {
 				return nil, ErrDurableState
 			}
-			indexed[k] = v.BlockHash
+			indexed[k] = struct{}{}
 		}
 	}
 	for k := range e.seen {
-		if indexed[k] == "" { return nil, ErrDurableState }
+		if _, ok := indexed[k]; !ok { return nil, ErrDurableState }
 	}
 	e.prevotes, e.precommits = cloneVoteMap(s.Prevotes), cloneVoteMap(s.Precommits)
 	e.timeouts = make(map[uint64][]TimeoutMessage, len(s.Timeouts))
