@@ -54,7 +54,7 @@ func Open(cfg Config) (*Runtime,error) {
 	economicStore,err:=economics.OpenStoreWithPolicy(filepath.Join(cfg.DataDir,"economics.json"),economicPolicy);if err!=nil{_ = ledger.Close();return nil,err}
 	feePolicy := core.DefaultFeePolicy()
 	pool,err:=mempool.Open(filepath.Join(cfg.DataDir,"mempool.json"),cfg.PoolCapacity,func(tx core.Transaction) error {
-		if tx.Version != core.TransactionVersionChainBound || tx.ChainID != cfg.ChainID { return core.ErrTransactionChainMismatch }
+		if (tx.Version != core.TransactionVersionChainBound && tx.Version != core.TransactionVersionEconomic) || tx.ChainID != cfg.ChainID { return core.ErrTransactionChainMismatch }
 		return feePolicy.Validate(tx)
 	});if err!=nil{_ = ledger.Close();return nil,err}
 	node,err:=p2p.NewNodeWithGenesis(cfg.ChainID,cfg.GenesisHash,key,nil);if err!=nil{_ = ledger.Close();return nil,err}
