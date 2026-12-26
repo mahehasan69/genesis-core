@@ -121,6 +121,11 @@ func TestTimeoutEquivocationEvidenceRelaysAcrossAuthenticatedPeers(t *testing.T)
 	if err != nil { t.Fatal(err) }
 	first := consensus.TimeoutMessage{ChainID:"genesis-timeout-evidence-test", Height:1, Round:0, LockedRound:-1}
 	second := consensus.TimeoutMessage{ChainID:"genesis-timeout-evidence-test", Height:1, Round:0, LockedRound:0, LockedHash:"conflicting-lock"}
+	for i := 0; i < 3; i++ {
+		vote := consensus.Vote{ChainID:first.ChainID, Height:first.Height, Round:0, Step:consensus.Prevote, BlockHash:"conflicting-lock"}
+		if err := consensus.SignVote(&vote, keys[i]); err != nil { t.Fatal(err) }
+		second.LockProof = append(second.LockProof, vote)
+	}
 	if err := consensus.SignTimeout(&first, keys[0]); err != nil { t.Fatal(err) }
 	if err := consensus.SignTimeout(&second, keys[0]); err != nil { t.Fatal(err) }
 	evidence := consensus.TimeoutEquivocationEvidence{First:first, Second:second}
