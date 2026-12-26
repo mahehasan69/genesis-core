@@ -1,3 +1,5 @@
+> Historical milestone note: Genesis 8.5 later added canonical block reward issuance. This document describes the original pre-issuance accounting model; use [Canonical Validator Rewards v8.5](CANONICAL-VALIDATOR-REWARDS-v8.5.md) for current supply rules.
+
 # Genesis 3.5 — Supply Accounting and Monetary Invariant
 
 Genesis 3.5 adds explicit supply accounting over the canonical ledger.
