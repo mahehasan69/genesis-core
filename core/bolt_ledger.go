@@ -49,7 +49,6 @@ type LedgerStore interface {
 	Height() uint64
 	EconomicStateRoot() string
 	EconomicStateRootForTransactions([]Transaction,uint64)(string,error)
-	EconomicStateSnapshot()(economics.State,error)
 	StateRoot() string
 	BlockByHeight(uint64) (Block,error)
 	BlocksRange(uint64,uint64) ([]Block,error)
