@@ -17,3 +17,8 @@ Two timeout messages from one validator at the same height and round that report
 ## Limits
 
 This change makes timeout lock claims independently verifiable; it does not by itself prove the entire round-change protocol safe. Proposal valid-round rules, lock transitions, nil-vote handling, timeout scheduling, crash recovery, Byzantine simulation, and formal safety/liveness analysis still require further implementation and review. Public launch remains blocked.
+
+
+## Timeout-certificate subsets and local locks
+
+A validator may collect a different valid quorum subset from another validator. A later-round proposal therefore does not need to carry byte-identical timeout messages to the local certificate. The node must already have advanced with a verified certificate for the previous round, independently verifies the proposal's included certificate, and enforces its own durable lock before accepting a conflicting block. A conflicting proposal still needs a valid later-round prevote certificate above the local lock. This avoids turning harmless differences in message arrival order into a network-wide liveness failure.
