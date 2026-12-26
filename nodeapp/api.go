@@ -74,7 +74,8 @@ func (a *APIServer) handler() http.Handler {
 		proposals:=make([]economics.Proposal,0,len(state.Governance.Proposals))
 		for _,proposal:=range state.Governance.Proposals{proposal.Payload=append([]byte(nil),proposal.Payload...);proposals=append(proposals,proposal)}
 		sort.Slice(proposals,func(i,j int)bool{return proposals[i].ID<proposals[j].ID})
-		writeJSON(w,map[string]any{"height":state.Height,"governance_root":func()string{root,_:=state.Governance.Root();return root}(),"proposals":proposals})
+		root,err:=state.Governance.Root();if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
+		writeJSON(w,map[string]any{"height":state.Height,"governance_root":root,"proposals":proposals})
 	})
 	mux.HandleFunc("/governance/proposal",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
@@ -88,7 +89,8 @@ func (a *APIServer) handler() http.Handler {
 		votes:=make([]economics.WeightedVote,0,len(state.Governance.Votes[id]))
 		for _,vote:=range state.Governance.Votes[id]{votes=append(votes,vote)}
 		sort.Slice(votes,func(i,j int)bool{return votes[i].Voter<votes[j].Voter})
-		writeJSON(w,map[string]any{"height":state.Height,"proposal":proposal,"votes":votes,"governance_root":func()string{root,_:=state.Governance.Root();return root}()})
+		root,err:=state.Governance.Root();if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
+		writeJSON(w,map[string]any{"height":state.Height,"proposal":proposal,"votes":votes,"governance_root":root})
 	})
 	mux.HandleFunc("/account-proof",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
