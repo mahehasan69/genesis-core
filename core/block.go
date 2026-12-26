@@ -69,7 +69,7 @@ func (h BlockHeader) CalculateHash() string {
 	data = append(data, []byte(h.PreviousHash)...)
 	data = append(data, 0)
 	data = appendUint64(data, uint64(h.Timestamp))
-	data = append(data, []byte("GENESIS-BLOCK-v9")...)
+	data = append(data, []byte("GENESIS-BLOCK-v10")...)
 	data = append(data, 0)
 	data = append(data, h.ProducerPublicKey...)
 	data = append(data, 0)
