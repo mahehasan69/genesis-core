@@ -204,7 +204,13 @@ func (d *Driver) PublicKey() ed25519.PublicKey {
 func (d *Driver) Snapshot() RoundSnapshot { return d.engine.Snapshot() }
 
 func (d *Driver) ProposalEvidence() []ProposalEquivocationEvidence { return d.engine.ProposalEvidence() }
-func (d *Driver) VoteEvidence() []EquivocationEvidence { return d.engine.Evidence() }
+func (d *Driver) VoteEvidence() []EquivocationEvidence {
+	out:=d.engine.Evidence()
+	if d.cfg.Validators==nil{return out}
+	validators:=d.cfg.Validators.Validators();fingerprint:=d.cfg.Validators.Fingerprint()
+	for i:=range out{out[i].ValidatorSet=validators;out[i].ValidatorSetFingerprint=fingerprint}
+	return out
+}
 
 
 func (d *Driver) Close() error {
