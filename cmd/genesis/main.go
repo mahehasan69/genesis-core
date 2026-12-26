@@ -110,6 +110,9 @@ func initNode(args []string) error {
 		if err!=nil || len(raw)!=ed25519.PublicKeySize || *validatorPower==0 { return errors.New("validators must be 32-byte hex public keys and validator-power must be positive") }
 		validators=append(validators,nodeapp.GenesisValidatorConfig{PublicKey:value,Power:*validatorPower})
 	}
+	for _,value:=range []uint{*maxValidators,*slashDoubleSign,*slashDowntime,*slashBurn,*communityTax,*maxCommission,*governanceQuorum,*governancePass}{
+		if uint64(value)>uint64(^uint32(0)){return errors.New("economic policy parts-per-million values must fit uint32")}
+	}
 	economicPolicy:=economics.NoIssuancePolicy()
 	economicPolicy.MaxValidators=uint32(*maxValidators)
 	economicPolicy.MinSelfBond=*minSelfBond
