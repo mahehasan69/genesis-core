@@ -19,6 +19,7 @@ const (
 	ReceiptCodeBond = "STAKE_BOND"
 	ReceiptCodeUnbond = "STAKE_UNBOND"
 	ReceiptCodeWithdraw = "STAKE_WITHDRAW"
+	ReceiptCodeSetCommission = "STAKE_SET_COMMISSION"
 	ExecutionBaseUnits uint64 = 10
 	ExecutionSignatureUnits uint64 = 50
 	ExecutionTransferUnits uint64 = 20
