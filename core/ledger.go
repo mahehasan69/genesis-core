@@ -32,7 +32,7 @@ func NewLedger(genesisAllocations map[string]uint64) *Ledger {
 	for id, balance := range genesisAllocations {
 		l.accounts[id] = Account{Balance: balance}
 	}
-	genesis := Block{Height: 0, PreviousHash: "", Timestamp: 0, GenesisStateRoot: l.StateRoot()}
+	genesis := Block{Height: 0, PreviousHash: "", Timestamp: 0, GenesisStateRoot: l.StateRoot(), EconomicStateRoot:emptyEconomicStateRoot()}
 	genesis.Hash = genesis.CalculateHash()
 	l.blocks = append(l.blocks, genesis)
 	return l
@@ -88,6 +88,7 @@ func (l *Ledger) ApplyBlock(block Block) error {
 	if block.Timestamp < 0 || block.Timestamp < last.Timestamp {
 		return ErrInvalidBlockTimestamp
 	}
+	if block.Header().EconomicStateRoot!=last.Header().EconomicStateRoot{return ErrInvalidBlock}
 	if block.BaseFeePerUnit != l.feePolicy.BaseFeePerUnit { return ErrInvalidBlock }
 
 	next := make(map[string]Account, len(l.accounts))
