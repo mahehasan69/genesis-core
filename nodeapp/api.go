@@ -27,6 +27,7 @@ type Status struct {
 	Height uint64 `json:"height"`
 	TipHash string `json:"tip_hash"`
 	StateRoot string `json:"state_root"`
+	EconomicStateRoot string `json:"economic_state_root"`
 	Peers int `json:"peers"`
 	PendingTransactions int `json:"pending_transactions"`
 	DevMode bool `json:"dev_mode"`
