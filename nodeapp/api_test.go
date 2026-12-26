@@ -243,6 +243,7 @@ func TestCanonicalGovernanceProposalQueryEndpoints(t *testing.T) {
 	listRecorder:=httptest.NewRecorder()
 	api.handler().ServeHTTP(listRecorder,httptest.NewRequest(http.MethodGet,"/governance/proposals",nil))
 	if listRecorder.Code!=http.StatusOK{t.Fatalf("proposal list returned %d: %s",listRecorder.Code,listRecorder.Body.String())}
+	badLimit:=httptest.NewRecorder();api.handler().ServeHTTP(badLimit,httptest.NewRequest(http.MethodGet,"/governance/proposals?limit=101",nil));if badLimit.Code!=http.StatusBadRequest{t.Fatalf("oversized proposal list limit returned %d",badLimit.Code)}
 	var list struct{Proposals []economics.Proposal `json:"proposals"`;GovernanceRoot string `json:"governance_root"`}
 	if err:=json.Unmarshal(listRecorder.Body.Bytes(),&list);err!=nil{t.Fatal(err)}
 	if len(list.Proposals)!=1||list.Proposals[0].ID!=id||list.GovernanceRoot==""{t.Fatalf("unexpected canonical proposal list: %+v",list)}
