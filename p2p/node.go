@@ -327,7 +327,10 @@ func (n *Node) register(p *peer) error {
 
 func (n *Node) remove(p *peer) {
 	n.mu.Lock()
-	if n.peers[p.id]==p {delete(n.peers,p.id)}
+	if n.peers[p.id]==p {
+		delete(n.peers,p.id)
+		if n.messageLimiter != nil { n.messageLimiter.RemovePeer(p.id) }
+	}
 	n.mu.Unlock()
 	_ = p.conn.Close()
 }
@@ -357,7 +360,7 @@ func (n *Node) readLoop(p *peer,r *bufio.Reader) {
 }
 
 func (n *Node) Broadcast(kind string,payload any) error {
-	if kind=="" || kind=="hello" {return ErrInvalidMessage}
+	if !allowedMessageType(kind) {return ErrUnknownMessageType}
 	m,err:=n.signMessage(kind,payload);if err!=nil{return err}
 	n.mu.RLock()
 	peers:=make([]*peer,0,len(n.peers))
@@ -372,7 +375,7 @@ func (n *Node) Broadcast(kind string,payload any) error {
 // SendToPeer sends one signed application message to a specific authenticated
 // peer. The peer ID is the Ed25519 public-key hex from the completed handshake.
 func (n *Node) SendToPeer(peerID, kind string, payload any) error {
-	if peerID=="" || kind=="" || kind=="hello" { return ErrInvalidMessage }
+	if peerID=="" || !allowedMessageType(kind) { return ErrUnknownMessageType }
 	m,err:=n.signMessage(kind,payload);if err!=nil{return err}
 	n.mu.RLock()
 	p:=n.peers[peerID]
