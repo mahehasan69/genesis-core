@@ -192,6 +192,8 @@ func (d *Driver) CommitCertificate() (CommitCertificate,error) {
 func (d *Driver) Snapshot() RoundSnapshot { return d.engine.Snapshot() }
 
 func (d *Driver) ProposalEvidence() []ProposalEquivocationEvidence { return d.engine.ProposalEvidence() }
+func (d *Driver) VoteEvidence() []EquivocationEvidence { return d.engine.Evidence() }
+func (d *Driver) CommitCertificate() (CommitCertificate,error) { return d.engine.CommitCertificate() }
 
 // Reconcile must succeed against the canonical ledger before an application
 // resumes validator duties after a committed height.
