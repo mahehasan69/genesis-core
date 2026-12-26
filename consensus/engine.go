@@ -131,7 +131,7 @@ func (e *RoundEngine) AddVote(v Vote) (Action, error) {
 	}
 	// For a first prevote, validate proposal context before reserving the vote slot.
 	// Invalid traffic must never poison the per-validator equivocation index.
-	if v.Step == Prevote && (e.proposal == nil || e.proposal.BlockHash != v.BlockHash) {
+	if v.Step == Prevote && v.BlockHash != "" && (e.proposal == nil || e.proposal.BlockHash != v.BlockHash) {
 		return Action{}, ErrInvalidProposal
 	}
 	e.seen[key] = cloneVote(v)
@@ -142,6 +142,8 @@ func (e *RoundEngine) AddVote(v Vote) (Action, error) {
 		votes := votesForHash(e.prevotes[v.Round], v.BlockHash)
 		has, err := e.set.HasQuorum(votes, e.chainID, e.height, v.Round, Prevote, v.BlockHash)
 		if err != nil || !has { return Action{}, err }
+		// A nil prevote quorum produces a nil precommit but never creates or changes a safety lock.
+		if v.BlockHash == "" { return Action{Kind:ActionPrecommit, Height:e.height, Round:v.Round}, nil }
 		if e.lockedHash != "" && e.lockedHash != v.BlockHash && v.Round <= e.lockedRound {
 			return Action{}, nil
 		}
@@ -159,7 +161,8 @@ func (e *RoundEngine) AddVote(v Vote) (Action, error) {
 		return Action{Kind:ActionPrecommit, Height:e.height, Round:v.Round, BlockHash:v.BlockHash}, nil
 	case Precommit:
 		e.precommits[v.Round] = append(e.precommits[v.Round], cloneVote(v))
-		if e.lockedHash != v.BlockHash { return Action{}, nil }
+		// Nil precommits are valid round messages, not block commits.
+		if v.BlockHash == "" || e.lockedHash != v.BlockHash { return Action{}, nil }
 		votes := votesForHash(e.precommits[v.Round], v.BlockHash)
 		has, err := e.set.HasQuorum(votes, e.chainID, e.height, v.Round, Precommit, v.BlockHash)
 		if err != nil || !has { return Action{}, err }
