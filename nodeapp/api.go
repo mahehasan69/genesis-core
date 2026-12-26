@@ -63,7 +63,7 @@ func (a *APIServer) handler() http.Handler {
 			if storeErr!=nil{http.Error(w,storeErr.Error(),http.StatusServiceUnavailable);return}
 			legacyProposalCount=len(legacyGovernance.Proposals)
 		}
-		writeJSON(w,map[string]any{"canonical_staking":true,"canonical_governance":true,"integration_status":"staking-and-governance-canonical","height":a.runtime.Ledger.Height(),"staking_root":stakingRoot,"governance_root":governanceRoot,"bonded_stake":bonded,"unbonding_stake":unbonding,"community_pool":staking.CommunityPool,"minted_supply":staking.MintedSupply,"burned_supply":staking.BurnedSupply,"proposals":proposalCount,"legacy_sidecar_proposals":legacyProposalCount})
+		writeJSON(w,map[string]any{"canonical_staking":true,"canonical_governance":true,"integration_status":"staking-and-governance-canonical","height":a.runtime.Ledger.Height(),"staking_root":stakingRoot,"governance_root":governanceRoot,"bonded_stake":bonded,"unbonding_stake":unbonding,"community_pool":staking.CommunityPool,"minted_supply":staking.MintedSupply,"burned_supply":staking.BurnedSupply,"proposals":proposalCount,"legacy_sidecar_proposals":legacyProposalCount,"required_proposal_deposit":a.runtime.Config.EconomicPolicy.GovernanceDeposit})
 	})
 
 
