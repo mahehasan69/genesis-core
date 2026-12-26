@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"fmt"
+	"net"
 	"context"
 	"path/filepath"
 	"strings"
@@ -959,5 +960,45 @@ func TestTransitionCatchUpDoesNotThrottleBeforeAnyPeerConnects(t *testing.T) {
 	case <-requestReceived:
 		t.Fatal("successful transition request was not rate limited")
 	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+
+func TestPeerMaintenanceReconnectsWhenSeedBecomesAvailable(t *testing.T) {
+	const chainID = "delayed-seed-reconnect"
+	requesterNode := testNode(t, chainID, nil)
+	requester, err := NewService(ServiceConfig{Node: requesterNode})
+	if err != nil { t.Fatal(err) }
+	defer requesterNode.Close()
+
+	unavailableListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil { t.Fatal(err) }
+	unavailableAddress := unavailableListener.Addr().String()
+	if err := unavailableListener.Close(); err != nil { t.Fatal(err) }
+
+	seedNode := testNode(t, chainID, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- requester.RunPeerMaintenance(ctx, []string{unavailableAddress, seedNode.Addr()}, 20*time.Millisecond, 500*time.Millisecond) }()
+
+	time.Sleep(120 * time.Millisecond)
+	if err := seedNode.Start("127.0.0.1:0"); err != nil { t.Fatal(err) }
+	defer seedNode.Close()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for requesterNode.PeerCount() == 0 && time.Now().Before(deadline) { time.Sleep(10 * time.Millisecond) }
+	if requesterNode.PeerCount() != 1 {
+		t.Fatal("maintenance did not connect to a seed that became available")
+	}
+	if !requesterNode.HasPeerAddress(seedNode.Addr()) {
+		t.Fatal("connected peer was not associated with its configured seed")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil { t.Fatalf("peer maintenance returned an error: %v", err) }
+	case <-time.After(time.Second):
+		t.Fatal("peer maintenance did not stop after cancellation")
 	}
 }
