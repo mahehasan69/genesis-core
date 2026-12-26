@@ -82,7 +82,7 @@ func (d *Driver) proposeLocked(blockHash string, validRound int64, validRoundVot
 	p := Proposal{ChainID:d.chainID, Height:d.height, Round:snapshot.Round,
 		BlockHash:blockHash, ValidRound:validRound, ValidRoundVotes:validRoundVotes,
 		TimeoutCertificate:timeoutCertificate}
-	if err := SignProposal(&p, d.signer.privateKey); err != nil { return Proposal{}, Vote{}, err }
+	if err := d.signer.SignProposalDecision(&p); err != nil { return Proposal{}, Vote{}, err }
 	if err := d.engine.AcceptProposal(p, d.validateBlock); err != nil { return Proposal{}, Vote{}, err }
 	v, err := d.signer.SignVote(d.height, snapshot.Round, Prevote, blockHash)
 	if err != nil { return Proposal{}, Vote{}, err }
