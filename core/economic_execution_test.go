@@ -160,3 +160,46 @@ func TestCanonicalLedgerMintsAndDistributesValidatorRewards(t *testing.T) {
 	}
 	if ledger.Height()!=1{t.Fatal("rejected reward block changed canonical state")}
 }
+
+func TestCanonicalValidatorRewardsRecoverFromJSONAndBolt(t *testing.T) {
+	ownerPub,ownerPriv,_,_:=economicTestKeys(t)
+	chainID:="genesis-reward-recovery"
+	genesis:=map[string]uint64{AccountID(ownerPub):10_000}
+	policy:=economics.NoIssuancePolicy()
+	policy.BlockReward=100
+	policy.MaxSupply=10_100
+	policy.CommunityTaxPPM=100_000
+	policy.MaxCommissionPPM=100_000
+	tx:=Transaction{Recipient:ownerPub,Amount:1000,Nonce:1}
+	if err:=tx.SignEconomicForChain(ownerPriv,chainID,ActionBond,1000,0);err!=nil{t.Fatal(err)}
+
+	t.Run("json",func(t *testing.T){
+		path:=filepath.Join(t.TempDir(),"ledger.json")
+		ledger,err:=OpenPersistentLedgerForGenesisWithPolicy(path,chainID,"",genesis,policy);if err!=nil{t.Fatal(err)}
+		block,err:=(BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:ownerPub,FeePolicy:DefaultFeePolicy()}).Produce([]Transaction{tx},1);if err!=nil{t.Fatal(err)}
+		if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
+		root:=ledger.EconomicStateRoot()
+		reopened,err:=OpenPersistentLedgerForGenesisWithPolicy(path,chainID,"",genesis,policy);if err!=nil{t.Fatal(err)}
+		summary,err:=reopened.SupplySummary();if err!=nil{t.Fatal(err)}
+		execution,err:=reopened.ExecutionSummary(1);if err!=nil{t.Fatal(err)}
+		if reopened.EconomicStateRoot()!=root||reopened.Account(AccountID(ownerPub)).Balance!=9010||summary.MintedSupply!=100||summary.CommunityPool!=10||!summary.InvariantValid||execution.BlockRewardMinted!=100{
+			t.Fatalf("JSON reward recovery mismatch: account=%+v supply=%+v execution=%+v",reopened.Account(AccountID(ownerPub)),summary,execution)
+		}
+	})
+
+	t.Run("bolt",func(t *testing.T){
+		path:=filepath.Join(t.TempDir(),"ledger.db")
+		ledger,err:=OpenBoltLedgerForGenesisWithEconomicPolicy(path,chainID,"",genesis,policy);if err!=nil{t.Fatal(err)}
+		block,err:=(BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:ownerPub,FeePolicy:DefaultFeePolicy()}).Produce([]Transaction{tx},1);if err!=nil{_ = ledger.Close();t.Fatal(err)}
+		if err=ledger.ApplyBlock(block);err!=nil{_ = ledger.Close();t.Fatal(err)}
+		root:=ledger.EconomicStateRoot()
+		if err=ledger.Close();err!=nil{t.Fatal(err)}
+		reopened,err:=OpenBoltLedgerForGenesisWithEconomicPolicy(path,chainID,"",genesis,policy);if err!=nil{t.Fatal(err)}
+		defer reopened.Close()
+		summary,err:=reopened.SupplySummary();if err!=nil{t.Fatal(err)}
+		execution,err:=reopened.ExecutionSummary(1);if err!=nil{t.Fatal(err)}
+		if reopened.EconomicStateRoot()!=root||reopened.Account(AccountID(ownerPub)).Balance!=9010||summary.MintedSupply!=100||summary.CommunityPool!=10||!summary.InvariantValid||execution.BlockRewardMinted!=100{
+			t.Fatalf("bbolt reward recovery mismatch: account=%+v supply=%+v execution=%+v",reopened.Account(AccountID(ownerPub)),summary,execution)
+		}
+	})
+}
