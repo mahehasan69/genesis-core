@@ -203,3 +203,30 @@ func TestCanonicalValidatorRewardsRecoverFromJSONAndBolt(t *testing.T) {
 		}
 	})
 }
+
+func TestCanonicalRewardsDistributeAcrossValidatorAndDelegatorStake(t *testing.T) {
+	validatorPub,validatorPriv,_,_:=economicTestKeys(t)
+	delegatorPub,delegatorPriv,_,_:=economicTestKeys(t)
+	chainID:="genesis-delegator-rewards"
+	policy:=economics.NoIssuancePolicy()
+	policy.BlockReward=100
+	policy.MaxSupply=20_100
+	policy.CommunityTaxPPM=100_000
+	policy.MaxCommissionPPM=100_000
+	genesis:=map[string]uint64{AccountID(validatorPub):10_000,AccountID(delegatorPub):10_000}
+	ledger,err:=NewLedgerForChainWithEconomicPolicy(chainID,genesis,policy);if err!=nil{t.Fatal(err)}
+	selfBond:=Transaction{Recipient:validatorPub,Amount:1000,Nonce:1}
+	if err:=selfBond.SignEconomicForChain(validatorPriv,chainID,ActionBond,1000,0);err!=nil{t.Fatal(err)}
+	delegation:=Transaction{Recipient:validatorPub,Amount:500,Nonce:1}
+	if err:=delegation.SignEconomicForChain(delegatorPriv,chainID,ActionBond,1000,0);err!=nil{t.Fatal(err)}
+	block,err:=(BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:validatorPub,FeePolicy:DefaultFeePolicy()}).Produce([]Transaction{selfBond,delegation},1)
+	if err!=nil{t.Fatal(err)}
+	if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
+	if ledger.Account(AccountID(validatorPub)).Balance!=8980||ledger.Account(AccountID(delegatorPub)).Balance!=9450{
+		t.Fatalf("validator/delegator reward credits incorrect: validator=%+v delegator=%+v",ledger.Account(AccountID(validatorPub)),ledger.Account(AccountID(delegatorPub)))
+	}
+	summary,err:=ledger.SupplySummary();if err!=nil{t.Fatal(err)}
+	if !summary.InvariantValid||summary.BondedSupply!=1500||summary.MintedSupply!=100||summary.CommunityPool!=10||summary.BurnedSupply!=160{
+		t.Fatalf("delegator reward supply invariant failed: %+v",summary)
+	}
+}
