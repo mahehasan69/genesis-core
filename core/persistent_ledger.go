@@ -124,8 +124,8 @@ func recoverPersistentLedger(path string, expectedChainID string, expectedGenesi
 		return nil, ErrPersistentLedger
 	}
 	if state.ChainID != expectedChainID { return nil, ErrLedgerChainMismatch }
-	if state.EconomicPolicy != expectedPolicy { return nil, economics.ErrInvalidPolicy }
 	if state.GenesisHash!=expectedGenesisHash{return nil,ErrLedgerGenesisHashMismatch}
+	if state.EconomicPolicy != expectedPolicy { return nil, economics.ErrInvalidPolicy }
 	genesis := state.Blocks[0]
 	if genesis.Height != 0 || genesis.PreviousHash != "" || len(genesis.Transactions) != 0 || !genesis.VerifyHash() {
 		return nil, ErrPersistentLedger
