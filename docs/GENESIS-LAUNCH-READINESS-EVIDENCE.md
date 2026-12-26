@@ -71,13 +71,13 @@ The final branch head must pass the complete workflow. Stress, fuzz-duration, fa
 
 ## Independent security audits
 
-<emph>Not complete.</emph>
+**Not complete.**
 
 An external, independent team must review consensus safety/liveness, cryptographic protocol and key custody, state execution/economics, P2P and RPC attack surfaces. Findings must be published or tracked, fixed and retested. Repository tests cannot substitute for this.
 
 ## Public testnet infrastructure
 
-<emph>Not deployed.</emph>
+**Not deployed.**
 
 The current node runtime does not yet wire a configured validator private key into the durable consensus Driver and ValidatorService lifecycle. The existing four-validator TCP tests exercise those components in-process, but they are not a deployed, independently operated public testnet.
 
