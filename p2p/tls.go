@@ -70,6 +70,17 @@ func verifyNodeCertificate(rawCerts [][]byte) error {
 	if !certificate.IsCA || certificate.CheckSignatureFrom(certificate) != nil {
 		return errors.New("node certificate must be self-signed")
 	}
+	if certificate.KeyUsage&x509.KeyUsageDigitalSignature == 0 {
+		return errors.New("node certificate must permit digital signatures")
+	}
+	hasServerAuth, hasClientAuth := false, false
+	for _, usage := range certificate.ExtKeyUsage {
+		if usage == x509.ExtKeyUsageServerAuth { hasServerAuth = true }
+		if usage == x509.ExtKeyUsageClientAuth { hasClientAuth = true }
+	}
+	if !hasServerAuth || !hasClientAuth {
+		return errors.New("node certificate must permit both server and client authentication")
+	}
 	roots := x509.NewCertPool()
 	roots.AddCert(certificate)
 	if _, err := certificate.Verify(x509.VerifyOptions{
