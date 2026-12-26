@@ -30,6 +30,27 @@ func economicOperationsFromTransactions(transactions []Transaction)([]economics.
 	return operations,nil
 }
 
+func governanceOperationsFromTransactions(transactions []Transaction)([]economics.GovernanceOperation,error){
+	operations:=make([]economics.GovernanceOperation,0)
+	for _,tx:=range transactions {
+		if tx.Action!=ActionSubmitProposal&&tx.Action!=ActionVote{continue}
+		if tx.Version!=TransactionVersionGovernance{return nil,ErrUnsupportedTransactionAction}
+		operation:=economics.GovernanceOperation{Owner:AccountID(tx.Sender)}
+		if tx.Action==ActionSubmitProposal {
+			if AccountID(tx.Recipient)!=operation.Owner{return nil,ErrUnsupportedTransactionAction}
+			operation.Action=economics.GovernanceSubmitProposal
+			operation.Deposit=tx.Amount
+			operation.Payload=append([]byte(nil),tx.Payload...)
+		} else {
+			operation.Action=economics.GovernanceCastVote
+			operation.ProposalID=hex.EncodeToString(tx.Recipient)
+			operation.Option=economics.VoteOption(tx.Amount)
+		}
+		operations=append(operations,operation)
+	}
+	return operations,nil
+}
+
 func applyEconomicBalanceChanges(accounts map[string]Account,changes economics.BalanceChanges)error{
 	for owner,amount:=range changes.Debits{
 		account:=accounts[owner]
@@ -74,6 +95,11 @@ func economicStateForTransactions(state economics.State,policy economics.Policy,
 	if err!=nil{return economics.State{},economics.BalanceChanges{},err}
 	next,changes,err:=economics.ApplyStakingBlock(state,policy,height,operations)
 	if err!=nil{return economics.State{},economics.BalanceChanges{},err}
+	governanceOperations,err:=governanceOperationsFromTransactions(transactions)
+	if err!=nil{return economics.State{},economics.BalanceChanges{},err}
+	next,governanceChanges,err:=economics.ApplyGovernanceBlock(next,policy,height,governanceOperations)
+	if err!=nil{return economics.State{},economics.BalanceChanges{},err}
+	if err=mergeCoreEconomicChanges(&changes,governanceChanges);err!=nil{return economics.State{},economics.BalanceChanges{},err}
 	shares:=make([]economics.RewardShare,0)
 	if policy.BlockReward>0{
 		stakes,stakeErr:=next.ValidatorStakes()
