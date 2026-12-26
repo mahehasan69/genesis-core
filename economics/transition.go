@@ -17,6 +17,7 @@ const (
 func ApplyStakingAction(state State,policy Policy,owner string,validator ed25519.PublicKey,action StakingAction,amount,height uint64)(State,BalanceChanges,error){
 	if err:=state.Validate();err!=nil{return State{},BalanceChanges{},err}
 	if err:=policy.Validate(0);err!=nil{return State{},BalanceChanges{},err}
+	if state.Height==^uint64(0)||height!=state.Height+1{return State{},BalanceChanges{},ErrInvalidStake}
 	if owner==""||len(validator)!=ed25519.PublicKeySize||amount==0{return State{},BalanceChanges{},ErrInvalidStake}
 	switch action{
 	case StakingBond:
