@@ -86,3 +86,13 @@ func CheckEconomicSupply(initial,minted,burned,liquid,bonded,unbonding,community
 	if circulating!=total{return ErrSupplyInvariant}
 	return nil
 }
+
+
+// CheckSupply reconciles a staking state against the aggregate liquid account
+// balances supplied by the canonical account ledger.
+func (s State) CheckSupply(initialSupply,liquidBalances,maxSupply uint64)error{
+	if err:=s.Validate();err!=nil{return err}
+	bonded,err:=s.TotalBonded();if err!=nil{return err}
+	unbonding,err:=s.TotalUnbonding();if err!=nil{return err}
+	return CheckEconomicSupply(initialSupply,s.MintedSupply,s.BurnedSupply,liquidBalances,bonded,unbonding,s.CommunityPool,maxSupply)
+}
