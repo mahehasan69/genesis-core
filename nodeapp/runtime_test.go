@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/mahehasan69/genesis-core/core"
-	"github.com/mahehasan69/genesis-core/economics"
 )
 
 func TestTwoRuntimeNodesExchangeTransactionAndCommitBlock(t *testing.T) {
