@@ -273,3 +273,22 @@ func TestSlashingRecordQueryAPIIsBoundedAndValidatesIDs(t *testing.T){
 	api.handler().ServeHTTP(badID,httptest.NewRequest(http.MethodGet,"/slashing/record?id=xyz",nil))
 	if badID.Code!=http.StatusBadRequest{t.Fatalf("invalid evidence ID returned %d",badID.Code)}
 }
+
+func TestJailRecordQueryAPIIsBoundedAndValidatesValidatorKeys(t *testing.T){
+	ledger,err:=core.OpenBoltLedger(filepath.Join(t.TempDir(),"jail-api.db"),map[string]uint64{})
+	if err!=nil{t.Fatal(err)}
+	defer ledger.Close()
+	api:=NewAPIServer(&Runtime{Ledger:ledger})
+	list:=httptest.NewRecorder()
+	api.handler().ServeHTTP(list,httptest.NewRequest(http.MethodGet,"/jail/records",nil))
+	if list.Code!=http.StatusOK{t.Fatalf("jail records returned %d: %s",list.Code,list.Body.String())}
+	var response struct{Total int `json:"total"`;Records []economics.JailRecord `json:"records"`}
+	if err:=json.Unmarshal(list.Body.Bytes(),&response);err!=nil{t.Fatal(err)}
+	if response.Total!=0||len(response.Records)!=0{t.Fatalf("unexpected empty jail response: %+v",response)}
+	badLimit:=httptest.NewRecorder()
+	api.handler().ServeHTTP(badLimit,httptest.NewRequest(http.MethodGet,"/jail/records?limit=101",nil))
+	if badLimit.Code!=http.StatusBadRequest{t.Fatalf("oversized jail limit returned %d",badLimit.Code)}
+	badKey:=httptest.NewRecorder()
+	api.handler().ServeHTTP(badKey,httptest.NewRequest(http.MethodGet,"/jail/record?validator=xyz",nil))
+	if badKey.Code!=http.StatusBadRequest{t.Fatalf("invalid validator key returned %d",badKey.Code)}
+}
