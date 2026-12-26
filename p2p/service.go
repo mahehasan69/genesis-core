@@ -542,7 +542,7 @@ func (s *Service) BroadcastProposalEvidence(evidence consensus.ProposalEquivocat
 }
 
 func (s *Service) BroadcastTimeoutEvidence(evidence consensus.TimeoutEquivocationEvidence) error {
-	if err := evidence.Verify(s.validatorSet(), s.cfg.Node.chainID, evidence.First.Height); err != nil { return err }
+	if err := evidence.Verify(s.validatorSetForHeight(evidence.First.Height), s.cfg.Node.chainID, evidence.First.Height); err != nil { return err }
 	id := payloadID(MessageTimeoutEvidence, mustJSON(evidence))
 	if !s.remember(id) { return ErrDuplicateMessage }
 	return s.cfg.Node.Broadcast(MessageTimeoutEvidence, evidence)
