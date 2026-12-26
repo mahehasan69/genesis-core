@@ -34,7 +34,7 @@ The network genesis policy controls:
 
 The protocol aggregates stake per delegator for the offending validator, calculates each delegator's proportional penalty with integer floor division, removes the penalty from bonded stake first and then from unbonding entries in their canonical order, and assigns the resulting amount to burned supply and the community pool. Liquid balances are not directly slashed.
 
-Every accepted evidence ID is recorded in economic state. Re-submitting the same signed offence cannot penalize stake twice. The slash record, evidence ID, offender, offence context, amounts and application height are included in the economic state root. Canonical block replay therefore reproduces the same penalty. The economic state commitment domain is now v3, the block hash domain is v9, the genesis fingerprint commits the new economic-root version, JSON ledger schema is v14, and bbolt schema is v15; older database schemas are rejected rather than silently reinterpreted.
+Every accepted evidence ID is recorded in economic state. Re-submitting the same signed offence cannot penalize stake twice. The slash record, evidence ID, offender, offence context, amounts and application height are included in the economic state root. Canonical block replay therefore reproduces the same penalty. The economic state commitment domain is now v3, the block hash domain is v9, the genesis fingerprint commits the new economic-root version, JSON ledger schema is v14, and bbolt schema is v17 (including persisted genesis-validator metadata); older database schemas are rejected rather than silently reinterpreted.
 
 ## Query API
 
