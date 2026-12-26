@@ -202,24 +202,42 @@ func TestNilAndNonNilVotesAreEquivocationAtSameRoundStep(t *testing.T) {
 }
 
 
-func TestLaterRoundProposalMustUseExactAcceptedTimeoutCertificate(t *testing.T) {
+func TestLaterRoundProposalMayUseAnotherValidTimeoutSubsetButMustRespectLocalLock(t *testing.T) {
 	keys,set:=timeoutFixture(t,4)
 	engine,err:=NewRoundEngine("timeout-test",7,set)
 	if err!=nil{t.Fatal(err)}
-	certA,err:=BuildTimeoutCertificate([]TimeoutMessage{signedTimeout(t,keys[0],0),signedTimeout(t,keys[1],0),signedTimeout(t,keys[2],0)},set,"timeout-test",7,0)
+	proposer0:=set.Proposer(7,0)
+	var proposerKey0 ed25519.PrivateKey
+	for _,key:=range keys{if string(key.Public().(ed25519.PublicKey))==string(proposer0.PublicKey){proposerKey0=key;break}}
+	if proposerKey0==nil{t.Fatal("round-zero proposer key not found")}
+	initial:=Proposal{ChainID:"timeout-test",Height:7,Round:0,BlockHash:"block-A",ValidRound:-1}
+	if err:=SignProposal(&initial,proposerKey0);err!=nil{t.Fatal(err)}
+	if err:=engine.AcceptProposal(initial,func(string)error{return nil});err!=nil{t.Fatal(err)}
+	for i:=0;i<3;i++{
+		vote:=Vote{ChainID:"timeout-test",Height:7,Round:0,Step:Prevote,BlockHash:"block-A"}
+		if err:=SignVote(&vote,keys[i]);err!=nil{t.Fatal(err)}
+		if _,err:=engine.AddVote(vote);err!=nil{t.Fatal(err)}
+	}
+	if hash,round:=engine.LockedBlock();hash!="block-A"||round!=0{t.Fatalf("expected lock A/0, got %s/%d",hash,round)}
+	proofA:=signedLockProof(t,keys,0,"block-A")
+	messagesA:=[]TimeoutMessage{
+		signedTimeoutWithLockProof(t,keys[0],0,"block-A",0,proofA),
+		signedTimeoutWithLockProof(t,keys[1],0,"block-A",0,proofA),
+		signedTimeoutWithLockProof(t,keys[2],0,"block-A",0,proofA),
+	}
+	certA,err:=BuildTimeoutCertificate(messagesA,set,"timeout-test",7,0)
 	if err!=nil{t.Fatal(err)}
 	certB,err:=BuildTimeoutCertificate([]TimeoutMessage{signedTimeout(t,keys[1],0),signedTimeout(t,keys[2],0),signedTimeout(t,keys[3],0)},set,"timeout-test",7,0)
 	if err!=nil{t.Fatal(err)}
-	if timeoutCertificatesEqual(certA,certB){t.Fatal("fixture certificates unexpectedly equal")}
 	if err:=engine.ApplyTimeoutCertificate(certA);err!=nil{t.Fatal(err)}
-	proposer:=set.Proposer(7,1)
-	var proposerKey ed25519.PrivateKey
-	for _,key:=range keys{if string(key.Public().(ed25519.PublicKey))==string(proposer.PublicKey){proposerKey=key;break}}
-	if proposerKey==nil{t.Fatal("round-one proposer key not found")}
-	conflicting:=Proposal{ChainID:"timeout-test",Height:7,Round:1,BlockHash:"block-A",ValidRound:-1,TimeoutCertificate:&certB}
-	if err:=SignProposal(&conflicting,proposerKey);err!=nil{t.Fatal(err)}
-	if err:=engine.AcceptProposal(conflicting,func(string)error{return nil});err==nil{t.Fatal("proposal with a different valid timeout certificate was accepted")}
-	accepted:=Proposal{ChainID:"timeout-test",Height:7,Round:1,BlockHash:"block-A",ValidRound:-1,TimeoutCertificate:&certA}
-	if err:=SignProposal(&accepted,proposerKey);err!=nil{t.Fatal(err)}
-	if err:=engine.AcceptProposal(accepted,func(string)error{return nil});err!=nil{t.Fatalf("proposal carrying accepted timeout certificate rejected: %v",err)}
+	proposer1:=set.Proposer(7,1)
+	var proposerKey1 ed25519.PrivateKey
+	for _,key:=range keys{if string(key.Public().(ed25519.PublicKey))==string(proposer1.PublicKey){proposerKey1=key;break}}
+	if proposerKey1==nil{t.Fatal("round-one proposer key not found")}
+	conflicting:=Proposal{ChainID:"timeout-test",Height:7,Round:1,BlockHash:"block-B",ValidRound:-1,TimeoutCertificate:&certB}
+	if err:=SignProposal(&conflicting,proposerKey1);err!=nil{t.Fatal(err)}
+	if err:=engine.AcceptProposal(conflicting,func(string)error{return nil});err==nil{t.Fatal("proposal violated the local lock using a different valid timeout subset")}
+	safe:=Proposal{ChainID:"timeout-test",Height:7,Round:1,BlockHash:"block-A",ValidRound:-1,TimeoutCertificate:&certB}
+	if err:=SignProposal(&safe,proposerKey1);err!=nil{t.Fatal(err)}
+	if err:=engine.AcceptProposal(safe,func(string)error{return nil});err!=nil{t.Fatalf("safe proposal with another valid timeout subset rejected: %v",err)}
 }
