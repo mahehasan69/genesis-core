@@ -151,3 +151,30 @@ func TestInvalidPrevoteDoesNotPoisonEquivocationIndex(t *testing.T) {
 	if _,err:=engine.AddVote(makeVote(t,keys[0],0,Prevote,"block-A"));err!=nil{t.Fatalf("valid vote was poisoned by prior invalid vote: %v",err)}
 	if len(engine.Evidence())!=0{t.Fatal("invalid vote incorrectly created equivocation evidence")}
 }
+
+
+func TestNilVoteQuorumDoesNotLockOrCommitAndAdvancesByTimeout(t *testing.T) {
+	engine, keys, _ := makeEngine(t)
+	for i := 0; i < 3; i++ {
+		action, err := engine.AddVote(makeVote(t, keys[i], 0, Prevote, ""))
+		if err != nil { t.Fatalf("nil prevote %d: %v", i, err) }
+		if i == 2 && (action.Kind != ActionPrecommit || action.BlockHash != "") {
+			t.Fatalf("nil prevote quorum should request nil precommit: %+v", action)
+		}
+	}
+	if hash, round := engine.LockedBlock(); hash != "" || round != 0 {
+		t.Fatalf("nil prevotes created a lock: %q/%d", hash, round)
+	}
+	for i := 0; i < 3; i++ {
+		action, err := engine.AddVote(makeVote(t, keys[i], 0, Precommit, ""))
+		if err != nil { t.Fatalf("nil precommit %d: %v", i, err) }
+		if action.Kind != ActionNone { t.Fatalf("nil precommit must not commit a block: %+v", action) }
+	}
+	if engine.CommittedBlock() != "" { t.Fatal("nil precommit quorum committed a block") }
+	for i := 0; i < 3; i++ {
+		_, advanced, err := engine.AddTimeout(makeTimeout(t, keys[i], 0))
+		if err != nil { t.Fatalf("timeout %d: %v", i, err) }
+		if advanced != (i == 2) { t.Fatalf("timeout advancement at validator %d: %v", i, advanced) }
+	}
+	if engine.Round() != 1 { t.Fatalf("expected round 1 after timeout certificate, got %d", engine.Round()) }
+}
