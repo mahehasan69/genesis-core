@@ -716,3 +716,37 @@ func TestCommitCertificateRelaysAndIsVerifiedByReceivingPeers(t *testing.T) {
 	select{case got:=<-received:if err:=got.Verify(set);err!=nil{t.Fatalf("received invalid certificate: %v",err)}
 	case <-time.After(3*time.Second):t.Fatal("commit certificate did not reach downstream peer")}
 }
+
+
+func TestValidatorAutomaticallyRelaysDetectedVoteEquivocation(t *testing.T) {
+	const chainID="automatic-vote-evidence"
+	keys:=make([]ed25519.PrivateKey,4);validators:=make([]consensus.Validator,4)
+	for i:=range keys{pub,priv:=keyPair(t);keys[i]=priv;validators[i]=consensus.Validator{PublicKey:pub,Power:1}}
+	set,err:=consensus.NewValidatorSet(validators);if err!=nil{t.Fatal(err)}
+	first:=consensus.Vote{ChainID:chainID,Height:1,Round:0,Step:consensus.Prevote,BlockHash:"block-A"}
+	second:=consensus.Vote{ChainID:chainID,Height:1,Round:0,Step:consensus.Prevote,BlockHash:"block-B"}
+	if err:=consensus.SignVote(&first,keys[0]);err!=nil{t.Fatal(err)}
+	if err:=consensus.SignVote(&second,keys[0]);err!=nil{t.Fatal(err)}
+	evidence:=consensus.EquivocationEvidence{First:first,Second:second}
+	incoming:=consensus.Vote{ChainID:chainID,Height:1,Round:0,Step:consensus.Prevote,BlockHash:"block-C"}
+	if err:=consensus.SignVote(&incoming,keys[1]);err!=nil{t.Fatal(err)}
+	nodes:=make([]*Node,3);services:=make([]*Service,3)
+	received:=make(chan consensus.EquivocationEvidence,1)
+	for i:=range nodes{
+		_,transport:=keyPair(t);node,err:=NewNode(chainID,transport,nil);if err!=nil{t.Fatal(err)}
+		nodes[i]=node;cfg:=ServiceConfig{Node:node,Validators:set}
+		if i==1{
+			cfg.ProcessVote=func(consensus.Vote)(*consensus.Vote,consensus.Action,error){return nil,consensus.Action{},consensus.ErrEquivocation}
+			cfg.LoadVoteEvidence=func()[]consensus.EquivocationEvidence{return []consensus.EquivocationEvidence{evidence}}
+		}
+		if i==2{cfg.ProcessVoteEvidence=func(e consensus.EquivocationEvidence)error{received<-e;return nil}}
+		services[i],err=NewService(cfg);if err!=nil{t.Fatal(err)}
+		if err=node.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	}
+	defer func(){for _,node:=range nodes{_ = node.Close()}}()
+	if err:=nodes[0].Connect(nodes[1].Addr());err!=nil{t.Fatal(err)}
+	if err:=nodes[1].Connect(nodes[2].Addr());err!=nil{t.Fatal(err)}
+	if err:=services[0].BroadcastVote(incoming);err!=nil{t.Fatal(err)}
+	select{case got:=<-received:if err:=got.Verify(set,chainID,1);err!=nil{t.Fatal(err)}
+	case <-time.After(3*time.Second):t.Fatal("validator did not automatically relay vote equivocation evidence")}
+}
