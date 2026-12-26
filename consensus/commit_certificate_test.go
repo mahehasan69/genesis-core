@@ -97,3 +97,12 @@ func TestCommitCertificateJSONRoundTrip(t *testing.T){
 	before,_:=cert.Digest();after,_:=decoded.Digest()
 	if before!=after{t.Fatal("JSON round trip changed certificate digest")}
 }
+
+
+func TestCommitCertificateRejectsNilPrecommitQuorum(t *testing.T) {
+	set, keys := commitFixture(t, []uint64{1,1,1,1})
+	nilVotes := commitVotes(t, keys[:3], 0, "")
+	if _, err := BuildCommitCertificate(nilVotes, set, "genesis-test", 9, 0, ""); !errors.Is(err, ErrInvalidCommitCertificate) {
+		t.Fatalf("nil precommits must not form a block commit certificate: %v", err)
+	}
+}
