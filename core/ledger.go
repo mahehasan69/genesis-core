@@ -63,13 +63,21 @@ func NewLedgerWithEconomicPolicy(genesisAllocations map[string]uint64, policy ec
 // NewLedgerForChainWithEconomicPolicy creates a chain-bound ledger with the
 // exact economic policy committed by the network genesis fingerprint.
 func NewLedgerForChainWithEconomicPolicy(chainID string,genesisAllocations map[string]uint64,policy economics.Policy) (*Ledger,error) {
-	if chainID==""||len(chainID)>256{return nil,ErrInvalidGenesisConfig}
-	return newLedgerWithEconomicPolicy(chainID,genesisAllocations,policy)
+	return NewLedgerForChainWithEconomicPolicyAndValidators(chainID,genesisAllocations,policy,nil)
 }
 
-func newLedgerWithEconomicPolicy(chainID string,genesisAllocations map[string]uint64,policy economics.Policy)(*Ledger,error) {
+// NewLedgerForChainWithEconomicPolicyAndValidators also commits the initial validator-set fingerprint in the genesis block header.
+func NewLedgerForChainWithEconomicPolicyAndValidators(chainID string,genesisAllocations map[string]uint64,policy economics.Policy,validators []GenesisValidator)(*Ledger,error){
+	if chainID==""||len(chainID)>256{return nil,ErrInvalidGenesisConfig}
+	return newLedgerWithEconomicPolicyAndValidators(chainID,genesisAllocations,policy,validators)
+}
+
+func newLedgerWithEconomicPolicy(chainID string,genesisAllocations map[string]uint64,policy economics.Policy)(*Ledger,error){return newLedgerWithEconomicPolicyAndValidators(chainID,genesisAllocations,policy,nil)}
+
+func newLedgerWithEconomicPolicyAndValidators(chainID string,genesisAllocations map[string]uint64,policy economics.Policy,validators []GenesisValidator)(*Ledger,error) {
 	if err:=validateEconomicPolicyForGenesis(genesisAllocations,policy);err!=nil{return nil,err}
 	ledger:=NewLedger(genesisAllocations)
+	if len(validators)>0{fingerprint,err:=CalculateValidatorSetFingerprint(validators);if err!=nil{return nil,err};genesis:=ledger.blocks[0];genesis.NextValidatorSetFingerprint=fingerprint;genesis.Hash=genesis.CalculateHash();ledger.blocks[0]=genesis}
 	ledger.chainID=chainID
 	ledger.economicPolicy=policy
 	if chainID!=""{ledger.feePolicy=DefaultFeePolicy()}
@@ -84,6 +92,14 @@ func NewLedgerForChain(chainID string, genesisAllocations map[string]uint64) (*L
 func (l *Ledger) EconomicStateRoot()string{
 	if l==nil||len(l.blocks)==0{return emptyEconomicStateRoot()}
 	return l.blocks[len(l.blocks)-1].Header().EconomicStateRoot
+}
+
+func (l *Ledger) validatorSetFingerprintAtHeight(height uint64)string{
+	if height==0||height>=uint64(len(l.blocks)){return ""}
+	for index:=int(height)-1;index>=0;index--{
+		if fingerprint:=l.blocks[index].NextValidatorSetFingerprint;fingerprint!=""{return fingerprint}
+	}
+	return ""
 }
 
 func (l *Ledger) Height() uint64 {
