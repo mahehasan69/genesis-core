@@ -137,9 +137,9 @@ func (l *Ledger) ApplyBlock(block Block) error {
 	orderedReceipts := make([]TransactionReceipt,0,len(block.Transactions))
 	for index, tx := range block.Transactions {
 		if err := tx.Verify(); err != nil { return err }
-		if tx.Action > ActionVote { return ErrUnsupportedTransactionAction }
-		if tx.Action != ActionTransfer && (l.chainID=="" || (tx.Version!=TransactionVersionEconomic && tx.Version!=TransactionVersionGovernance)) { return ErrUnsupportedTransactionAction }
-		if l.chainID != "" && ((tx.Version != TransactionVersionChainBound && tx.Version != TransactionVersionEconomic && tx.Version != TransactionVersionGovernance) || tx.ChainID != l.chainID) {
+		if tx.Action > ActionReportDoubleSign { return ErrUnsupportedTransactionAction }
+		if tx.Action != ActionTransfer && (l.chainID=="" || (tx.Version!=TransactionVersionEconomic && tx.Version!=TransactionVersionGovernance && tx.Version!=TransactionVersionEvidence)) { return ErrUnsupportedTransactionAction }
+		if l.chainID != "" && ((tx.Version != TransactionVersionChainBound && tx.Version != TransactionVersionEconomic && tx.Version != TransactionVersionGovernance && tx.Version != TransactionVersionEvidence) || tx.ChainID != l.chainID) {
 			return ErrTransactionChainMismatch
 		}
 		id := tx.ID()
@@ -192,7 +192,7 @@ func (l *Ledger) ApplyBlock(block Block) error {
 			SenderBalanceBefore: sender.Balance, SenderBalanceAfter: sender.Balance,
 			RecipientBalanceBefore: func()uint64{if tx.Action==ActionTransfer{return recipient.Balance};return 0}(), RecipientBalanceAfter: func()uint64{if tx.Action==ActionTransfer{return recipient.Balance};return 0}(),
 		}
-		if self { receipt.Code = ReceiptCodeSelfTransfer } else if tx.Action==ActionBond { receipt.Code=ReceiptCodeBond } else if tx.Action==ActionUnbond { receipt.Code=ReceiptCodeUnbond } else if tx.Action==ActionWithdraw { receipt.Code=ReceiptCodeWithdraw } else if tx.Action==ActionSetCommission { receipt.Code=ReceiptCodeSetCommission } else if tx.Action==ActionSubmitProposal { receipt.Code=ReceiptCodeProposal } else if tx.Action==ActionVote { receipt.Code=ReceiptCodeVote }
+		if self { receipt.Code = ReceiptCodeSelfTransfer } else if tx.Action==ActionBond { receipt.Code=ReceiptCodeBond } else if tx.Action==ActionUnbond { receipt.Code=ReceiptCodeUnbond } else if tx.Action==ActionWithdraw { receipt.Code=ReceiptCodeWithdraw } else if tx.Action==ActionSetCommission { receipt.Code=ReceiptCodeSetCommission } else if tx.Action==ActionSubmitProposal { receipt.Code=ReceiptCodeProposal } else if tx.Action==ActionVote { receipt.Code=ReceiptCodeVote } else if tx.Action==ActionReportDoubleSign { receipt.Code=ReceiptCodeDoubleSignEvidence }
 		sender.Balance -= totalDebit
 		sender.Nonce = tx.Nonce
 		if tx.Action==ActionTransfer && !self { recipient.Balance += tx.Amount }
