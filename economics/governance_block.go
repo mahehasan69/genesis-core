@@ -22,7 +22,7 @@ type GovernanceOperation struct {
 // proposal lifecycle transitions to the governance state embedded in State.
 // Voting power is snapshotted from post-staking state for proposal creation.
 func ApplyGovernanceBlock(state State, policy Policy, height uint64, operations []GovernanceOperation) (State, BalanceChanges, error) {
-	if state.Height != height { return State{}, BalanceChanges{}, ErrInvalidGovernanceTally }
+	if height==0 || state.Height != height { return State{}, BalanceChanges{}, ErrInvalidGovernanceTally }
 	next := state.clone()
 	changes := BalanceChanges{Debits: map[string]uint64{}, Credits: map[string]uint64{}}
 	for _, operation := range operations {
