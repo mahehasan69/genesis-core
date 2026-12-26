@@ -47,7 +47,7 @@ func TestEconomicStoreDoesNotPublishFailedTransition(t *testing.T){
 func TestEconomicStoreFailsClosedAfterPersistenceFailure(t *testing.T){
 	store,err:=OpenStore(filepath.Join(t.TempDir(),"economic.json"));if err!=nil{t.Fatal(err)}
 	store.persist=func(string,persistedEconomicState)error{return errors.New("simulated disk failure")}
-	_,err=store.Apply(func(staking State,governance GovernanceState)(State,GovernanceState,error){
+	err=store.Apply(func(staking State,governance GovernanceState)(State,GovernanceState,error){
 		return staking,governance,nil
 	});if err==nil{t.Fatal("persistence failure ignored")}
 	if _,_,err=store.Snapshot();err!=ErrStoreUnavailable{t.Fatalf("store did not fail closed: %v",err)}
