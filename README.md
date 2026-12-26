@@ -149,3 +149,8 @@ Authenticated peers can relay a finalized validator-set transition. Each node ve
 The P2P service can restore its active validator set and last successful activation height through the application-owned `LoadValidatorSetState` callback. The application must persist the new validator set and activation height inside `ProcessValidatorSetTransition` before returning success; only then does the service publish the new set in memory. This supports deterministic restart recovery without pretending that the transport layer is itself a durable database.
 
 Applications should treat the persisted validator-set fingerprint and activation height as canonical state, reject stale or skipped transitions during their own ledger reconciliation, and retain the commit certificates and transition records needed for audit and peer catch-up. The service does not yet provide a replicated transition-history store, peer acknowledgements, or automatic replay to nodes that were offline during activation.
+
+
+### Offline validator transition catch-up (v4.13)
+
+Validators that miss membership changes can request a bounded history of committed transition records from an authenticated peer. Each record carries a block header, commit certificate, and next validator set; the receiver verifies the certificate and transition sequentially against its current set before the application callback persists and activates it. Applications provide `LoadValidatorTransitions` and `ProcessValidatorSetTransition`, and can request from a chosen peer or all connected peers. The P2P service does not own the durable archive; transition acknowledgements, automatic retry scheduling, and multi-peer history reconciliation remain future hardening work.
