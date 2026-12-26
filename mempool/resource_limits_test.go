@@ -51,7 +51,7 @@ func TestPersistentPoolRejectsStateAboveConfiguredByteLimit(t *testing.T) {
  p,err:=OpenWithLimits(path,10,nil,PoolLimits{MaxTransactionBytes:size+1,MaxTotalBytes:size+1,MaxPerSenderTransactions:2,MaxPerSenderBytes:size+1})
  if err!=nil { t.Fatal(err) }
  if err=p.Add(tx);err!=nil { t.Fatal(err) }
- if _,err=OpenWithLimits(path,10,nil,PoolLimits{MaxTransactionBytes:size+1,MaxTotalBytes:size-1,MaxPerSenderTransactions:2,MaxPerSenderBytes:size+1});!errors.Is(err,ErrResourceLimit) {
+ if _,err=OpenWithLimits(path,10,nil,PoolLimits{MaxTransactionBytes:size-1,MaxTotalBytes:size+1,MaxPerSenderTransactions:2,MaxPerSenderBytes:size+1});!errors.Is(err,ErrResourceLimit) {
   t.Fatalf("recovery ignored stricter resource limit: %v",err)
  }
 }
