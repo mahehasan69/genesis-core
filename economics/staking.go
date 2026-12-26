@@ -8,7 +8,6 @@ import (
 	"math/bits"
 	"sort"
 
-	"github.com/mahehasan69/genesis-core/consensus"
 )
 
 type ValidatorStake struct {
@@ -28,15 +27,15 @@ type SelectedValidator struct {
 
 // ValidatorSetFromStake deterministically selects the highest-bonded eligible
 // validators, breaking equal-stake ties by ascending public-key bytes.
-func ValidatorSetFromStake(stakes []ValidatorStake, policy Policy) (*consensus.ValidatorSet,[]SelectedValidator,error) {
-	if err:=policy.Validate(0);err!=nil{return nil,nil,err}
+func ValidatorSetFromStake(stakes []ValidatorStake, policy Policy) ([]SelectedValidator,error) {
+	if err:=policy.Validate(0);err!=nil{return nil,err}
 	candidates:=make([]ValidatorStake,0,len(stakes))
 	seen:=make(map[string]struct{},len(stakes))
 	var totalBonded uint64
 	for _,stake:=range stakes {
 		if len(stake.PublicKey)!=ed25519.PublicKeySize || stake.TotalBonded==0 || stake.SelfBond>stake.TotalBonded ||
-			stake.CommissionPPM>policy.MaxCommissionPPM { return nil,nil,ErrInvalidStake }
-		if math.MaxUint64-totalBonded<stake.TotalBonded{return nil,nil,ErrArithmeticOverflow};totalBonded+=stake.TotalBonded
+			stake.CommissionPPM>policy.MaxCommissionPPM { return nil,ErrInvalidStake }
+		if math.MaxUint64-totalBonded<stake.TotalBonded{return nil,ErrArithmeticOverflow};totalBonded+=stake.TotalBonded
 		id:=hex.EncodeToString(stake.PublicKey)
 		if _,ok:=seen[id];ok{return nil,nil,ErrInvalidStake}
 		seen[id]=struct{}{}
@@ -47,19 +46,17 @@ func ValidatorSetFromStake(stakes []ValidatorStake, policy Policy) (*consensus.V
 		return bytes.Compare(candidates[i].PublicKey,candidates[j].PublicKey)<0
 	})
 	if len(candidates)>int(policy.MaxValidators){candidates=candidates[:policy.MaxValidators]}
-	if len(candidates)==0{return nil,nil,ErrNoEligibleValidators}
-	validators:=make([]consensus.Validator,0,len(candidates))
+	if len(candidates)==0{return nil,ErrNoEligibleValidators}
 	selected:=make([]SelectedValidator,0,len(candidates))
 	for _,stake:=range candidates{
 		power:=stake.TotalBonded
 		if policy.MaxPowerPerValidator>0 && power>policy.MaxPowerPerValidator{power=policy.MaxPowerPerValidator}
 		if power==0{return nil,nil,ErrInvalidStake}
 		pub:=append(ed25519.PublicKey(nil),stake.PublicKey...)
-		validators=append(validators,consensus.Validator{PublicKey:pub,Power:power})
 		selected=append(selected,SelectedValidator{PublicKey:hex.EncodeToString(pub),Power:power,SelfBond:stake.SelfBond,TotalBonded:stake.TotalBonded,CommissionPPM:stake.CommissionPPM})
 	}
 	set,err:=consensus.NewValidatorSet(validators)
-	if err!=nil{return nil,nil,err}
+	if err!=nil{return nil,err}
 	return set,selected,nil
 }
 
