@@ -193,3 +193,5 @@ The validator driver exposes durable vote evidence and commit certificates. The 
 The `p2p.NewValidatorService` adapter wires the durable driver into the authenticated network and automatically exposes its vote, proposal, and timeout evidence plus commit-certificate loader. The application remains responsible for canonical ledger application and atomic finality archival.
 
 `finality.Store.ApplyFinalizedBlock` is the finality-first ledger path: it archives a verified commit certificate before applying the corresponding block and supports safe retry if ledger persistence fails.
+
+The finality path runs non-mutating ledger execution validation on a private state copy before archiving a certificate, so an invalid transaction/state transition cannot be recorded as finalized.
