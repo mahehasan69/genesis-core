@@ -1,0 +1,45 @@
+package economics
+
+import (
+	"crypto/ed25519"
+	"testing"
+)
+
+func TestApplyStakingActionsEnforcesUnbondingAndPartialWithdrawals(t *testing.T){
+	validator:=make(ed25519.PublicKey,ed25519.PublicKeySize);validator[0]=7
+	policy:=NoIssuancePolicy();policy.UnbondingBlocks=5
+	state:=NewState()
+	var changes BalanceChanges
+	var err error
+	state,changes,err=ApplyStakingAction(state,policy,"owner",validator,StakingBond,100,10);if err!=nil{t.Fatal(err)}
+	if changes.Debits["owner"]!=100{t.Fatal("bond did not debit liquid balance")}
+	state,changes,err=ApplyStakingAction(state,policy,"owner",validator,StakingUnbond,60,11);if err!=nil{t.Fatal(err)}
+	if len(changes.Credits)!=0{t.Fatal("unbonding incorrectly released liquid funds")}
+	if _,_,err=ApplyStakingAction(state,policy,"owner",validator,StakingWithdraw,20,15);err==nil{t.Fatal("withdrawal before release height accepted")}
+	state,changes,err=ApplyStakingAction(state,policy,"owner",validator,StakingWithdraw,20,16);if err!=nil{t.Fatal(err)}
+	if changes.Credits["owner"]!=20{t.Fatal("partial withdrawal amount incorrect")}
+	if unbonding,_:=state.TotalUnbonding();unbonding!=40{t.Fatalf("remaining unbonding=%d",unbonding)}
+	if active,_:=state.TotalBonded();active!=40{t.Fatalf("active stake=%d",active)}
+	state,changes,err=ApplyStakingAction(state,policy,"owner",validator,StakingWithdraw,40,16);if err!=nil{t.Fatal(err)}
+	if changes.Credits["owner"]!=40{t.Fatal("final withdrawal credit incorrect")}
+	if unbonding,_:=state.TotalUnbonding();unbonding!=0{t.Fatal("matured stake not fully withdrawn")}
+}
+
+func TestWithdrawAmountIsAtomicWhenMaturedAmountIsInsufficient(t *testing.T){
+	validator:=make(ed25519.PublicKey,ed25519.PublicKeySize);validator[0]=8
+	state:=NewState()
+	state,_,err:=state.Bond("owner",validator,50);if err!=nil{t.Fatal(err)}
+	state,err=state.Unbond("owner",validator,20,3,2);if err!=nil{t.Fatal(err)}
+	before,_:=state.Root()
+	if _,_,err=state.WithdrawAmount("owner",validator,21,5);err==nil{t.Fatal("withdrawal above matured amount accepted")}
+	after,_:=state.Root()
+	if before!=after{t.Fatal("failed withdrawal mutated staking state")}
+}
+
+func TestApplyStakingActionRejectsUnknownActionAndInvalidPolicy(t *testing.T){
+	validator:=make(ed25519.PublicKey,ed25519.PublicKeySize)
+	state:=NewState()
+	if _,_,err:=ApplyStakingAction(state,NoIssuancePolicy(),"owner",validator,StakingAction(99),1,1);err==nil{t.Fatal("unknown staking action accepted")}
+	policy:=NoIssuancePolicy();policy.UnbondingBlocks=0
+	if _,_,err:=ApplyStakingAction(state,policy,"owner",validator,StakingBond,1,1);err==nil{t.Fatal("invalid staking policy accepted")}
+}
