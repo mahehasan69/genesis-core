@@ -61,6 +61,7 @@ func run(args []string) error {
 	case "unbond": return stakingAction(args[1:],core.ActionUnbond)
 	case "withdraw": return stakingAction(args[1:],core.ActionWithdraw)
 	case "commission": return stakingAction(args[1:],core.ActionSetCommission)
+	case "unjail": return stakingAction(args[1:],core.ActionUnjail)
 	case "proposal": return governanceAction(args[1:],core.ActionSubmitProposal)
 	case "vote": return governanceAction(args[1:],core.ActionVote)
 	case "report-double-sign": return reportDoubleSign(args[1:])
@@ -354,7 +355,7 @@ func transfer(args []string) error {
 
 
 func stakingAction(args []string, action core.TransactionAction) error {
-	command := map[core.TransactionAction]string{core.ActionBond:"bond",core.ActionUnbond:"unbond",core.ActionWithdraw:"withdraw",core.ActionSetCommission:"commission"}[action]
+	command := map[core.TransactionAction]string{core.ActionBond:"bond",core.ActionUnbond:"unbond",core.ActionWithdraw:"withdraw",core.ActionSetCommission:"commission",core.ActionUnjail:"unjail"}[action]
 	if command=="" { return errors.New("unsupported staking action") }
 	fs:=flag.NewFlagSet(command,flag.ContinueOnError)
 	keyPath:=fs.String("key-file","wallet.key","encrypted wallet file")
@@ -368,10 +369,12 @@ func stakingAction(args []string, action core.TransactionAction) error {
 	tip:=fs.Uint64("tip",0,"priority tip per resource unit")
 	api:=fs.String("api","http://127.0.0.1:8545","node HTTP API base URL")
 	if err:=fs.Parse(args);err!=nil{return err}
-	if *amount==0&&action!=core.ActionSetCommission{return errors.New("positive amount is required")}
+	if *amount==0&&action!=core.ActionSetCommission&&action!=core.ActionUnjail{return errors.New("positive amount is required")}
+	if action==core.ActionUnjail&&*amount!=0{return errors.New("unjail does not accept an amount")}
 	if action==core.ActionSetCommission&&*amount>1_000_000{return errors.New("commission must be between 0 and 1000000 ppm")}
-	if err:=validatePublicKeyHex(*validatorText);err!=nil{return fmt.Errorf("--validator %w",err)}
-	validator,_:=hex.DecodeString(*validatorText)
+	if action!=core.ActionUnjail||*validatorText!=""{if err:=validatePublicKeyHex(*validatorText);err!=nil{return fmt.Errorf("--validator %w",err)}}
+	var validator []byte
+	if *validatorText!=""{validator,_=hex.DecodeString(*validatorText)}
 	keyText,err:=os.ReadFile(*keyPath);if err!=nil{return err}
 	password,err:=passwordFromEnv(*passwordEnv);if err!=nil{return err}
 	privateKey,err:=decryptWallet(keyText,password);if err!=nil{return err}
@@ -384,6 +387,10 @@ func stakingAction(args []string, action core.TransactionAction) error {
 		*chainID=status.ChainID
 	}
 	publicKey:=privateKey.Public().(ed25519.PublicKey)
+	if action==core.ActionUnjail {
+		if *validatorText!=""&&!bytes.Equal(publicKey,validator){return errors.New("unjail can only be requested by the validator owner")}
+		validator=append([]byte(nil),publicKey...);*validatorText=hex.EncodeToString(publicKey)
+	}
 	if action==core.ActionSetCommission&&!bytes.Equal(publicKey,validator){return errors.New("validator commission can only be changed by the validator owner")}
 	var accountResponse struct{Account struct{Balance uint64 `json:"balance"`;Nonce uint64 `json:"nonce"`} `json:"account"`}
 	if err=apiJSON(baseURL+"/account?address="+hex.EncodeToString(publicKey),http.MethodGet,nil,&accountResponse);err!=nil{return err}
