@@ -12,7 +12,7 @@ by canonical block execution.
   limit.
 - Reward shares are built from that selected set. A block with rewards enabled
   but no eligible validator is rejected.
-- The community tax is credited to the community pool.
+- Validators can set a self-authorized commission, bounded by the genesis\n  `MaxCommissionPPM` policy. A commission update requires an eligible\n  self-bond and is committed as a signed economic transaction.\n- The community tax is credited to the community pool.
 - The remaining reward is split by validator power. Validator commission is
   credited to the validator account; the delegator pool is allocated
   proportionally across active delegations.
@@ -56,4 +56,4 @@ commitments, maximum-supply rejection, and persistent policy recovery.
   BFT finality. This milestone does not establish safety under hostile network
   conditions.
 
-Genesis remains experimental. Do not use real funds.
+The encrypted-wallet CLI supports `genesis commission --validator <self-public-key> --commission-ppm <0..1000000>`; zero resets commission to zero, while the node enforces its lower genesis-configured ceiling.\n\nGenesis remains experimental. Do not use real funds.
