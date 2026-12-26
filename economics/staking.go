@@ -58,11 +58,11 @@ func ValidatorSetFromStake(stakes []ValidatorStake, policy Policy) ([]SelectedVa
 }
 
 type UnbondingEntry struct {
-	Owner string
-	ValidatorPublicKey ed25519.PublicKey
-	Amount uint64
-	CreatedHeight uint64
-	ReleaseHeight uint64
+	Owner string `json:"owner"`
+	ValidatorPublicKey ed25519.PublicKey `json:"validator_public_key"`
+	Amount uint64 `json:"amount"`
+	CreatedHeight uint64 `json:"created_height"`
+	ReleaseHeight uint64 `json:"release_height"`
 }
 
 func NewUnbondingEntry(owner string,validator ed25519.PublicKey,amount,currentHeight,delay uint64)(UnbondingEntry,error){
