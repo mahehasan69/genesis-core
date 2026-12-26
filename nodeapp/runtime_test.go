@@ -24,6 +24,9 @@ func TestTwoRuntimeNodesExchangeTransactionAndCommitBlock(t *testing.T) {
 	if err:=Init(firstConfigPath,firstCfg);err!=nil{t.Fatal(err)}
 	firstCfg,err=Load(firstConfigPath);if err!=nil{t.Fatal(err)}
 	first,err:=Open(firstCfg);if err!=nil{t.Fatal(err)}
+	if first.Economics==nil{t.Fatal("runtime did not open economic state store")}
+	initialEconomic,_,err:=first.Economics.Snapshot();if err!=nil{t.Fatal(err)}
+	initialEconomicRoot,err:=initialEconomic.Root();if err!=nil{t.Fatal(err)}
 	ctx,cancel:=context.WithCancel(context.Background())
 	defer cancel()
 	if err:=first.Start(ctx);err!=nil{t.Fatal(err)}
@@ -58,6 +61,9 @@ func TestTwoRuntimeNodesExchangeTransactionAndCommitBlock(t *testing.T) {
 	recovered,err:=Open(firstCfg);if err!=nil{t.Fatalf("reopen first node: %v",err)}
 	defer recovered.Close()
 	if recovered.Ledger.Height()!=1||recovered.Ledger.StateRoot()!=second.Ledger.StateRoot(){t.Fatal("node restart did not recover canonical state")}
+	recoveredEconomic,_,err:=recovered.Economics.Snapshot();if err!=nil{t.Fatal(err)}
+	recoveredEconomicRoot,err:=recoveredEconomic.Root();if err!=nil{t.Fatal(err)}
+	if recoveredEconomicRoot!=initialEconomicRoot{t.Fatal("node restart changed experimental economic sidecar state")}
 }
 
 func waitUntil(t *testing.T,description string,check func()bool) {
