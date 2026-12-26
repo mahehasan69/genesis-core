@@ -34,7 +34,7 @@ func TestCanonicalBlockExecutionAppliesDoubleSignSlashing(t *testing.T){
 	evidence:=economics.DoubleSignEvidence{First:signVote("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),Second:signVote("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")}
 
 	balanceBeforeReport:=ledger.Account(AccountID(validatorPub)).Balance
-	report:=Transaction{}
+	report:=Transaction{Nonce:1}
 	if err:=report.SignDoubleSignReportForChain(reporterPriv,chainID,evidence,1000,0);err!=nil{t.Fatal(err)}
 	block,err=producer.Produce([]Transaction{report},2);if err!=nil{t.Fatal(err)}
 	if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
