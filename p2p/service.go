@@ -61,6 +61,9 @@ type ServiceConfig struct {
 	ProcessVoteEvidence func(consensus.EquivocationEvidence) error
 	LoadCommitCertificate func(height uint64, blockHash string) (consensus.CommitCertificate,error)
 	ProcessCommitCertificate func(consensus.CommitCertificate) error
+	// ValidatorSetForHeight returns the validator set that was active at a historical height.
+	// It is used to verify delayed certificates and equivocation evidence after set changes.
+	ValidatorSetForHeight func(height uint64) (*consensus.ValidatorSet,error)
 	ProcessValidatorSetTransition func(*consensus.ValidatorSet, core.BlockHeader, consensus.CommitCertificate, consensus.ValidatorSetTransition) error
 	// LoadValidatorTransitions returns committed transition records in ascending header-height order.
 	LoadValidatorTransitions func(fromHeaderHeight uint64, limit int) ([]ValidatorSetTransitionRecord, error)
@@ -162,6 +165,15 @@ func (s *Service) Bootstrap(addresses []string) error {
 }
 
 func (s *Service) validatorSet() *consensus.ValidatorSet { s.validatorsMu.RLock(); defer s.validatorsMu.RUnlock(); return s.activeValidators }
+
+func (s *Service) validatorSetForHeight(height uint64) *consensus.ValidatorSet {
+	if s.cfg.ValidatorSetForHeight != nil {
+		set, err := s.cfg.ValidatorSetForHeight(height)
+		if err != nil { return nil }
+		return set
+	}
+	return s.validatorSet()
+}
 
 // ActiveValidatorSet returns the currently activated validator set.
 func (s *Service) ActiveValidatorSet() *consensus.ValidatorSet { return s.validatorSet() }
@@ -290,18 +302,19 @@ func (s *Service) handle(m Message) {
 		go func(){ _ = s.cfg.Node.Broadcast(m.Type,message) }()
 	case MessageVoteEvidence:
 		var evidence consensus.EquivocationEvidence
-		if json.Unmarshal(m.Payload, &evidence) != nil || evidence.Verify(s.validatorSet(), s.cfg.Node.chainID, evidence.First.Height) != nil { return }
+		if json.Unmarshal(m.Payload, &evidence) != nil || evidence.Verify(s.validatorSetForHeight(evidence.First.Height), s.cfg.Node.chainID, evidence.First.Height) != nil { return }
 		if s.cfg.ProcessVoteEvidence != nil && s.cfg.ProcessVoteEvidence(evidence) != nil { return }
 		go func() { _ = s.cfg.Node.Broadcast(MessageVoteEvidence, evidence) }()
 	case MessageCommitCertificate:
 		var certificate consensus.CommitCertificate
-		set := s.validatorSet()
-		if json.Unmarshal(m.Payload, &certificate) != nil || set == nil || certificate.Verify(set) != nil || certificate.ChainID != s.cfg.Node.chainID { return }
+		if json.Unmarshal(m.Payload, &certificate) != nil { return }
+		set := s.validatorSetForHeight(certificate.Height)
+		if set == nil || certificate.Verify(set) != nil || certificate.ChainID != s.cfg.Node.chainID { return }
 		if s.cfg.ProcessCommitCertificate != nil && s.cfg.ProcessCommitCertificate(certificate) != nil { return }
 		go func() { _ = s.cfg.Node.Broadcast(MessageCommitCertificate, certificate) }()
 	case MessageProposalEvidence:
 		var evidence consensus.ProposalEquivocationEvidence
-		if json.Unmarshal(m.Payload, &evidence) != nil || evidence.Verify(s.validatorSet(), s.cfg.Node.chainID, evidence.First.Height) != nil { return }
+		if json.Unmarshal(m.Payload, &evidence) != nil || evidence.Verify(s.validatorSetForHeight(evidence.First.Height), s.cfg.Node.chainID, evidence.First.Height) != nil { return }
 		if s.cfg.ProcessProposalEvidence != nil && s.cfg.ProcessProposalEvidence(evidence) != nil { return }
 		go func() { _ = s.cfg.Node.Broadcast(MessageProposalEvidence, evidence) }()
 	case MessageTimeoutEvidence:
