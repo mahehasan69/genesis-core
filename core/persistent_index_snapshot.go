@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+
+	"github.com/mahehasan69/genesis-core/economics"
 )
 
 var (
@@ -107,12 +109,18 @@ func ImportSnapshotForChain(snapshotPath,destination,chainID string,genesis map[
 
 // ImportSnapshotForGenesis also verifies the snapshot's immutable genesis fingerprint.
 func ImportSnapshotForGenesis(snapshotPath,destination,chainID,genesisHash string,genesis map[string]uint64)(*PersistentLedger,error){
+	return ImportSnapshotForGenesisWithPolicy(snapshotPath,destination,chainID,genesisHash,genesis,economics.NoIssuancePolicy())
+}
+
+// ImportSnapshotForGenesisWithPolicy imports a snapshot under the exact
+// economic policy committed by the destination network's genesis.
+func ImportSnapshotForGenesisWithPolicy(snapshotPath,destination,chainID,genesisHash string,genesis map[string]uint64,policy economics.Policy)(*PersistentLedger,error){
 	if snapshotPath=="" || destination=="" || snapshotPath==destination || (genesisHash!=""&&!validHashString(genesisHash)) { return nil,ErrSnapshotPath }
 	if _,err:=os.Stat(destination); err==nil { return nil,fmt.Errorf("destination already exists") } else if !errors.Is(err,os.ErrNotExist) { return nil,err }
-	ledger,err:=recoverPersistentLedger(snapshotPath,chainID,genesisHash,cloneAllocations(genesis))
+	ledger,err:=recoverPersistentLedger(snapshotPath,chainID,genesisHash,cloneAllocations(genesis),policy)
 	if err!=nil { return nil,err }
 	if err=persistLedgerState(destination,persistentState(genesis,ledger,genesisHash));err!=nil{return nil,err}
-	return OpenPersistentLedgerForGenesis(destination,chainID,genesisHash,genesis)
+	return OpenPersistentLedgerForGenesisWithPolicy(destination,chainID,genesisHash,genesis,policy)
 }
 
 func (p *PersistentLedger) ReceiptByTxID(id string) (TransactionReceipt,error) {
