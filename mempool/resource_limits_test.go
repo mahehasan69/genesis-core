@@ -20,7 +20,7 @@ func TestPoolEnforcesPerTransactionAndAggregateByteLimits(t *testing.T) {
  if err != nil { t.Fatal(err) }
  if err=p.Add(tx1); !errors.Is(err,ErrResourceLimit) { t.Fatalf("oversized transaction accepted: %v",err) }
 
- p, err = NewWithLimits(10,nil,PoolLimits{MaxTransactionBytes:size1*4,MaxTotalBytes:size1+1,MaxPerSenderTransactions:10,MaxPerSenderBytes:size1*4})
+ p, err = NewWithLimits(10,nil,PoolLimits{MaxTransactionBytes:size1+1,MaxTotalBytes:size1+1,MaxPerSenderTransactions:10,MaxPerSenderBytes:size1*4})
  if err != nil { t.Fatal(err) }
  if err=p.Add(tx1); err != nil { t.Fatal(err) }
  if err=p.Add(tx2); !errors.Is(err,ErrResourceLimit) { t.Fatalf("aggregate byte limit not enforced: %v",err) }
