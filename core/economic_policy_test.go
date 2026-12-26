@@ -76,3 +76,40 @@ func TestJSONAndBoltRejectDifferentPersistedEconomicPolicy(t *testing.T){
 		})
 	}
 }
+
+func TestJSONLedgerUsesGenesisUnbondingPolicyAcrossRestart(t *testing.T) {
+	ownerPub,ownerPriv,validatorPub,_:=economicTestKeys(t)
+	chainID:="genesis-json-custom-unbonding"
+	genesis:=map[string]uint64{AccountID(ownerPub):10_000}
+	policy:=economics.NoIssuancePolicy()
+	policy.UnbondingBlocks=2
+	path:=filepath.Join(t.TempDir(),"ledger.json")
+	ledger,err:=OpenPersistentLedgerForGenesisWithPolicy(path,chainID,"",genesis,policy)
+	if err!=nil{t.Fatal(err)}
+	produce:=func(txs ...Transaction){
+		t.Helper()
+		block,err:=(BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:ownerPub,FeePolicy:DefaultFeePolicy()}).Produce(txs,int64(ledger.Height()+1))
+		if err!=nil{t.Fatal(err)}
+		if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
+	}
+	bond:=Transaction{Recipient:validatorPub,Amount:100,Nonce:1}
+	if err:=bond.SignEconomicForChain(ownerPriv,chainID,ActionBond,1000,0);err!=nil{t.Fatal(err)}
+	produce(bond)
+	unbond:=Transaction{Recipient:validatorPub,Amount:40,Nonce:2}
+	if err:=unbond.SignEconomicForChain(ownerPriv,chainID,ActionUnbond,1000,0);err!=nil{t.Fatal(err)}
+	produce(unbond)
+	ledger,err=OpenPersistentLedgerForGenesisWithPolicy(path,chainID,"",genesis,policy)
+	if err!=nil{t.Fatal(err)}
+	produceAfterRestart:=func(txs ...Transaction){
+		t.Helper()
+		block,err:=(BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:ownerPub,FeePolicy:DefaultFeePolicy()}).Produce(txs,int64(ledger.Height()+1))
+		if err!=nil{t.Fatal(err)}
+		if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
+	}
+	produceAfterRestart()
+	withdraw:=Transaction{Recipient:validatorPub,Amount:40,Nonce:3}
+	if err:=withdraw.SignEconomicForChain(ownerPriv,chainID,ActionWithdraw,1000,0);err!=nil{t.Fatal(err)}
+	produceAfterRestart(withdraw)
+	summary,err:=ledger.SupplySummary();if err!=nil{t.Fatal(err)}
+	if !summary.InvariantValid||summary.BondedSupply!=60||summary.UnbondingSupply!=0{t.Fatalf("unexpected JSON economic supply: %+v",summary)}
+}
