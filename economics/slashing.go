@@ -20,9 +20,16 @@ type SignedVoteEvidence struct {
 	Signature []byte `json:"signature"`
 }
 
+type ValidatorSetEntry struct {
+	PublicKey []byte `json:"public_key"`
+	Power uint64 `json:"power"`
+}
+
 type DoubleSignEvidence struct {
 	First SignedVoteEvidence `json:"first"`
 	Second SignedVoteEvidence `json:"second"`
+	ValidatorSet []ValidatorSetEntry `json:"validator_set"`
+	ValidatorSetFingerprint string `json:"validator_set_fingerprint"`
 }
 
 type SlashRecord struct {
@@ -69,6 +76,24 @@ func (v SignedVoteEvidence) verify() error {
 	return nil
 }
 
+// CalculateValidatorSetFingerprint mirrors consensus.ValidatorSet.Fingerprint.
+// Entries are sorted by public-key bytes before hashing.
+func CalculateValidatorSetFingerprint(entries []ValidatorSetEntry)(string,error){
+	if len(entries)==0||len(entries)>10000{return "",ErrInvalidDoubleSignEvidence}
+	ordered:=make([]ValidatorSetEntry,len(entries));seen:=make(map[string]struct{},len(entries))
+	var total uint64
+	for i,entry:=range entries{
+		if len(entry.PublicKey)!=ed25519.PublicKeySize||entry.Power==0{return "",ErrInvalidDoubleSignEvidence}
+		key:=string(entry.PublicKey);if _,ok:=seen[key];ok{return "",ErrInvalidDoubleSignEvidence};seen[key]=struct{}{}
+		if math.MaxUint64-total<entry.Power{return "",ErrArithmeticOverflow};total+=entry.Power
+		ordered[i]=ValidatorSetEntry{PublicKey:append([]byte(nil),entry.PublicKey...),Power:entry.Power}
+	}
+	sort.Slice(ordered,func(i,j int)bool{return bytes.Compare(ordered[i].PublicKey,ordered[j].PublicKey)<0})
+	h:=sha256.New();var n [8]byte
+	for _,entry:=range ordered{_,_=h.Write(entry.PublicKey);binary.BigEndian.PutUint64(n[:],entry.Power);_,_=h.Write(n[:])}
+	return hex.EncodeToString(h.Sum(nil)),nil
+}
+
 // VerifyDoubleSignEvidence verifies two independently signed votes from one
 // validator for conflicting block hashes at the same chain, height, round,
 // and consensus step. Evidence is valid only after that height has passed.
@@ -80,6 +105,9 @@ func VerifyDoubleSignEvidence(e DoubleSignEvidence,chainID string,atHeight uint6
 		atHeight<=a.Height {
 		return ErrInvalidDoubleSignEvidence
 	}
+	fingerprint,err:=CalculateValidatorSetFingerprint(e.ValidatorSet);if err!=nil||fingerprint!=e.ValidatorSetFingerprint{return ErrInvalidDoubleSignEvidence}
+	member:=false;for _,validator:=range e.ValidatorSet{if bytes.Equal(validator.PublicKey,a.ValidatorPublicKey){member=true;break}}
+	if !member{return ErrInvalidDoubleSignEvidence}
 	return nil
 }
 
@@ -88,6 +116,7 @@ func (e DoubleSignEvidence) ID() string {
 	if a.BlockHash>b.BlockHash { a,b=b,a }
 	data:=[]byte("GENESIS-DOUBLE-SIGN-EVIDENCE-v1")
 	data=appendEvidenceField(data,[]byte(a.ChainID))
+	data=appendEvidenceField(data,[]byte(e.ValidatorSetFingerprint))
 	var n [8]byte
 	binary.BigEndian.PutUint64(n[:],a.Height);data=append(data,n[:]...)
 	binary.BigEndian.PutUint64(n[:],a.Round);data=append(data,n[:]...)
@@ -109,10 +138,6 @@ func (s State) SlashDoubleSigner(e DoubleSignEvidence,policy Policy,chainID stri
 	if _,exists:=s.SlashRecords[e.ID()];exists{return State{},SlashResult{},ErrEvidenceAlreadyProcessed}
 	if s.Height!=height||s.Validate()!=nil{return State{},SlashResult{},ErrInvalidDoubleSignEvidence}
 	if err:=policy.Validate(0);err!=nil{return State{},SlashResult{},err}
-	stakes,stakeErr:=s.ValidatorStakes();if stakeErr!=nil{return State{},SlashResult{},stakeErr}
-	selected,selectErr:=ValidatorSetFromStake(stakes,policy);if selectErr!=nil{return State{},SlashResult{},ErrInvalidDoubleSignEvidence}
-	eligible:=false;for _,candidate:=range selected{if candidate.PublicKey==hex.EncodeToString(e.First.ValidatorPublicKey){eligible=true;break}}
-	if !eligible{return State{},SlashResult{},ErrInvalidDoubleSignEvidence}
 	next:=s.clone()
 	id:=e.ID()
 	if next.SlashRecords==nil { next.SlashRecords=make(map[string]SlashRecord) }
