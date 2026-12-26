@@ -68,7 +68,7 @@ func TestCanonicalBlockExecutionAppliesDoubleSignSlashing(t *testing.T){
 	if ledger.Account(AccountID(validatorPub)).Balance!=balanceBeforeReport{t.Fatalf("validator liquid balance unexpectedly changed: %d",ledger.Account(AccountID(validatorPub)).Balance)}
 	summary,err:=ledger.SupplySummary();if err!=nil{t.Fatal(err)};if !summary.InvariantValid{t.Fatalf("supply invariant failed after slashing: %+v",summary)}
 	root:=ledger.EconomicStateRoot();if err=ledger.Close();err!=nil{t.Fatal(err)};ledger=nil
-	reopened,err:=OpenBoltLedgerForGenesisWithEconomicPolicy(ledgerPath,chainID,"",allocations,policy);if err!=nil{t.Fatal(err)};ledger=reopened
+	reopened,err:=OpenBoltLedgerForGenesisWithEconomicPolicyAndValidators(ledgerPath,chainID,"",allocations,policy,[]GenesisValidator{{PublicKey:validatorPub,Power:1}});if err!=nil{t.Fatal(err)};ledger=reopened
 	recovered,err:=ledger.EconomicStateSnapshot();if err!=nil{t.Fatal(err)}
 	if ledger.EconomicStateRoot()!=root||len(recovered.SlashRecords)!=1||recovered.BurnedSupply!=10||recovered.CommunityPool!=40{t.Fatalf("slashing state did not recover: %+v",recovered)}
 	recoveredSupply,err:=ledger.SupplySummary();if err!=nil||!recoveredSupply.InvariantValid{t.Fatalf("recovered supply invariant invalid: %+v err=%v",recoveredSupply,err)}
