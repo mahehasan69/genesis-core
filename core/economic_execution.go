@@ -18,6 +18,7 @@ func economicOperationsFromTransactions(transactions []Transaction)([]economics.
 		case ActionUnbond: action=economics.StakingUnbond
 		case ActionWithdraw: action=economics.StakingWithdraw
 		case ActionSetCommission: action=economics.StakingSetCommission
+		case ActionUnjail: action=economics.StakingUnjail
 		default:return nil,ErrUnsupportedTransactionAction
 		}
 		operations=append(operations,economics.StakingOperation{
