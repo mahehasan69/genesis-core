@@ -9,7 +9,7 @@ A report contains two signed consensus votes. Each vote must:
 - have a different canonical 32-byte lowercase block hash;
 - carry a valid Ed25519 signature over the existing `GENESIS-CONSENSUS-VOTE-v0.3` signing domain.
 
-Evidence for the current or a future height is rejected. The report transaction itself is signed by the reporter, binds the chain ID, offender public key and full evidence payload, and pays the normal transaction fee.
+Evidence for the current or a future height is rejected. The offender must also be an eligible validator in the stake-derived validator set at the evidence-processing block; arbitrary non-validator keys cannot trigger a penalty. The report transaction itself is signed by the reporter, binds the chain ID, offender public key and full evidence payload, and pays the normal transaction fee.
 
 Go API:
 
