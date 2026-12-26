@@ -98,6 +98,7 @@ func (l *Ledger) ApplyBlock(block Block) error {
 	orderedReceipts := make([]TransactionReceipt,0,len(block.Transactions))
 	for index, tx := range block.Transactions {
 		if err := tx.Verify(); err != nil { return err }
+		if tx.Action != ActionTransfer { return ErrUnsupportedTransactionAction }
 		if l.chainID != "" && ((tx.Version != TransactionVersionChainBound && tx.Version != TransactionVersionEconomic) || tx.ChainID != l.chainID) {
 			return ErrTransactionChainMismatch
 		}
