@@ -203,7 +203,7 @@ The consensus threat model, safety assumptions, liveness boundaries and remainin
 
 ### Configurable economic framework (v6.0)
 
-The experimental `economics` package adds configurable policy validation, stake-based validator selection, bond/unbond/withdraw state transitions, proportional slashing, reward/commission distribution, weighted governance tallying and supply checks. These primitives are not yet encoded in canonical transactions or block state; see [Economic Framework v6.0](docs/ECONOMIC-FRAMEWORK-v6.0.md) for the remaining integration work. No public tokenomics values have been fixed.
+The experimental `economics` package adds configurable policy validation, stake-based validator selection, bond/unbond/withdraw state transitions, proportional slashing, reward/commission distribution, weighted governance tallying and supply checks. A chain-bound economic transaction envelope exists, but canonical ledger execution rejects staking actions until the economic state root is integrated; see [Economic Framework v6.0](docs/ECONOMIC-FRAMEWORK-v6.0.md) for the remaining integration work. No public tokenomics values have been fixed.
 
 The economics engine also includes deterministic staking and governance state commitments; governance voting power is snapshotted at proposal creation, and deposits are refunded on rejection or activation. These commitments are not yet part of canonical block headers.
 
