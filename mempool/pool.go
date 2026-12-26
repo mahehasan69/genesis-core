@@ -47,7 +47,6 @@ func Open(path string,max int,policy Policy) (*Pool,error) {
 	if len(txs)>max{return nil,ErrFull}
 	for _,tx:=range txs {
 		if err:=tx.Verify();err!=nil{return nil,err}
-		if tx.Action!=core.ActionTransfer{return nil,errors.Join(ErrRejected,core.ErrUnsupportedTransactionAction)}
 		if policy!=nil {if err:=policy(tx);err!=nil{return nil,errors.Join(ErrRejected,err)}}
 		id,key:=tx.ID(),nonceKey(tx)
 		if _,ok:=p.transactions[id];ok{return nil,ErrDuplicate}
@@ -103,7 +102,6 @@ func (p *Pool) snapshotWith(tx *core.Transaction,remove map[string]bool) []core.
 
 func (p *Pool) Add(tx core.Transaction) error {
 	if err:=tx.Verify();err!=nil{return err}
-	if tx.Action!=core.ActionTransfer{return errors.Join(ErrRejected,core.ErrUnsupportedTransactionAction)}
 	if p.policy!=nil { if err:=p.policy(tx);err!=nil{return errors.Join(ErrRejected,err)} }
 	id,key:=tx.ID(),nonceKey(tx)
 	p.mu.Lock()
@@ -193,7 +191,7 @@ func (p *Pool) SelectCandidates(accountLookup func(string) core.Account, feePoli
 			if tx.Nonce != sender.Nonce+1 { continue }
 			if err:=tx.Verify(); err!=nil { blocked[senderID]=true; continue }
 			units:=core.EstimateResourceUnits(tx)
-			if _,err:=feePolicy.Quote(tx,units); err!=nil { blocked[senderID]=true; continue }
+			quote,err:=feePolicy.Quote(tx,units); if err!=nil { blocked[senderID]=true; continue }
 			size,err:=encodedSize(tx); if err!=nil { return SelectionResult{},err }
 			if limits.MaxTransactions>0 && len(result.Transactions)>=limits.MaxTransactions { blocked[senderID]=true; continue }
 			if limits.MaxResourceUnits>0 && (units>limits.MaxResourceUnits-result.TotalResourceUnits) { blocked[senderID]=true; continue }
@@ -201,10 +199,13 @@ func (p *Pool) SelectCandidates(accountLookup func(string) core.Account, feePoli
 			recipientID:=core.AccountID(tx.Recipient)
 			if !loaded[recipientID] { accounts[recipientID]=accountLookup(recipientID); loaded[recipientID]=true }
 			recipient:=accounts[recipientID]
-			self:=senderID==recipientID
-			if sender.Balance<tx.Amount || (!self && ^uint64(0)-recipient.Balance<tx.Amount) { blocked[senderID]=true; continue }
+			self:=tx.Action==core.ActionTransfer&&senderID==recipientID
+			required:=quote.EstimatedFee
+			if (tx.Action==core.ActionTransfer&&!self)||tx.Action==core.ActionBond { if ^uint64(0)-required<tx.Amount{blocked[senderID]=true;continue};required+=tx.Amount }
+			if sender.Balance<required || (tx.Action==core.ActionTransfer&&!self && ^uint64(0)-recipient.Balance<tx.Amount) { blocked[senderID]=true; continue }
 			sender.Nonce=tx.Nonce
-			if !self { sender.Balance-=tx.Amount; recipient.Balance+=tx.Amount; accounts[recipientID]=recipient }
+			sender.Balance-=required
+			if tx.Action==core.ActionTransfer&&!self { recipient.Balance+=tx.Amount; accounts[recipientID]=recipient }
 			accounts[senderID]=sender
 			result.Transactions=append(result.Transactions,tx)
 			result.TotalResourceUnits+=units
