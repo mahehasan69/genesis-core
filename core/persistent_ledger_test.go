@@ -59,3 +59,18 @@ func TestPersistentLedgerRejectsGenesisWithDifferentStateCommitment(t *testing.T
 		t.Fatalf("expected genesis state commitment mismatch to be rejected, got %v", err)
 	}
 }
+
+
+func TestPersistentLedgerBindsDatabaseToGenesisFingerprint(t *testing.T){
+	path:=filepath.Join(t.TempDir(),"genesis.json")
+	hashA:="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	hashB:="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	ledger,err:=OpenPersistentLedgerForGenesis(path,"chain","",nil)
+	if err!=nil{t.Fatal(err)}
+	_ = ledger
+	// A non-empty fingerprint is immutable once the database is initialized.
+	if _,err=OpenPersistentLedgerForGenesis(path,"chain",hashA,nil);!errors.Is(err,ErrLedgerGenesisHashMismatch){t.Fatalf("legacy fingerprint-less ledger was silently rebound: %v",err)}
+	path2:=filepath.Join(t.TempDir(),"genesis-bound.json")
+	if _,err=OpenPersistentLedgerForGenesis(path2,"chain",hashA,nil);err!=nil{t.Fatal(err)}
+	if _,err=OpenPersistentLedgerForGenesis(path2,"chain",hashB,nil);!errors.Is(err,ErrLedgerGenesisHashMismatch){t.Fatalf("persistent ledger accepted changed genesis fingerprint: %v",err)}
+}
