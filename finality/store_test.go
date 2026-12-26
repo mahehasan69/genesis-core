@@ -82,3 +82,45 @@ func TestStoreDoesNotPublishWhenArchivePersistenceFails(t *testing.T){
 	if err:=store.Append(entry);err==nil{t.Fatal("expected archive persistence failure")}
 	if height,hash:=store.Latest();height!=cfg.TrustedHeight||hash!=cfg.TrustedHash{t.Fatalf("failed persistence published finality: %d/%s",height,hash)}
 }
+
+
+type failApplyLedger struct {
+	core.LedgerStore
+	err error
+}
+func (l failApplyLedger) ApplyBlock(block core.Block)error{return l.err}
+
+func TestApplyFinalizedBlockArchivesFirstAndRecoversAfterLedgerFailure(t *testing.T){
+	cfg,keys,header:=finalityFixture(t)
+	ledger:=core.NewLedger(nil)
+	genesis,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
+	block:=core.NewBlock(1,genesis.Hash,nil);block.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit;block.Hash=block.CalculateHash()
+	if block.Hash!=header.Hash{t.Fatal("fixture block hash mismatch")}
+	entry:=makeFinalizedEntry(t,header,cfg.InitialValidatorSet,keys)
+	store,err:=Open(cfg);if err!=nil{t.Fatal(err)}
+	injected:=errors.New("simulated ledger write failure")
+	if err:=store.ApplyFinalizedBlock(failApplyLedger{LedgerStore:ledger,err:injected},block,entry.Certificate,nil);!errors.Is(err,injected){t.Fatalf("expected simulated ledger failure, got %v",err)}
+	if height,hash:=store.Latest();height!=1||hash!=block.Hash{t.Fatal("finality certificate was not archived before ledger write")}
+	if ledger.Height()!=0{t.Fatal("failed ledger write changed canonical ledger")}
+	if err:=store.ApplyFinalizedBlock(ledger,block,entry.Certificate,nil);err!=nil{t.Fatalf("retry did not recover ledger application: %v",err)}
+	if ledger.Height()!=1{t.Fatal("retry did not apply finalized block")}
+	if err:=store.ApplyFinalizedBlock(ledger,block,entry.Certificate,nil);err!=nil{t.Fatalf("exact finalized block retry not idempotent: %v",err)}
+}
+
+func TestApplyFinalizedBlockRejectsUncertifiedOrConflictingCanonicalBlocks(t *testing.T){
+	cfg,keys,header:=finalityFixture(t)
+	ledger:=core.NewLedger(nil)
+	genesis,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
+	block:=core.NewBlock(1,genesis.Hash,nil);block.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit;block.Hash=block.CalculateHash()
+	entry:=makeFinalizedEntry(t,header,cfg.InitialValidatorSet,keys)
+	store,err:=Open(cfg);if err!=nil{t.Fatal(err)}
+	entry.Certificate.Votes[0].Signature[0]^=0xff
+	if err:=store.ApplyFinalizedBlock(ledger,block,entry.Certificate,nil);err==nil{t.Fatal("invalid commit certificate accepted")}
+	if ledger.Height()!=0{t.Fatal("uncertified block changed canonical ledger")}
+	if height,_:=store.Latest();height!=0{t.Fatal("invalid certificate changed finality archive")}
+	conflict:=core.NewBlock(1,genesis.Hash,nil);conflict.Timestamp++;conflict.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit;conflict.Hash=conflict.CalculateHash()
+	if err:=ledger.ApplyBlock(conflict);err!=nil{t.Fatal(err)}
+	validEntry:=makeFinalizedEntry(t,header,cfg.InitialValidatorSet,keys)
+	if err:=store.ApplyFinalizedBlock(ledger,block,validEntry.Certificate,nil);!errors.Is(err,ErrFinalityConflict){t.Fatalf("conflicting canonical ledger accepted: %v",err)}
+	if height,_:=store.Latest();height!=0{t.Fatal("conflicting ledger state polluted finality archive")}
+}
