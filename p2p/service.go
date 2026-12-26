@@ -49,6 +49,9 @@ type ServiceConfig struct {
 	ProcessTimeout func(consensus.TimeoutMessage) error
 	ProcessTimeoutEvidence func(consensus.TimeoutEquivocationEvidence) error
 	ProcessValidatorSetTransition func(*consensus.ValidatorSet, core.BlockHeader, consensus.CommitCertificate, consensus.ValidatorSetTransition) error
+	// LoadValidatorSetState restores the application-persisted active set and last activation height.
+	// The application must persist transitions in ProcessValidatorSetTransition before returning nil.
+	LoadValidatorSetState func() (*consensus.ValidatorSet, uint64, error)
 	BlocksFrom func(uint64, int) ([]core.Block, error)
 	ApplySyncedBlock func(core.Block) error
 	// SyncAnchor returns the next expected height and its parent hash before a batch is applied.
@@ -84,7 +87,15 @@ type Service struct {
 func NewService(cfg ServiceConfig) (*Service, error) {
 	if cfg.Node == nil { return nil, errors.New("p2p node is required") }
 	if cfg.SeenLimit <= 0 { cfg.SeenLimit = defaultSeenLimit }
-	s := &Service{cfg:cfg, seen:make(map[string]struct{}), order:make([]string,0,cfg.SeenLimit), activeValidators:cfg.Validators}
+	activeValidators := cfg.Validators
+	var lastTransitionHeight uint64
+	if cfg.LoadValidatorSetState != nil {
+		loaded, height, err := cfg.LoadValidatorSetState()
+		if err != nil { return nil, fmt.Errorf("load validator set state: %w", err) }
+		if loaded == nil { return nil, errors.New("loaded validator set is nil") }
+		activeValidators, lastTransitionHeight = loaded, height
+	}
+	s := &Service{cfg:cfg, seen:make(map[string]struct{}), order:make([]string,0,cfg.SeenLimit), activeValidators:activeValidators, lastTransitionHeight:lastTransitionHeight}
 	// Replace the node's application handler before it is started or connected.
 	cfg.Node.mu.Lock()
 	if cfg.Node.listener != nil || len(cfg.Node.peers) != 0 {
@@ -111,6 +122,16 @@ func (s *Service) Bootstrap(addresses []string) error {
 }
 
 func (s *Service) validatorSet() *consensus.ValidatorSet { s.validatorsMu.RLock(); defer s.validatorsMu.RUnlock(); return s.activeValidators }
+
+// ActiveValidatorSet returns the currently activated validator set.
+func (s *Service) ActiveValidatorSet() *consensus.ValidatorSet { return s.validatorSet() }
+
+// LastValidatorTransitionHeight reports the last successfully persisted activation height.
+func (s *Service) LastValidatorTransitionHeight() uint64 {
+	s.transitionMu.Lock()
+	defer s.transitionMu.Unlock()
+	return s.lastTransitionHeight
+}
 
 func (s *Service) remember(id string) bool {
 	s.mu.Lock()
