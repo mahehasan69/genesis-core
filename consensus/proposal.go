@@ -22,6 +22,19 @@ type Proposal struct {
 	Signature []byte
 }
 
+func cloneProposalValue(p Proposal) Proposal {
+	out := p
+	out.ProposerPublicKey = append([]byte(nil), p.ProposerPublicKey...)
+	out.Signature = append([]byte(nil), p.Signature...)
+	out.ValidRoundVotes = make([]Vote, len(p.ValidRoundVotes))
+	for i, vote := range p.ValidRoundVotes { out.ValidRoundVotes[i] = cloneVote(vote) }
+	if p.TimeoutCertificate != nil {
+		cert := cloneTimeoutCertificate(*p.TimeoutCertificate)
+		out.TimeoutCertificate = &cert
+	}
+	return out
+}
+
 func (p Proposal) signingBytes() []byte {
 	out := []byte("GENESIS-CONSENSUS-PROPOSAL-v0.6")
 	out = appendField(out, []byte(p.ChainID))
