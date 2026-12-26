@@ -40,7 +40,7 @@ func (a *APIServer) handler() http.Handler {
 	mux.HandleFunc("/status",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
 		height:=a.runtime.Ledger.Height();tip,err:=a.runtime.Ledger.BlockByHeight(height);if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
-		writeJSON(w,Status{ChainID:a.runtime.Config.ChainID,NodeID:a.runtime.Node.ID(),Height:height,TipHash:tip.Hash,StateRoot:a.runtime.Ledger.StateRoot(),Peers:a.runtime.Node.PeerCount(),PendingTransactions:a.runtime.Pool.Len(),DevMode:a.runtime.Config.DevMode})
+		writeJSON(w,Status{ChainID:a.runtime.Config.ChainID,NodeID:a.runtime.Node.ID(),Height:height,TipHash:tip.Hash,StateRoot:a.runtime.Ledger.StateRoot(),EconomicStateRoot:a.runtime.Ledger.EconomicStateRoot(),Peers:a.runtime.Node.PeerCount(),PendingTransactions:a.runtime.Pool.Len(),DevMode:a.runtime.Config.DevMode})
 	})
 	mux.HandleFunc("/economics/status",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
