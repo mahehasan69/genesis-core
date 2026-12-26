@@ -40,3 +40,20 @@ func TestNodeBoundsConcurrentInboundConnections(t *testing.T) {
  for server.PeerCount()!=1 && time.Now().Before(deadline) { time.Sleep(5*time.Millisecond) }
  if server.PeerCount()!=1 { t.Fatalf("expected exactly one admitted inbound peer, got %d",server.PeerCount()) }
 }
+
+func TestNodeAppliesPerIPAttemptLimitBeforeHandshake(t *testing.T) {
+	server := nodeWithAdmissionLimits(t, NodeOptions{
+		MaxPeers: 8, MaxInboundConnections: 8,
+		MaxInboundAttemptsPerIP: 1, MaxInboundAttemptsPerSubnet: 8,
+		AdmissionWindow: time.Minute,
+	})
+	first := testNode(t, "admission-test", nil)
+	second := testNode(t, "admission-test", nil)
+	if err := server.Start("127.0.0.1:0"); err != nil { t.Fatal(err) }
+	defer server.Close()
+	defer first.Close()
+	defer second.Close()
+	if err := first.Connect(server.Addr()); err != nil { t.Fatalf("first inbound connection failed: %v", err) }
+	if err := second.Connect(server.Addr()); err == nil { t.Fatal("second connection from the same IP bypassed the rate limit") }
+	if got := server.PeerCount(); got != 1 { t.Fatalf("expected one admitted peer, got %d", got) }
+}
