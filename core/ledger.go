@@ -134,6 +134,8 @@ func (l *Ledger) ApplyBlock(block Block) error {
 	if block.Timestamp < 0 || block.Timestamp < last.Timestamp {
 		return ErrInvalidBlockTimestamp
 	}
+	currentEconomicRoot,economicRootErr:=l.economicState.Root()
+	if economicRootErr!=nil||currentEconomicRoot!=last.Header().EconomicStateRoot{return ErrInvalidBlock}
 	if block.BaseFeePerUnit != l.feePolicy.BaseFeePerUnit { return ErrInvalidBlock }
 
 	next := make(map[string]Account, len(l.accounts))
