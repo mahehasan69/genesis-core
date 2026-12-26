@@ -114,9 +114,7 @@ func (c TimeoutCertificate) Verify(set *ValidatorSet, chainID string, height uin
 func BuildTimeoutCertificate(messages []TimeoutMessage, set *ValidatorSet, chainID string, height, round uint64) (TimeoutCertificate, error) {
 	c := TimeoutCertificate{ChainID: chainID, Height: height, Round: round, Messages: make([]TimeoutMessage, len(messages))}
 	for i, m := range messages {
-		c.Messages[i] = m
-		c.Messages[i].ValidatorPublicKey = append(ed25519.PublicKey(nil), m.ValidatorPublicKey...)
-		c.Messages[i].Signature = append([]byte(nil), m.Signature...)
+		c.Messages[i] = cloneTimeoutMessage(m)
 	}
 	sort.Slice(c.Messages, func(i, j int) bool {
 		return string(c.Messages[i].ValidatorPublicKey) < string(c.Messages[j].ValidatorPublicKey)
