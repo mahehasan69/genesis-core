@@ -68,7 +68,7 @@ func cloneProposal(p *Proposal) *Proposal {
 	return &out
 }
 
-func cloneTimeoutMessage(m TimeoutMessage) TimeoutMessage { m.ValidatorPublicKey = append([]byte(nil), m.ValidatorPublicKey...); m.Signature = append([]byte(nil), m.Signature...); m.LockProof = make([]Vote, len(m.LockProof)); for i, vote := range m.LockProof { m.LockProof[i] = cloneVote(vote) }; return m }
+func cloneTimeoutMessage(m TimeoutMessage) TimeoutMessage { proof := m.LockProof; m.ValidatorPublicKey = append([]byte(nil), m.ValidatorPublicKey...); m.Signature = append([]byte(nil), m.Signature...); m.LockProof = make([]Vote, len(proof)); for i, vote := range proof { m.LockProof[i] = cloneVote(vote) }; return m }
 
 func cloneVoteMap(src map[uint64][]Vote) map[uint64][]Vote {
 	out := make(map[uint64][]Vote, len(src))
