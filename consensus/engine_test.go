@@ -200,3 +200,26 @@ func TestNilAndNonNilVotesAreEquivocationAtSameRoundStep(t *testing.T) {
 		t.Fatalf("nil/non-nil equivocation evidence missing: %+v", evidence)
 	}
 }
+
+
+func TestLaterRoundProposalMustUseExactAcceptedTimeoutCertificate(t *testing.T) {
+	keys,set:=timeoutFixture(t,4)
+	engine,err:=NewRoundEngine("timeout-test",7,set)
+	if err!=nil{t.Fatal(err)}
+	certA,err:=BuildTimeoutCertificate([]TimeoutMessage{signedTimeout(t,keys[0],0),signedTimeout(t,keys[1],0),signedTimeout(t,keys[2],0)},set,"timeout-test",7,0)
+	if err!=nil{t.Fatal(err)}
+	certB,err:=BuildTimeoutCertificate([]TimeoutMessage{signedTimeout(t,keys[1],0),signedTimeout(t,keys[2],0),signedTimeout(t,keys[3],0)},set,"timeout-test",7,0)
+	if err!=nil{t.Fatal(err)}
+	if timeoutCertificatesEqual(certA,certB){t.Fatal("fixture certificates unexpectedly equal")}
+	if err:=engine.ApplyTimeoutCertificate(certA);err!=nil{t.Fatal(err)}
+	proposer:=set.Proposer(7,1)
+	var proposerKey ed25519.PrivateKey
+	for _,key:=range keys{if string(key.Public().(ed25519.PublicKey))==string(proposer.PublicKey){proposerKey=key;break}}
+	if proposerKey==nil{t.Fatal("round-one proposer key not found")}
+	conflicting:=Proposal{ChainID:"timeout-test",Height:7,Round:1,BlockHash:"block-A",ValidRound:-1,TimeoutCertificate:&certB}
+	if err:=SignProposal(&conflicting,proposerKey);err!=nil{t.Fatal(err)}
+	if err:=engine.AcceptProposal(conflicting,func(string)error{return nil});err==nil{t.Fatal("proposal with a different valid timeout certificate was accepted")}
+	accepted:=Proposal{ChainID:"timeout-test",Height:7,Round:1,BlockHash:"block-A",ValidRound:-1,TimeoutCertificate:&certA}
+	if err:=SignProposal(&accepted,proposerKey);err!=nil{t.Fatal(err)}
+	if err:=engine.AcceptProposal(accepted,func(string)error{return nil});err!=nil{t.Fatalf("proposal carrying accepted timeout certificate rejected: %v",err)}
+}
