@@ -13,6 +13,7 @@ var (
 	ErrRoundNotIncreasing = errors.New("new round must be greater than current round")
 	ErrAlreadyCommitted = errors.New("height is already committed")
 	ErrEquivocation = errors.New("validator equivocated")
+	ErrDuplicateProposal = errors.New("duplicate proposal for current round")
 )
 
 type ActionKind uint8
@@ -35,6 +36,11 @@ type EquivocationEvidence struct {
 	Second Vote
 }
 
+type ProposalEquivocationEvidence struct {
+	First Proposal
+	Second Proposal
+}
+
 // RoundEngine is a deterministic, in-memory experimental state machine.
 // It is not a complete production BFT implementation or persistent consensus WAL.
 type RoundEngine struct {
@@ -50,6 +56,7 @@ type RoundEngine struct {
 	precommits map[uint64][]Vote
 	seen map[string]Vote
 	evidence []EquivocationEvidence
+	proposalEvidence []ProposalEquivocationEvidence
 	timeouts map[uint64][]TimeoutMessage
 	timeoutCertificates map[uint64]TimeoutCertificate
 	timeoutEvidence []TimeoutEquivocationEvidence
@@ -94,10 +101,25 @@ func (e *RoundEngine) Evidence() []EquivocationEvidence {
 	return out
 }
 
+func (e *RoundEngine) ProposalEvidence() []ProposalEquivocationEvidence {
+	out := make([]ProposalEquivocationEvidence, len(e.proposalEvidence))
+	for i, item := range e.proposalEvidence {
+		out[i] = ProposalEquivocationEvidence{First:cloneProposalValue(item.First), Second:cloneProposalValue(item.Second)}
+	}
+	return out
+}
+
 func (e *RoundEngine) AcceptProposal(p Proposal, validateBlock func(string) error) error {
 	if e.committedHash != "" { return ErrAlreadyCommitted }
 	if p.Round != e.round { return ErrWrongRound }
 	if err := p.Verify(e.set, e.chainID, e.height); err != nil { return err }
+	if e.proposal != nil {
+		if p.BlockHash == e.proposal.BlockHash { return ErrDuplicateProposal }
+		e.proposalEvidence = append(e.proposalEvidence, ProposalEquivocationEvidence{
+			First: cloneProposalValue(*e.proposal), Second: cloneProposalValue(p),
+		})
+		return ErrEquivocation
+	}
 	if p.Round > 0 {
 		// Different validators may form different valid timeout quorum subsets.
 		// Require that this node advanced with a certificate, but do not require
@@ -110,11 +132,7 @@ func (e *RoundEngine) AcceptProposal(p Proposal, validateBlock func(string) erro
 	}
 	if validateBlock == nil { return ErrInvalidProposal }
 	if err := validateBlock(p.BlockHash); err != nil { return fmt.Errorf("block validation failed: %w", err) }
-	copyProposal := p
-	copyProposal.ProposerPublicKey = append([]byte(nil), p.ProposerPublicKey...)
-	copyProposal.Signature = append([]byte(nil), p.Signature...)
-	copyProposal.ValidRoundVotes = make([]Vote, len(p.ValidRoundVotes))
-	for i, vote := range p.ValidRoundVotes { copyProposal.ValidRoundVotes[i] = cloneVote(vote) }
+	copyProposal := cloneProposalValue(p)
 	e.proposal = &copyProposal
 	return nil
 }
