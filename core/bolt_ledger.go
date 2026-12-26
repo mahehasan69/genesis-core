@@ -52,6 +52,7 @@ type LedgerStore interface {
 	EconomicStateRoot() string
 	EconomicStateRootForTransactions([]Transaction,uint64)(string,error)
 	EconomicExecutionForTransactions([]Transaction,uint64)(string,economics.BalanceChanges,error)
+	ValidatorSetForTransactions([]Transaction,uint64)([]GenesisValidator,string,error)
 	StateRoot() string
 	BlockByHeight(uint64) (Block,error)
 	BlocksRange(uint64,uint64) ([]Block,error)
