@@ -23,13 +23,14 @@ var (
 	ErrLedgerChainMismatch = errors.New("configured chain identifier does not match persisted ledger")
 )
 
-const persistentLedgerVersion = 11
+const persistentLedgerVersion = 12
 
 type persistentLedgerState struct {
 	Version int
 	ChainID string
 	GenesisHash string
 	GenesisAllocations map[string]uint64
+	EconomicPolicy economics.Policy
 	Blocks []Block
 	StateRoot string
 }
@@ -77,7 +78,7 @@ func cloneLedger(src *Ledger) *Ledger {
 func persistentState(genesis map[string]uint64, ledger *Ledger,genesisHash string) persistentLedgerState {
 	blocks := make([]Block, len(ledger.blocks))
 	for i, b := range ledger.blocks { blocks[i] = cloneBlock(b) }
-	return persistentLedgerState{Version:persistentLedgerVersion, ChainID:ledger.chainID, GenesisHash:genesisHash, GenesisAllocations:cloneAllocations(genesis), Blocks:blocks, StateRoot:ledger.StateRoot()}
+	return persistentLedgerState{Version:persistentLedgerVersion, ChainID:ledger.chainID, GenesisHash:genesisHash, GenesisAllocations:cloneAllocations(genesis), EconomicPolicy:ledger.economicPolicy, Blocks:blocks, StateRoot:ledger.StateRoot()}
 }
 
 func persistLedgerState(path string, state persistentLedgerState) error {
@@ -103,7 +104,7 @@ func persistLedgerState(path string, state persistentLedgerState) error {
 	return dirFile.Sync()
 }
 
-func recoverPersistentLedger(path string, expectedChainID string, expectedGenesisHash string, expectedGenesis map[string]uint64) (*Ledger, error) {
+func recoverPersistentLedger(path string, expectedChainID string, expectedGenesisHash string, expectedGenesis map[string]uint64, expectedPolicy economics.Policy) (*Ledger, error) {
 	data, err := os.ReadFile(path)
 	if err != nil { return nil, err }
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -123,6 +124,7 @@ func recoverPersistentLedger(path string, expectedChainID string, expectedGenesi
 		return nil, ErrPersistentLedger
 	}
 	if state.ChainID != expectedChainID { return nil, ErrLedgerChainMismatch }
+	if state.EconomicPolicy != expectedPolicy { return nil, economics.ErrInvalidPolicy }
 	if state.GenesisHash!=expectedGenesisHash{return nil,ErrLedgerGenesisHashMismatch}
 	genesis := state.Blocks[0]
 	if genesis.Height != 0 || genesis.PreviousHash != "" || len(genesis.Transactions) != 0 || !genesis.VerifyHash() {
@@ -133,6 +135,7 @@ func recoverPersistentLedger(path string, expectedChainID string, expectedGenesi
 		ledger, err = NewLedgerForChain(expectedChainID, state.GenesisAllocations)
 		if err != nil { return nil, err }
 	}
+	ledger.economicPolicy=expectedPolicy
 	// The canonical ledger genesis must commit to the configured initial
 	// account state, not merely be any valid height-zero block.
 	if genesis.Hash != ledger.blocks[0].Hash { return nil, ErrPersistentLedger }
@@ -147,27 +150,32 @@ func recoverPersistentLedger(path string, expectedChainID string, expectedGenesi
 // OpenPersistentLedger creates a new ledger or strictly recovers an existing
 // one. Existing state is never silently replaced when corrupt or incompatible.
 func OpenPersistentLedger(path string, genesisAllocations map[string]uint64) (*PersistentLedger, error) {
-	return OpenPersistentLedgerForGenesis(path,"","",genesisAllocations)
+	return OpenPersistentLedgerForGenesisWithPolicy(path,"","",genesisAllocations,economics.NoIssuancePolicy())
 }
 
 // OpenPersistentLedgerForChain opens a ledger whose transaction signatures
 // are required to carry the configured chain identifier.
 func OpenPersistentLedgerForChain(path, chainID string, genesisAllocations map[string]uint64) (*PersistentLedger,error){
-	return OpenPersistentLedgerForGenesis(path,chainID,"",genesisAllocations)
+	return OpenPersistentLedgerForGenesisWithPolicy(path,chainID,"",genesisAllocations,economics.NoIssuancePolicy())
 }
 
 // OpenPersistentLedgerForGenesis binds JSON persistence to the exact genesis fingerprint.
 func OpenPersistentLedgerForGenesis(path,chainID,genesisHash string,genesisAllocations map[string]uint64)(*PersistentLedger,error){
-	if path == "" || (genesisHash!=""&&!validHashString(genesisHash)) { return nil, ErrPersistentLedger }
+	return OpenPersistentLedgerForGenesisWithPolicy(path,chainID,genesisHash,genesisAllocations,economics.NoIssuancePolicy())
+}
+
+func OpenPersistentLedgerForGenesisWithPolicy(path,chainID,genesisHash string,genesisAllocations map[string]uint64,policy economics.Policy)(*PersistentLedger,error){
+	if path == "" || (genesisHash!=""&&!validHashString(genesisHash)) || validateEconomicPolicyForGenesis(genesisAllocations,policy)!=nil { return nil, ErrPersistentLedger }
 	genesis := cloneAllocations(genesisAllocations)
 	var ledger *Ledger
 	var err error
 	_, err = os.Stat(path)
 	if err == nil {
-		ledger, err = recoverPersistentLedger(path, chainID, genesisHash, genesis)
+		ledger, err = recoverPersistentLedger(path, chainID, genesisHash, genesis, policy)
 	} else if errors.Is(err, os.ErrNotExist) {
 		err = nil
 		if chainID == "" { ledger = NewLedger(genesis) } else { ledger, err = NewLedgerForChain(chainID, genesis) }
+		if ledger!=nil { ledger.economicPolicy=policy }
 		if err == nil { err = persistLedgerState(path, persistentState(genesis, ledger,genesisHash)) }
 	}
 	if err != nil { return nil, err }
