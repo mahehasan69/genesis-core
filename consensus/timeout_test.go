@@ -229,3 +229,15 @@ func TestDurableTimeoutEquivocationEvidenceSurvivesRestart(t *testing.T) {
 		t.Fatalf("timeout equivocation evidence did not survive restart: %+v", got)
 	}
 }
+
+
+func TestTimeoutLockRequiresValidPrevoteQuorumProof(t *testing.T) {
+	keys, set := timeoutFixture(t, 4)
+	withoutProof := TimeoutMessage{ChainID:"timeout-test", Height:7, Round:2, LockedHash:"block-A", LockedRound:1}
+	if err := SignTimeout(&withoutProof, keys[0]); err == nil { t.Fatal("timeout with an unproven lock was signed") }
+	proof := signedLockProof(t, keys, 1, "block-A")
+	msg := signedTimeoutWithLockProof(t, keys[3], 2, "block-A", 1, proof)
+	if err := msg.Verify(set, "timeout-test", 7); err != nil { t.Fatalf("valid lock proof rejected: %v", err) }
+	msg.LockProof[0].Signature[0] ^= 0xff
+	if err := msg.Verify(set, "timeout-test", 7); err == nil { t.Fatal("tampered lock proof accepted") }
+}
