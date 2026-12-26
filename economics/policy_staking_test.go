@@ -37,9 +37,9 @@ func TestValidatorSelectionRejectsDuplicatesAndInvalidStake(t *testing.T){
 	pub:=make([]byte,32);pub[0]=1
 	_,err:=ValidatorSetFromStake([]ValidatorStake{{PublicKey:pub,SelfBond:1,TotalBonded:2},{PublicKey:pub,SelfBond:1,TotalBonded:2}},p)
 	if err==nil{t.Fatal("duplicate validator key accepted")}
-	_,_,err=ValidatorSetFromStake([]ValidatorStake{{PublicKey:pub,SelfBond:3,TotalBonded:2}},p)
+	_,err=ValidatorSetFromStake([]ValidatorStake{{PublicKey:pub,SelfBond:3,TotalBonded:2}},p)
 	if err==nil{t.Fatal("self bond above total stake accepted")}
-	_,_,err=ValidatorSetFromStake([]ValidatorStake{{PublicKey:pub,SelfBond:0,TotalBonded:2}},p)
+	_,err=ValidatorSetFromStake([]ValidatorStake{{PublicKey:pub,SelfBond:0,TotalBonded:2}},p)
 	if err!=ErrNoEligibleValidators{t.Fatalf("expected no eligible validators, got %v",err)}
 }
 
@@ -66,6 +66,6 @@ func TestValidatorSelectionRejectsAggregateStakeOverflow(t *testing.T){
 	p:=NoIssuancePolicy()
 	a:=make([]byte,32);a[0]=1
 	b:=make([]byte,32);b[0]=2
-	_,_,err:=ValidatorSetFromStake([]ValidatorStake{{PublicKey:a,SelfBond:1,TotalBonded:^uint64(0)},{PublicKey:b,SelfBond:1,TotalBonded:1}},p)
+	_,err:=ValidatorSetFromStake([]ValidatorStake{{PublicKey:a,SelfBond:1,TotalBonded:^uint64(0)},{PublicKey:b,SelfBond:1,TotalBonded:1}},p)
 	if err!=ErrArithmeticOverflow{t.Fatalf("expected aggregate stake overflow, got %v",err)}
 }
