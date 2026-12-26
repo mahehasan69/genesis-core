@@ -39,6 +39,7 @@ func TestRewardDistributionCreditsDelegatorsAndValidator(t *testing.T){
 	state,_,err:=state.Bond(owner,pub,60);if err!=nil{t.Fatal(err)}
 	state,_,err=state.Bond("delegator-b",pub,40);if err!=nil{t.Fatal(err)}
 	policy:=NoIssuancePolicy();policy.BlockReward=101;policy.MaxSupply=2000;policy.CommunityTaxPPM=100_000;policy.MaxCommissionPPM=100_000
+	state,err=state.SetValidatorCommission(owner,pub,100_000,policy);if err!=nil{t.Fatal(err)}
 	next,changes,distribution,err:=state.DistributeBlockReward(policy,1000,[]RewardShare{{PublicKey:pub,Power:100,CommissionPPM:100_000}});if err!=nil{t.Fatal(err)}
 	if distribution.TotalMinted!=101||next.MintedSupply!=101{t.Fatal("block reward not counted as issuance")}
 	if changes.Credits[owner]!=58||changes.Credits["delegator-b"]!=32{t.Fatalf("wrong reward credits: %+v",changes.Credits)}
