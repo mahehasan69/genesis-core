@@ -38,7 +38,7 @@ var (
 	boltGenesisValidatorsKey = []byte("genesis_validators")
 )
 
-const boltLedgerSchemaVersion uint64 = 17
+const boltLedgerSchemaVersion uint64 = 18
 
 // LedgerStore is the read/write surface shared by the JSON prototype and the
 // embedded database implementation.
