@@ -146,3 +146,13 @@ func (p Proposal) Verify(set *ValidatorSet, chainID string, height uint64) error
 	}
 	return nil
 }
+
+func (e ProposalEquivocationEvidence) Verify(set *ValidatorSet, chainID string, height uint64) error {
+	a, b := e.First, e.Second
+	if a.Verify(set, chainID, height) != nil || b.Verify(set, chainID, height) != nil ||
+		a.Round != b.Round || string(a.ProposerPublicKey) != string(b.ProposerPublicKey) ||
+		a.BlockHash == b.BlockHash {
+		return ErrInvalidProposal
+	}
+	return nil
+}
