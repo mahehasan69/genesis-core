@@ -50,7 +50,7 @@ func ValidatorSetFromStake(stakes []ValidatorStake, policy Policy) ([]SelectedVa
 	for _,stake:=range candidates{
 		power:=stake.TotalBonded
 		if policy.MaxPowerPerValidator>0 && power>policy.MaxPowerPerValidator{power=policy.MaxPowerPerValidator}
-		if power==0{return nil,nil,ErrInvalidStake}
+		if power==0{return nil,ErrInvalidStake}
 		pub:=append(ed25519.PublicKey(nil),stake.PublicKey...)
 		selected=append(selected,SelectedValidator{PublicKey:hex.EncodeToString(pub),Power:power,SelfBond:stake.SelfBond,TotalBonded:stake.TotalBonded,CommissionPPM:stake.CommissionPPM})
 	}
