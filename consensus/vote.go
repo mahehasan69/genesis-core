@@ -102,6 +102,10 @@ func (s *ValidatorSet) HasQuorum(votes []Vote, chainID string, height, round uin
 
 func (e EquivocationEvidence) Verify(set *ValidatorSet, chainID string, height uint64) error {
 	a, b := e.First, e.Second
+	if len(e.ValidatorSet)>0 {
+		snapshot,err:=NewValidatorSet(e.ValidatorSet)
+		if err!=nil||snapshot.Fingerprint()!=set.Fingerprint()||e.ValidatorSetFingerprint!=set.Fingerprint(){return ErrInvalidVote}
+	}
 	if set == nil || a.Verify(set) != nil || b.Verify(set) != nil ||
 		a.ChainID != chainID || b.ChainID != chainID ||
 		a.Height != height || b.Height != height ||
