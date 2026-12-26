@@ -45,3 +45,9 @@ Economic state exposes strict one-block height advancement. A caller advances th
 Until canonical execution is integrated, the mempool and block producer explicitly reject non-transfer economic actions. This prevents signed staking transactions from being admitted or accidentally treated as ordinary transfers.
 
 A genesis fingerprint helper now commits every economics-policy field (validator limits, self-bond, unbonding duration, slash parameters, issuance, supply cap, community tax, commission and governance thresholds) alongside chain ID, allocations, validator set and fee policy. It rejects invalid policies and requires the maximum supply to leave room for at least one configured block reward. The helper is available to genesis tooling; existing chain initialization has not yet switched to it.
+
+## Node configuration and status
+
+New node configurations now include the full economic policy in their genesis fingerprint. The `genesis init` command exposes flags for validator limits, self-bond, unbonding, slash rates and burn split, block reward, community tax, commission ceiling, maximum supply, and governance deposit/quorum/pass/voting/timelock settings. Changing any policy field changes the genesis fingerprint, so nodes with different tokenomics cannot join the same configured network. Older configuration files without an economic-policy field remain readable using the legacy fingerprint path.
+
+The node opens `economics.json` as an experimental sidecar store and exposes `GET /economics/status` with staking/governance roots and totals. The endpoint explicitly reports `canonical: false` and `integration_status: experimental-sidecar`; these values are not yet block-finalized or synchronized by P2P.
