@@ -154,3 +154,8 @@ Applications should treat the persisted validator-set fingerprint and activation
 ### Offline validator transition catch-up (v4.13)
 
 Validators that miss membership changes can request a bounded history of committed transition records from an authenticated peer. Each record carries a block header, commit certificate, and next validator set; the receiver verifies the certificate and transition sequentially against its current set before the application callback persists and activates it. Applications provide `LoadValidatorTransitions` and `ProcessValidatorSetTransition`, and can request from a chosen peer or all connected peers. The P2P service does not own the durable archive; transition acknowledgements, automatic retry scheduling, and multi-peer history reconciliation remain future hardening work.
+
+
+### Nil prevote and precommit handling (v5.0 foundations)
+
+Consensus votes now support signed nil prevotes and nil precommits (an empty `BlockHash`). A nil-prevote quorum causes the validator driver to emit a nil precommit; nil precommit quorum never creates a lock or commits a block. `Driver.PrevoteNil` provides the local signing path, and the signer journal and durable consensus recovery preserve nil decisions without allowing a conflicting later vote. This is an incremental BFT foundation, not a claim that the consensus protocol is complete or formally proven.
