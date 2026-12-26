@@ -592,3 +592,65 @@ func TestProposalEquivocationEvidenceRelaysAcrossAuthenticatedPeers(t *testing.T
 		t.Fatal("proposal equivocation evidence did not reach downstream peer")
 	}
 }
+
+
+func TestValidatorAutomaticallyRelaysDetectedProposalEquivocation(t *testing.T) {
+	const chainID="automatic-proposal-evidence"
+	keys:=make([]ed25519.PrivateKey,4)
+	validators:=make([]consensus.Validator,4)
+	for i:=range keys{
+		pub,priv:=keyPair(t)
+		keys[i]=priv
+		validators[i]=consensus.Validator{PublicKey:pub,Power:1}
+	}
+	set,err:=consensus.NewValidatorSet(validators)
+	if err!=nil{t.Fatal(err)}
+	proposer:=set.Proposer(1,0)
+	proposerIndex:=-1
+	for i,key:=range keys{if string(key.Public().(ed25519.PublicKey))==string(proposer.PublicKey){proposerIndex=i;break}}
+	if proposerIndex<0{t.Fatal("proposer key not found")}
+	validatorIndex:=(proposerIndex+1)%len(keys)
+	driver,err:=consensus.OpenDriver(consensus.DriverConfig{
+		ChainID:chainID,Height:1,ValidatorSet:set,PrivateKey:keys[validatorIndex],
+		EnginePath:filepath.Join(t.TempDir(),"engine.json"),
+		SignerJournalPath:filepath.Join(t.TempDir(),"signer.jsonl"),
+		ValidateBlock:func(string)error{return nil},
+	})
+	if err!=nil{t.Fatal(err)}
+	defer driver.Close()
+
+	_,senderKey:=keyPair(t)
+	sender,err:=NewNode(chainID,senderKey,nil);if err!=nil{t.Fatal(err)}
+	_,validatorTransportKey:=keyPair(t)
+	validatorNode,err:=NewNode(chainID,validatorTransportKey,nil);if err!=nil{t.Fatal(err)}
+	_,observerKey:=keyPair(t)
+	observer,err:=NewNode(chainID,observerKey,nil);if err!=nil{t.Fatal(err)}
+	if _,err=NewService(ServiceConfig{Node:sender,Validators:set});err!=nil{t.Fatal(err)}
+	if _,err=NewService(ServiceConfig{
+		Node:validatorNode,Validators:set,
+		ProcessProposal:func(p consensus.Proposal)(*consensus.Vote,error){
+			vote,err:=driver.HandleProposal(p)
+			if err!=nil{return nil,err}
+			return &vote,nil
+		},
+		LoadProposalEvidence:driver.ProposalEvidence,
+	});err!=nil{t.Fatal(err)}
+	received:=make(chan consensus.ProposalEquivocationEvidence,1)
+	if _,err=NewService(ServiceConfig{Node:observer,Validators:set,ProcessProposalEvidence:func(e consensus.ProposalEquivocationEvidence)error{received<-e;return nil}});err!=nil{t.Fatal(err)}
+	for _,node:=range []*Node{sender,validatorNode,observer}{if err:=node.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}}
+	defer sender.Close();defer validatorNode.Close();defer observer.Close()
+	if err:=sender.Connect(validatorNode.Addr());err!=nil{t.Fatal(err)}
+	if err:=validatorNode.Connect(observer.Addr());err!=nil{t.Fatal(err)}
+	first:=consensus.Proposal{ChainID:chainID,Height:1,Round:0,BlockHash:"block-A",ValidRound:-1}
+	second:=consensus.Proposal{ChainID:chainID,Height:1,Round:0,BlockHash:"block-B",ValidRound:-1}
+	if err:=consensus.SignProposal(&first,keys[proposerIndex]);err!=nil{t.Fatal(err)}
+	if err:=consensus.SignProposal(&second,keys[proposerIndex]);err!=nil{t.Fatal(err)}
+	if err:=sender.BroadcastProposal(first);err!=nil{t.Fatal(err)}
+	if err:=sender.BroadcastProposal(second);err!=nil{t.Fatal(err)}
+	select{
+	case evidence:=<-received:
+		if evidence.First.BlockHash!="block-A"||evidence.Second.BlockHash!="block-B"{t.Fatal("automatic evidence has wrong proposals")}
+	case <-time.After(4*time.Second):
+		t.Fatal("validator did not relay automatically detected proposer equivocation")
+	}
+}
