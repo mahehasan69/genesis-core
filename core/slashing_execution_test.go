@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/binary"
+	"encoding/json"
 	"path/filepath"
 	"testing"
 
@@ -39,6 +40,12 @@ func TestCanonicalBlockExecutionAppliesDoubleSignSlashing(t *testing.T){
 	balanceBeforeReport:=ledger.Account(AccountID(validatorPub)).Balance
 	report:=Transaction{Nonce:1}
 	if err:=report.SignDoubleSignReportForChain(reporterPriv,chainID,evidence,1000,0);err!=nil{t.Fatal(err)}
+	tamperedEvidence:=evidence
+	tamperedEvidence.Second.BlockHash="cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	tamperedPayload,err:=json.Marshal(tamperedEvidence);if err!=nil{t.Fatal(err)}
+	invalidReport:=Transaction{Version:TransactionVersionEvidence,Action:ActionReportDoubleSign,ChainID:chainID,FeeCapPerUnit:1000,Sender:reporterPub,Recipient:validatorPub,Amount:1,Nonce:1,Payload:tamperedPayload}
+	invalidReport.Signature=ed25519.Sign(reporterPriv,invalidReport.signingBytes())
+	if err:=invalidReport.Verify();err==nil{t.Fatal("signed transaction with invalid double-sign proof passed transaction admission")}
 	if _,err:=DefaultFeePolicy().Quote(report,EstimateResourceUnits(report));err!=nil{t.Fatalf("evidence fee quote: %v",err)}
 	if _,err:=economicOperationsFromTransactions([]Transaction{report});err!=nil{t.Fatalf("evidence staking parse: %v",err)}
 	if _,err:=governanceOperationsFromTransactions([]Transaction{report});err!=nil{t.Fatalf("evidence governance parse: %v",err)}
