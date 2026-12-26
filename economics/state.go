@@ -8,12 +8,12 @@ import (
 )
 
 type State struct {
-	Height uint64
-	Delegations map[string]map[string]uint64 // owner account ID -> validator public-key hex -> active stake
-	Unbondings []UnbondingEntry
-	CommunityPool uint64
-	MintedSupply uint64
-	BurnedSupply uint64
+	Height uint64 `json:"height"`
+	Delegations map[string]map[string]uint64 `json:"delegations"` // owner account ID -> validator public-key hex -> active stake
+	Unbondings []UnbondingEntry `json:"unbondings"`
+	CommunityPool uint64 `json:"community_pool"`
+	MintedSupply uint64 `json:"minted_supply"`
+	BurnedSupply uint64 `json:"burned_supply"`
 }
 
 type BalanceChanges struct {
