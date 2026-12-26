@@ -40,6 +40,8 @@ func readNodeKey(path string) (ed25519.PrivateKey,error) {
 }
 
 func Open(cfg Config) (*Runtime,error) {
+	expectedGenesis,genesisErr:=calculateConfigGenesisHash(cfg)
+	if genesisErr!=nil||cfg.GenesisHash==""||cfg.GenesisHash!=expectedGenesis{return nil,ErrInvalidConfig}
 	if cfg.ChainID=="" || cfg.GenesisHash=="" || cfg.DataDir=="" {return nil,ErrInvalidConfig}
 	genesisHash, hashErr := calculateConfigGenesisHash(cfg)
 	if hashErr != nil || genesisHash != cfg.GenesisHash { return nil,ErrInvalidConfig }
