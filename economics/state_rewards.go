@@ -31,7 +31,7 @@ func (s State) SlashValidator(validator []byte,ratePPM,burnPPM uint32)(State,Sla
 		}
 	}
 	if total==0{return State{},SlashResult{},ErrInvalidStake}
-	slashed,remaining,err:=SlashAmount(total,ratePPM);if err!=nil{return State{},SlashResult{},err}
+	slashed,_,err:=SlashAmount(total,ratePPM);if err!=nil{return State{},SlashResult{},err}
 	if slashed==0{return next,SlashResult{},nil}
 	sort.Slice(positions,func(i,j int)bool{
 		if positions[i].owner!=positions[j].owner{return positions[i].owner<positions[j].owner}
