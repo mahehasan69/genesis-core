@@ -286,3 +286,48 @@ func TestGovernanceProposalVotingAndActivationAreCanonicalBlockState(t *testing.
 	if ledger.Account(AccountID(alicePub)).Balance<=9_800{t.Fatal("proposal deposit was not refunded after activation")}
 	if ledger.Blocks()[5].Header().EconomicStateRoot!=ledger.EconomicStateRoot(){t.Fatal("block header does not commit canonical governance state")}
 }
+
+func TestCanonicalGovernanceStateRecoversFromJSONAndBolt(t *testing.T) {
+	alicePub,alicePriv,_,_:=economicTestKeys(t)
+	bobPub,bobPriv,_,_:=economicTestKeys(t)
+	chainID:="genesis-governance-recovery"
+	policy:=economics.NoIssuancePolicy()
+	policy.GovernanceDeposit=10
+	policy.GovernanceVotingBlocks=2
+	policy.GovernanceQuorumPPM=500_000
+	policy.GovernancePassPPM=600_000
+	policy.GovernanceTimelockBlocks=2
+	genesis:=map[string]uint64{AccountID(alicePub):10_000,AccountID(bobPub):10_000}
+	applyFixture:=func(t *testing.T,ledger LedgerStore)string{
+		t.Helper()
+		producer:=BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:alicePub,FeePolicy:DefaultFeePolicy()}
+		aliceBond:=Transaction{Recipient:alicePub,Amount:100,Nonce:1}
+		if err:=aliceBond.SignEconomicForChain(alicePriv,chainID,ActionBond,1000,0);err!=nil{t.Fatal(err)}
+		bobBond:=Transaction{Recipient:bobPub,Amount:100,Nonce:1}
+		if err:=bobBond.SignEconomicForChain(bobPriv,chainID,ActionBond,1000,0);err!=nil{t.Fatal(err)}
+		block,err:=producer.Produce([]Transaction{aliceBond,bobBond},1);if err!=nil{t.Fatal(err)}
+		if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
+		payload:=[]byte("upgrade-proposal:parameter=42")
+		proposal:=Transaction{Nonce:2}
+		if err:=proposal.SignGovernanceForChain(alicePriv,chainID,ActionSubmitProposal,alicePub,10,payload,1000,0);err!=nil{t.Fatal(err)}
+		block,err=producer.Produce([]Transaction{proposal},2);if err!=nil{t.Fatal(err)}
+		if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
+		return ledger.EconomicStateRoot()
+	}
+	t.Run("json",func(t *testing.T){
+		path:=filepath.Join(t.TempDir(),"governance.json")
+		ledger,err:=OpenPersistentLedgerForGenesisWithPolicy(path,chainID,"",genesis,policy);if err!=nil{t.Fatal(err)}
+		root:=applyFixture(t,ledger)
+		reopened,err:=OpenPersistentLedgerForGenesisWithPolicy(path,chainID,"",genesis,policy);if err!=nil{t.Fatal(err)}
+		if reopened.EconomicStateRoot()!=root||reopened.Height()!=2{t.Fatal("JSON recovery lost canonical governance commitment")}
+	})
+	t.Run("bolt",func(t *testing.T){
+		path:=filepath.Join(t.TempDir(),"governance.db")
+		ledger,err:=OpenBoltLedgerForGenesisWithEconomicPolicy(path,chainID,"",genesis,policy);if err!=nil{t.Fatal(err)}
+		root:=applyFixture(t,ledger)
+		if err=ledger.Close();err!=nil{t.Fatal(err)}
+		reopened,err:=OpenBoltLedgerForGenesisWithEconomicPolicy(path,chainID,"",genesis,policy);if err!=nil{t.Fatal(err)}
+		defer reopened.Close()
+		if reopened.EconomicStateRoot()!=root||reopened.Height()!=2{t.Fatal("bbolt recovery lost canonical governance commitment")}
+	})
+}
