@@ -56,7 +56,7 @@ func economicRootAtHeight(height uint64)string{state:=economics.NewState();state
 
 func (b Block) Header() BlockHeader {
 	economicRoot:=b.EconomicStateRoot
-	if economicRoot==""{economicRoot=emptyEconomicStateRoot()}
+	if economicRoot==""{economicRoot=economicRootAtHeight(b.Height)}
 	return BlockHeader{Height:b.Height,PreviousHash:b.PreviousHash,Timestamp:b.Timestamp,
 		TransactionCount:uint32(len(b.Transactions)),TransactionRoot:transactionMerkleRoot(b.Transactions),ReceiptRoot:blockReceiptRoot(b),
 		Hash:b.Hash,GenesisStateRoot:b.GenesisStateRoot,ProducerPublicKey:append([]byte(nil),b.ProducerPublicKey...),
