@@ -134,7 +134,7 @@ func (s *Store) Append(entry lightclient.FinalizedHeader) error {
 		}
 		return ErrFinalityConflict
 	}
-	if height!=s.latestHeight+1{return ErrFinalityGap}
+	if s.latestHeight==^uint64(0) || height!=s.latestHeight+1{return ErrFinalityGap}
 	candidate:=append(cloneEntries(s.entries),cloneEntries([]lightclient.FinalizedHeader{entry})[0])
 	if err:=lightclient.VerifyFinalizedHeaderChainWithTransitions(candidate,s.cfg.TrustedHeight,s.cfg.TrustedHash,s.cfg.ChainID,s.cfg.InitialValidatorSet);err!=nil{return fmt.Errorf("%w: %v",ErrInvalidState,err)}
 	if err:=s.persist(candidate);err!=nil{return err}
