@@ -55,6 +55,7 @@ type ServiceConfig struct {
 	OnConsensusCommit func(consensus.Action) error
 	ProcessTimeout func(consensus.TimeoutMessage) error
 	ProcessTimeoutEvidence func(consensus.TimeoutEquivocationEvidence) error
+	LoadTimeoutEvidence func() []consensus.TimeoutEquivocationEvidence
 	LoadProposalEvidence func() []consensus.ProposalEquivocationEvidence
 	ProcessProposalEvidence func(consensus.ProposalEquivocationEvidence) error
 	LoadVoteEvidence func() []consensus.EquivocationEvidence
@@ -335,7 +336,12 @@ func (s *Service) handle(m Message) {
 		// socket fan-out and durable fsyncs must not prevent this connection from
 		// reading the other validators' timeout messages.
 		go func() {
-			if s.cfg.ProcessTimeout != nil { _ = s.cfg.ProcessTimeout(timeout) }
+			if s.cfg.ProcessTimeout != nil {
+				if processErr := s.cfg.ProcessTimeout(timeout); errors.Is(processErr, consensus.ErrEquivocation) && s.cfg.LoadTimeoutEvidence != nil {
+					evidence := s.cfg.LoadTimeoutEvidence()
+					if len(evidence) > 0 { _ = s.BroadcastTimeoutEvidence(evidence[len(evidence)-1]) }
+				}
+			}
 			_ = s.cfg.Node.Broadcast(m.Type, timeout)
 		}()
 	case MessageVote:
