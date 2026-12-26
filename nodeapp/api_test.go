@@ -154,3 +154,20 @@ func TestEconomicStatusEndpointLabelsSidecarAsNonCanonical(t *testing.T){
 	if err=json.Unmarshal(recorder.Body.Bytes(),&response);err!=nil{t.Fatal(err)}
 	if response["canonical"]!=false||response["integration_status"]!="experimental-sidecar"||response["bonded_stake"]!=float64(75)||response["height"]!=float64(1){t.Fatalf("unexpected economics status: %+v",response)}
 }
+
+
+func TestNodeStatusIncludesCanonicalEconomicStateRoot(t *testing.T){
+	dir:=t.TempDir()
+	configPath:=filepath.Join(dir,"genesis.json")
+	cfg:=Config{ChainID:"economic-root-status",DataDir:filepath.Join(dir,"node"),ListenAddress:"127.0.0.1:0",APIAddress:"127.0.0.1:0",PoolCapacity:10,GenesisAllocations:map[string]uint64{},DevMode:true}
+	if err:=Init(configPath,cfg);err!=nil{t.Fatal(err)}
+	cfg,err:=Load(configPath);if err!=nil{t.Fatal(err)}
+	runtime,err:=Open(cfg);if err!=nil{t.Fatal(err)}
+	defer runtime.Close()
+	recorder:=httptest.NewRecorder()
+	NewAPIServer(runtime).handler().ServeHTTP(recorder,httptest.NewRequest(http.MethodGet,"/status",nil))
+	if recorder.Code!=http.StatusOK{t.Fatalf("status endpoint returned %d: %s",recorder.Code,recorder.Body.String())}
+	var status Status
+	if err=json.Unmarshal(recorder.Body.Bytes(),&status);err!=nil{t.Fatal(err)}
+	if status.EconomicStateRoot==""||status.EconomicStateRoot!=runtime.Ledger.EconomicStateRoot(){t.Fatal("status did not report canonical economic state root")}
+}
