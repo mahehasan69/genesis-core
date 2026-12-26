@@ -95,7 +95,10 @@ func (g *SignerGuard) Close()error{
 // SignTimeout durably records the local validator's timeout decision before
 // returning its signature. A validator cannot later sign a conflicting timeout
 // context at the same height and round.
-func (g *SignerGuard) SignTimeout(height, round uint64, lockedHash string, lockedRound int64) (TimeoutMessage, error) {
+func (g *SignerGuard) SignTimeout(height, round uint64, lockedHash string, lockedRound int64) (TimeoutMessage, error) { return g.SignTimeoutWithProof(height, round, lockedHash, lockedRound, nil) }
+
+// SignTimeoutWithProof durably records and signs the exact quorum-backed lock proof.
+func (g *SignerGuard) SignTimeoutWithProof(height, round uint64, lockedHash string, lockedRound int64, lockProof []Vote) (TimeoutMessage, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.closed { return TimeoutMessage{}, ErrSignerClosed }
@@ -114,7 +117,8 @@ func (g *SignerGuard) SignTimeout(height, round uint64, lockedHash string, locke
 		if err = g.file.Sync(); err != nil { return TimeoutMessage{}, err }
 		g.decisions[k] = decisionValue
 	}
-	m := TimeoutMessage{ChainID:g.chainID, Height:height, Round:round, LockedRound:lockedRound, LockedHash:lockedHash}
+	m := TimeoutMessage{ChainID:g.chainID, Height:height, Round:round, LockedRound:lockedRound, LockedHash:lockedHash, LockProof:make([]Vote,len(lockProof))}
+	for i, vote := range lockProof { m.LockProof[i] = cloneVote(vote) }
 	if err := SignTimeout(&m, g.privateKey); err != nil { return TimeoutMessage{}, err }
 	return m, nil
 }
