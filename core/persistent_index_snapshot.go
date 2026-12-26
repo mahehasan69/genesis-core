@@ -31,6 +31,11 @@ func (p *PersistentLedger) rebuildIndexesLocked() {
 	}
 }
 
+func (p *PersistentLedger) EconomicStateRoot()string{
+	p.mu.Lock();defer p.mu.Unlock()
+	return p.ledger.EconomicStateRoot()
+}
+
 func (p *PersistentLedger) Height() uint64 {
 	p.mu.Lock()
 	defer p.mu.Unlock()
