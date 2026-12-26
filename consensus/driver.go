@@ -206,9 +206,9 @@ func (d *Driver) Snapshot() RoundSnapshot { return d.engine.Snapshot() }
 func (d *Driver) ProposalEvidence() []ProposalEquivocationEvidence { return d.engine.ProposalEvidence() }
 func (d *Driver) VoteEvidence() []EquivocationEvidence {
 	out:=d.engine.Evidence()
-	if d.cfg.Validators==nil{return out}
-	fingerprint:=d.cfg.Validators.Fingerprint()
-	for i:=range out{out[i].ValidatorSet=d.cfg.Validators.Validators();out[i].ValidatorSetFingerprint=fingerprint}
+	if d.set==nil{return out}
+	fingerprint:=d.set.Fingerprint()
+	for i:=range out{out[i].ValidatorSet=d.set.Validators();out[i].ValidatorSetFingerprint=fingerprint}
 	return out
 }
 
