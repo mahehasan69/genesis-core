@@ -141,7 +141,7 @@ func OpenBoltLedgerForGenesisWithEconomicPolicyAndValidators(path,chainID,genesi
 	var policyErr error
 	if chainID==""{if len(validators)>0{return nil,ErrInvalidGenesisConfig};initialLedger,policyErr=NewLedgerWithEconomicPolicy(genesisAllocations,policy)}else{initialLedger,policyErr=NewLedgerForChainWithEconomicPolicyAndValidators(chainID,genesisAllocations,policy,validators)}
 	if policyErr!=nil{return nil,policyErr}
-	if genesisHash!=""{expected,hashErr:=CalculateGenesisHashWithEconomicPolicy(chainID,genesisAllocations,validators,DefaultFeePolicy(),policy);if hashErr!=nil||expected!=genesisHash{return nil,ErrGenesisMismatch}}
+	if genesisHash!=""&&chainID!=""{expected,hashErr:=CalculateGenesisHashWithEconomicPolicy(chainID,genesisAllocations,validators,DefaultFeePolicy(),policy);if hashErr!=nil||expected!=genesisHash{return nil,ErrGenesisMismatch}}
 	if path=="" || len(chainID)>256 || (genesisHash!=""&&!validHashString(genesisHash)) { return nil,ErrPersistentLedger }
 	dir:=filepath.Dir(path)
 	if err:=os.MkdirAll(dir,0700);err!=nil{return nil,err}
