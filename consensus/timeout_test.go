@@ -241,3 +241,19 @@ func TestTimeoutLockRequiresValidPrevoteQuorumProof(t *testing.T) {
 	msg.LockProof[0].Signature[0] ^= 0xff
 	if err := msg.Verify(set, "timeout-test", 7); err == nil { t.Fatal("tampered lock proof accepted") }
 }
+
+
+func TestEquivalentLockProofRetryIsNotTimeoutEquivocation(t *testing.T) {
+	keys, set := timeoutFixture(t, 4)
+	engine, err := NewRoundEngine("timeout-test",7,set)
+	if err != nil { t.Fatal(err) }
+	proofA := signedLockProof(t,keys[:3],0,"block-A")
+	proofB := signedLockProof(t,[]ed25519.PrivateKey{keys[0],keys[1],keys[3]},0,"block-A")
+	first := signedTimeoutWithLockProof(t,keys[3],1,"block-A",0,proofA)
+	second := signedTimeoutWithLockProof(t,keys[3],1,"block-A",0,proofB)
+	if _,_,err := engine.AddTimeout(first); err != nil { t.Fatal(err) }
+	if _,_,err := engine.AddTimeout(second); err != ErrDuplicateVote {
+		t.Fatalf("equivalent lock report should be a duplicate, not equivocation: %v",err)
+	}
+	if len(engine.TimeoutEvidence()) != 0 { t.Fatal("equivalent lock proofs created false equivocation evidence") }
+}
