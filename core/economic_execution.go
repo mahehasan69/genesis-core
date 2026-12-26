@@ -147,6 +147,9 @@ func (l *Ledger) economicTransitionForTransactions(transactions []Transaction,he
 	if err!=nil||currentRoot!=l.EconomicStateRoot(){return economics.State{},economics.BalanceChanges{},ErrInvalidBlock}
 	initialSupply,err:=genesisInitialSupply(l.genesisAllocations)
 	if err!=nil{return economics.State{},economics.BalanceChanges{},err}
+	evidenceItems,err:=doubleSignEvidenceFromTransactions(transactions,l.chainID,height)
+	if err!=nil{return economics.State{},economics.BalanceChanges{},err}
+	for _,evidence:=range evidenceItems{expected:=l.validatorSetFingerprintAtHeight(evidence.First.Height);if expected==""||expected!=evidence.ValidatorSetFingerprint{return economics.State{},economics.BalanceChanges{},economics.ErrInvalidDoubleSignEvidence}}
 	return economicStateForTransactions(l.economicState,l.economicPolicy,l.chainID,height,initialSupply,transactions)
 }
 
