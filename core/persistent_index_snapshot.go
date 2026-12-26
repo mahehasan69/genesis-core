@@ -85,7 +85,7 @@ func (p *PersistentLedger) ExportSnapshot(path string) error {
 	defer p.mu.Unlock()
 	if p.poisoned { return ErrPersistentLedgerUnavailable }
 	if path=="" || path==p.path { return ErrSnapshotPath }
-	return persistLedgerState(path,persistentState(p.genesis,p.ledger))
+	return persistLedgerState(path,persistentState(p.genesis,p.ledger,p.genesisHash))
 }
 
 // ImportSnapshot validates the complete history and state root before creating
@@ -97,12 +97,17 @@ func ImportSnapshot(snapshotPath,destination string,genesis map[string]uint64) (
 // ImportSnapshotForChain imports only a snapshot whose persisted chain ID and
 // genesis allocations match the requested destination network.
 func ImportSnapshotForChain(snapshotPath,destination,chainID string,genesis map[string]uint64) (*PersistentLedger,error) {
-	if snapshotPath=="" || destination=="" || snapshotPath==destination { return nil,ErrSnapshotPath }
+	return ImportSnapshotForGenesis(snapshotPath,destination,chainID,"",genesis)
+}
+
+// ImportSnapshotForGenesis also verifies the snapshot's immutable genesis fingerprint.
+func ImportSnapshotForGenesis(snapshotPath,destination,chainID,genesisHash string,genesis map[string]uint64)(*PersistentLedger,error){
+	if snapshotPath=="" || destination=="" || snapshotPath==destination || (genesisHash!=""&&!validHashString(genesisHash)) { return nil,ErrSnapshotPath }
 	if _,err:=os.Stat(destination); err==nil { return nil,fmt.Errorf("destination already exists") } else if !errors.Is(err,os.ErrNotExist) { return nil,err }
-	ledger,err:=recoverPersistentLedger(snapshotPath,chainID,cloneAllocations(genesis))
+	ledger,err:=recoverPersistentLedger(snapshotPath,chainID,genesisHash,cloneAllocations(genesis))
 	if err!=nil { return nil,err }
-	if err=persistLedgerState(destination,persistentState(genesis,ledger));err!=nil{return nil,err}
-	return OpenPersistentLedgerForChain(destination,chainID,genesis)
+	if err=persistLedgerState(destination,persistentState(genesis,ledger,genesisHash));err!=nil{return nil,err}
+	return OpenPersistentLedgerForGenesis(destination,chainID,genesisHash,genesis)
 }
 
 func (p *PersistentLedger) ReceiptByTxID(id string) (TransactionReceipt,error) {
