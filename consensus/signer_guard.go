@@ -102,7 +102,10 @@ func (g *SignerGuard) SignTimeoutWithProof(height, round uint64, lockedHash stri
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.closed { return TimeoutMessage{}, ErrSignerClosed }
-	if height == 0 || lockedRound < -1 || (lockedRound == -1 && lockedHash != "") || (lockedRound >= 0 && (lockedHash == "" || uint64(lockedRound) > round)) { return TimeoutMessage{}, ErrInvalidTimeout }
+	if height == 0 || lockedRound < -1 || (lockedRound == -1 && (lockedHash != "" || len(lockProof) != 0)) || (lockedRound >= 0 && (lockedHash == "" || len(lockProof) == 0 || uint64(lockedRound) > round)) { return TimeoutMessage{}, ErrInvalidTimeout }
+	for i, vote := range lockProof {
+		if vote.ChainID != g.chainID || vote.Height != height || vote.Round != uint64(lockedRound) || vote.Step != Prevote || vote.BlockHash != lockedHash || len(vote.ValidatorPublicKey) != ed25519.PublicKeySize || len(vote.Signature) != ed25519.SignatureSize || (i > 0 && string(lockProof[i-1].ValidatorPublicKey) >= string(vote.ValidatorPublicKey)) { return TimeoutMessage{}, ErrInvalidTimeout }
+	}
 	const marker = "__GENESIS_TIMEOUT__"
 	decisionValue := timeoutDecisionValue(lockedRound, lockedHash)
 	k := signerDecisionKey(height, round, TimeoutStep)
