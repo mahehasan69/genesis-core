@@ -32,8 +32,9 @@ through the mempool. Bond admission reserves the bond amount and fee.
   minted, and burned compartments.
 - JSON and bbolt ledgers reconstruct canonical staking state by replaying
   validated block history after restart.
-- The bbolt node ledger is opened with the economic policy bound to the
-  genesis fingerprint, including its unbonding delay.
+- JSON and bbolt ledgers persist and verify the economic policy bound to the
+  genesis fingerprint, including its unbonding delay. The node runtime opens
+  bbolt with that exact policy.
 
 ## CLI
 
@@ -58,6 +59,9 @@ node transaction endpoint. Set `GENESIS_WALLET_PASSWORD` before running it.
   governance store. They are not yet atomic with canonical account/staking
   execution and are not activated by consensus.
 - Slashing evidence is not yet executed by canonical block transitions.
+- Staking changes do not automatically rewrite the active consensus validator
+  set; validator activation still requires the separate certificate-backed
+  validator-transition protocol and application-controlled handoff.
 - The current node's manual `produce` endpoint is development-only. This work
   does not make the network production-ready or establish BFT safety under
   hostile network conditions.
