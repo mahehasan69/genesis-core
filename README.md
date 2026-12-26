@@ -169,3 +169,8 @@ Timeout messages that report a lock now carry the signed prevote quorum that est
 ### Local lock enforcement across timeout subsets (v5.2)
 
 Validators can collect different valid timeout-message subsets, so proposals are not forced to carry byte-identical certificates. Each node must have advanced with a verified timeout certificate for the prior round, verify the proposal's included certificate, and preserve its own durable lock. A conflicting proposal remains rejected unless it carries the required later-round prevote quorum. Tests cover alternate valid subsets and lock enforcement after durable restart.
+
+
+### Atomic timeout state transitions (v5.2)
+
+Timeout message aggregation and certificate application now stage changes before publishing them. Invalid lock combinations, conflicting local timeout decisions, and round overflow cannot leave partially merged timeout state. Regression tests cover rollback and atomicity. See [Timeout State Atomicity v5.2](docs/TIMEOUT-STATE-ATOMICITY-v5.2.md). This is a reliability improvement, not a claim of production BFT safety.
