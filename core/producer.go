@@ -69,7 +69,7 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 		quote:=FeeQuote{ResourceUnits:units}
 		if p.ChainID!="" { quote,err=p.FeePolicy.Quote(tx,units);if err!=nil{return Block{},err} }
 		totalDebit:=quote.EstimatedFee
-		if (tx.Action==ActionTransfer&&!self)||tx.Action==ActionBond { if math.MaxUint64-totalDebit<tx.Amount{return Block{},ErrFeeOverflow};totalDebit+=tx.Amount }
+		if tx.Action==ActionTransfer&&!self { if math.MaxUint64-totalDebit<tx.Amount{return Block{},ErrFeeOverflow};totalDebit+=tx.Amount }
 		if sender.Balance<totalDebit{return Block{},ErrInsufficientFunds}
 		if tx.Action==ActionTransfer&&!self&&math.MaxUint64-recipient.Balance<tx.Amount{return Block{},ErrInvalidAmount}
 		producerID:=AccountID(p.ProducerPublicKey)
@@ -97,8 +97,7 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 		sender.Balance-=totalDebit
 		sender.Nonce=tx.Nonce
 		if tx.Action==ActionTransfer&&!self { recipient.Balance+=tx.Amount }
-		if tx.Action==ActionWithdraw { if math.MaxUint64-sender.Balance<tx.Amount{return Block{},ErrFeeOverflow};sender.Balance+=tx.Amount }
-		if quote.PriorityFee>0 {
+				if quote.PriorityFee>0 {
 			if producerID==senderID { sender.Balance+=quote.PriorityFee } else if tx.Action==ActionTransfer&&producerID==recipientID&&!self { recipient.Balance+=quote.PriorityFee } else { producer.Balance+=quote.PriorityFee;accounts[producerID]=producer }
 		}
 		if tx.Action==ActionTransfer&&!self { accounts[recipientID]=recipient }
@@ -106,6 +105,31 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 		if self { receipt.RecipientBalanceAfter=sender.Balance } else if tx.Action==ActionTransfer { receipt.RecipientBalanceAfter=recipient.Balance }
 		receipts=append(receipts,receipt)
 		accounts[senderID]=sender
+	}
+	bondDebits:=make(map[string]uint64)
+	withdrawCredits:=make(map[string]uint64)
+	for _,tx:=range transactions {
+		owner:=AccountID(tx.Sender)
+		switch tx.Action {
+		case ActionBond:
+			if math.MaxUint64-bondDebits[owner]<tx.Amount{return Block{},ErrFeeOverflow}
+			bondDebits[owner]+=tx.Amount
+		case ActionWithdraw:
+			if math.MaxUint64-withdrawCredits[owner]<tx.Amount{return Block{},ErrFeeOverflow}
+			withdrawCredits[owner]+=tx.Amount
+		}
+	}
+	for owner,amount:=range bondDebits {
+		account:=accounts[owner]
+		if account.Balance<amount{return Block{},ErrInsufficientFunds}
+		account.Balance-=amount
+		accounts[owner]=account
+	}
+	for owner,amount:=range withdrawCredits {
+		account:=accounts[owner]
+		if math.MaxUint64-account.Balance<amount{return Block{},ErrFeeOverflow}
+		account.Balance+=amount
+		accounts[owner]=account
 	}
 	for index,tx:=range transactions {
 		if tx.Action==ActionTransfer { continue }
