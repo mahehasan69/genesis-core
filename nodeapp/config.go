@@ -84,6 +84,7 @@ func Init(configPath string, cfg Config) error {
 	if cfg.ChainID=="" || cfg.DataDir=="" || configPath=="" { return ErrInvalidConfig }
 	if cfg.GenesisAllocations == nil { cfg.GenesisAllocations = map[string]uint64{} }
 	if cfg.EconomicPolicy.MaxValidators==0 { cfg.EconomicPolicy=economics.NoIssuancePolicy() }
+	if _,policyErr:=core.NewLedgerForChainWithEconomicPolicy(cfg.ChainID,cfg.GenesisAllocations,cfg.EconomicPolicy);policyErr!=nil{return policyErr}
 	genesisHash, hashErr := calculateConfigGenesisHash(cfg)
 	if hashErr != nil { return ErrInvalidConfig }
 	if cfg.GenesisHash != "" && cfg.GenesisHash != genesisHash { return ErrInvalidConfig }
