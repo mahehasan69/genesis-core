@@ -29,6 +29,7 @@ const (
 	ActionBond
 	ActionUnbond
 	ActionWithdraw
+	ActionSetCommission
 )
 
 type Transaction struct {
@@ -92,12 +93,12 @@ func (tx Transaction) Verify() error {
 	if tx.Version == TransactionVersionLegacy && (tx.ChainID != "" || tx.FeeCapPerUnit != 0 || tx.TipPerUnit != 0) { return ErrInvalidFeeFields }
 	if tx.Version == TransactionVersionFeeAware && (tx.ChainID != "" || tx.TipPerUnit > tx.FeeCapPerUnit) { return ErrInvalidFeeFields }
 	if tx.Version == TransactionVersionChainBound && (tx.ChainID == "" || len(tx.ChainID) > 256 || tx.TipPerUnit > tx.FeeCapPerUnit) { return ErrInvalidFeeFields }
-	if tx.Version == TransactionVersionEconomic && (tx.ChainID == "" || len(tx.ChainID) > 256 || tx.TipPerUnit > tx.FeeCapPerUnit || tx.Action > ActionWithdraw) { return ErrInvalidFeeFields }
+	if tx.Version == TransactionVersionEconomic && (tx.ChainID == "" || len(tx.ChainID) > 256 || tx.TipPerUnit > tx.FeeCapPerUnit || tx.Action > ActionSetCommission) { return ErrInvalidFeeFields }
 	if tx.Version != TransactionVersionEconomic && tx.Action != ActionTransfer { return ErrInvalidFeeFields }
 	if len(tx.Sender) != ed25519.PublicKeySize || len(tx.Recipient) != ed25519.PublicKeySize {
 		return ErrInvalidPublicKey
 	}
-	if tx.Amount == 0 {
+	if tx.Amount == 0 && tx.Action != ActionSetCommission {
 		return ErrInvalidAmount
 	}
 	if len(tx.Signature) != ed25519.SignatureSize || !ed25519.Verify(ed25519.PublicKey(tx.Sender), tx.signingBytes(), tx.Signature) {
@@ -145,11 +146,11 @@ func (tx *Transaction) SignForChain(privateKey ed25519.PrivateKey, chainID strin
 
 
 // SignEconomicForChain creates a chain-bound transaction whose action is
-// included in its signature. Bond/unbond/withdraw use Recipient as the
-// validator public key; ordinary transfers use ActionTransfer.
+// included in its signature. Bond/unbond/withdraw/commission use Recipient as the
+// validator public key; commission Amount is parts per million.
 func (tx *Transaction) SignEconomicForChain(privateKey ed25519.PrivateKey,chainID string,action TransactionAction,feeCapPerUnit,tipPerUnit uint64)error{
 	if len(privateKey)!=ed25519.PrivateKeySize{return ErrInvalidSignature}
-	if chainID==""||len(chainID)>256||tipPerUnit>feeCapPerUnit||action>ActionWithdraw{return ErrInvalidFeeFields}
+	if chainID==""||len(chainID)>256||tipPerUnit>feeCapPerUnit||action>ActionSetCommission{return ErrInvalidFeeFields}
 	tx.Version=TransactionVersionEconomic
 	tx.Action=action
 	tx.ChainID=chainID
