@@ -7,6 +7,17 @@ import (
 	"sort"
 )
 
+// JailRecord is the canonical, consensus-committed suspension record for a validator.
+// EvidenceID binds the suspension to the offence that caused it; UnjailedAtHeight
+// remains zero until a valid self-authorized unjail action is committed.
+type JailRecord struct {
+	ValidatorPublicKey string `json:"validator_public_key"`
+	EvidenceID string `json:"evidence_id"`
+	JailedAtHeight uint64 `json:"jailed_at_height"`
+	JailedUntilHeight uint64 `json:"jailed_until_height"`
+	UnjailedAtHeight uint64 `json:"unjailed_at_height,omitempty"`
+}
+
 type State struct {
 	Governance GovernanceState `json:"governance"`
 	Height uint64 `json:"height"`
