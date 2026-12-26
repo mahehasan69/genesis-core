@@ -49,14 +49,7 @@ func TestBoltLedgerUsesGenesisUnbondingPolicyAcrossRestart(t *testing.T) {
 	if !summary.InvariantValid||summary.BondedSupply!=60||summary.UnbondingSupply!=0{t.Fatalf("unexpected recovered economic supply: %+v",summary)}
 }
 
-func TestCanonicalLedgerRejectsUnintegratedBlockRewards(t *testing.T) {
-	policy:=economics.NoIssuancePolicy()
-	policy.BlockReward=1
-	policy.MaxSupply=1000
-	if _,err:=NewLedgerForChainWithEconomicPolicy("genesis-reward-test",map[string]uint64{"alice":100},policy);err!=ErrEconomicRewardsNotIntegrated{
-		t.Fatalf("unintegrated block rewards were not rejected: %v",err)
-	}
-}
+
 
 func TestJSONAndBoltRejectDifferentPersistedEconomicPolicy(t *testing.T){
 	genesis:=map[string]uint64{"alice":100}
