@@ -1,0 +1,125 @@
+package economics
+
+import (
+	"crypto/ed25519"
+	"encoding/hex"
+	"math"
+	"sort"
+)
+
+type State struct {
+	Height uint64
+	Delegations map[string]map[string]uint64 // owner account ID -> validator public-key hex -> active stake
+	Unbondings []UnbondingEntry
+	CommunityPool uint64
+	MintedSupply uint64
+	BurnedSupply uint64
+}
+
+type BalanceChanges struct {
+	Debits map[string]uint64
+	Credits map[string]uint64
+}
+
+type SlashResult struct {
+	TotalSlashed uint64
+	Burned uint64
+	Community uint64
+}
+
+func NewState() State {
+	return State{Delegations:make(map[string]map[string]uint64),Unbondings:[]UnbondingEntry{}}
+}
+
+func (s State) clone() State {
+	out:=s
+	out.Delegations=make(map[string]map[string]uint64,len(s.Delegations))
+	for owner,positions:=range s.Delegations{
+		copyPositions:=make(map[string]uint64,len(positions))
+		for validator,amount:=range positions{copyPositions[validator]=amount}
+		out.Delegations[owner]=copyPositions
+	}
+	out.Unbondings=make([]UnbondingEntry,len(s.Unbondings))
+	for i,item:=range s.Unbondings{out.Unbondings[i]=item;out.Unbondings[i].ValidatorPublicKey=append(ed25519.PublicKey(nil),item.ValidatorPublicKey...)}
+	return out
+}
+
+func (s State) Bond(owner string,validator ed25519.PublicKey,amount uint64)(State,BalanceChanges,error){
+	if owner==""||len(validator)!=ed25519.PublicKeySize||amount==0{return State{},BalanceChanges{},ErrInvalidStake}
+	next:=s.clone();key:=hex.EncodeToString(validator)
+	if next.Delegations[owner]==nil{next.Delegations[owner]=make(map[string]uint64)}
+	current:=next.Delegations[owner][key]
+	if math.MaxUint64-current<amount{return State{},BalanceChanges{},ErrArithmeticOverflow}
+	next.Delegations[owner][key]=current+amount
+	return next,BalanceChanges{Debits:map[string]uint64{owner:amount},Credits:map[string]uint64{}},nil
+}
+
+func (s State) Unbond(owner string,validator ed25519.PublicKey,amount,height,delay uint64)(State,error){
+	if owner==""||len(validator)!=ed25519.PublicKeySize||amount==0{return State{},ErrInvalidStake}
+	next:=s.clone();key:=hex.EncodeToString(validator)
+	positions:=next.Delegations[owner]
+	if positions==nil||positions[key]<amount{return State{},ErrInvalidStake}
+	entry,err:=NewUnbondingEntry(owner,validator,amount,height,delay);if err!=nil{return State{},err}
+	positions[key]-=amount
+	if positions[key]==0{delete(positions,key)}
+	if len(positions)==0{delete(next.Delegations,owner)}
+	next.Unbondings=append(next.Unbondings,entry)
+	sort.Slice(next.Unbondings,func(i,j int)bool{
+		if next.Unbondings[i].ReleaseHeight!=next.Unbondings[j].ReleaseHeight{return next.Unbondings[i].ReleaseHeight<next.Unbondings[j].ReleaseHeight}
+		if next.Unbondings[i].Owner!=next.Unbondings[j].Owner{return next.Unbondings[i].Owner<next.Unbondings[j].Owner}
+		return hex.EncodeToString(next.Unbondings[i].ValidatorPublicKey)<hex.EncodeToString(next.Unbondings[j].ValidatorPublicKey)
+	})
+	return next,nil
+}
+
+func (s State) Withdraw(owner string,validator ed25519.PublicKey,height uint64)(State,BalanceChanges,error){
+	if owner==""||len(validator)!=ed25519.PublicKeySize{return State{},BalanceChanges{},ErrInvalidStake}
+	next:=s.clone();key:=hex.EncodeToString(validator);var total uint64
+	remaining:=make([]UnbondingEntry,0,len(next.Unbondings))
+	for _,entry:=range next.Unbondings{
+		if entry.Owner==owner&&hex.EncodeToString(entry.ValidatorPublicKey)==key&&entry.Withdrawable(height){
+			if math.MaxUint64-total<entry.Amount{return State{},BalanceChanges{},ErrArithmeticOverflow}
+			total+=entry.Amount
+		}else{remaining=append(remaining,entry)}
+	}
+	if total==0{return State{},BalanceChanges{},ErrInvalidStake}
+	next.Unbondings=remaining
+	return next,BalanceChanges{Debits:map[string]uint64{},Credits:map[string]uint64{owner:total}},nil
+}
+
+func (s State) PowerForOwner(owner string)(uint64,error){
+	var total uint64
+	for _,amount:=range s.Delegations[owner]{if math.MaxUint64-total<amount{return 0,ErrArithmeticOverflow};total+=amount}
+	return total,nil
+}
+
+func (s State) ValidatorStakes(commissions map[string]uint32)([]ValidatorStake,error){
+	totals:=make(map[string]uint64)
+	self:=make(map[string]uint64)
+	for owner,positions:=range s.Delegations{
+		for validator,amount:=range positions{
+			if math.MaxUint64-totals[validator]<amount{return nil,ErrArithmeticOverflow}
+			totals[validator]+=amount
+			if owner==validator{if math.MaxUint64-self[validator]<amount{return nil,ErrArithmeticOverflow};self[validator]+=amount}
+		}
+	}
+	keys:=make([]string,0,len(totals));for key:=range totals{keys=append(keys,key)};sort.Strings(keys)
+	out:=make([]ValidatorStake,0,len(keys))
+	for _,key:=range keys{
+		pub,err:=hex.DecodeString(key);if err!=nil||len(pub)!=ed25519.PublicKeySize{return nil,ErrInvalidStake}
+		out=append(out,ValidatorStake{PublicKey:ed25519.PublicKey(pub),SelfBond:self[key],TotalBonded:totals[key],CommissionPPM:commissions[key]})
+	}
+	return out,nil
+}
+
+func (s State) TotalBonded()(uint64,error){
+	var total uint64
+	for _,positions:=range s.Delegations{for _,amount:=range positions{if math.MaxUint64-total<amount{return 0,ErrArithmeticOverflow};total+=amount}}
+	return total,nil
+}
+
+func (s State) TotalUnbonding()(uint64,error){
+	var total uint64
+	for _,entry:=range s.Unbondings{if math.MaxUint64-total<entry.Amount{return 0,ErrArithmeticOverflow};total+=entry.Amount}
+	return total,nil
+}
