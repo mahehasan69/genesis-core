@@ -68,6 +68,13 @@ func (l *Ledger) Blocks() []Block {
 	return out
 }
 
+// ValidateBlock runs the exact canonical state-transition checks on a private
+// ledger copy without mutating the live ledger.
+func (l *Ledger) ValidateBlock(block Block) error {
+	if l==nil{return ErrInvalidBlock}
+	return cloneLedger(l).ApplyBlock(block)
+}
+
 // ApplyBlock validates a complete state transition before publishing any
 // account, receipt, or block changes. All storage backends replay this path.
 func (l *Ledger) ApplyBlock(block Block) error {
