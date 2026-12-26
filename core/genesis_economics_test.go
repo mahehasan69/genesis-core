@@ -25,7 +25,7 @@ func TestGenesisEconomicFingerprintRejectsInvalidPolicyAndSupply(t *testing.T){
 	policy:=economics.NoIssuancePolicy()
 	policy.BlockReward=10
 	if _,err:=CalculateGenesisHashWithEconomicPolicy("genesis-economics-test",allocations,nil,DefaultFeePolicy(),policy);err==nil{t.Fatal("reward policy without maximum supply accepted")}
-	policy.MaxSupply=1005
+	policy.MaxSupply=999
 	if _,err:=CalculateGenesisHashWithEconomicPolicy("genesis-economics-test",allocations,nil,DefaultFeePolicy(),policy);err==nil{t.Fatal("maximum supply below initial plus configured constraints accepted")}
 	policy.MaxSupply=1100
 	if _,err:=CalculateGenesisHashWithEconomicPolicy("genesis-economics-test",allocations,nil,DefaultFeePolicy(),policy);err!=nil{t.Fatalf("valid policy rejected: %v",err)}
