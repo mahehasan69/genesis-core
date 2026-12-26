@@ -501,7 +501,7 @@ func (s *Service) SendValidatorTransitionHistory(peerID string, fromHeaderHeight
 // RetryValidatorTransitionCatchUp rate-limits history discovery to one request per maintenance interval.
 func (s *Service) RetryValidatorTransitionCatchUp() error {
 	s.transitionMu.Lock()
-	if time.Since(s.lastTransitionRequest) < 0 { s.transitionMu.Unlock(); return nil }
+	if !s.lastTransitionRequest.IsZero() && time.Since(s.lastTransitionRequest) < 10*time.Second { s.transitionMu.Unlock(); return nil }
 	s.lastTransitionRequest = time.Now()
 	s.transitionMu.Unlock()
 	return s.RequestValidatorTransitionHistoryFromPeers()
