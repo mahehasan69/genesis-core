@@ -42,7 +42,7 @@ func (p Policy) Validate(initialSupply uint64) error {
 		uint64(p.CommunityTaxPPM)>PartsPerMillion || uint64(p.MaxCommissionPPM)>PartsPerMillion {
 		return ErrInvalidPolicy
 	}
-	if p.BlockReward>0 && (p.MaxSupply==0 || p.MaxSupply<initialSupply) { return ErrInvalidPolicy }
+	if p.BlockReward>0 && (p.MaxSupply==0 || p.MaxSupply<initialSupply || p.MaxSupply-initialSupply<p.BlockReward) { return ErrInvalidPolicy }
 	if p.MaxSupply>0 && p.MaxSupply<initialSupply { return ErrInvalidPolicy }
 	if p.GovernanceDeposit==0 {
 		if p.GovernanceVotingBlocks!=0 || p.GovernanceQuorumPPM!=0 || p.GovernancePassPPM!=0 || p.GovernanceTimelockBlocks!=0 { return ErrInvalidPolicy }
