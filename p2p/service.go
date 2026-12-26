@@ -22,6 +22,8 @@ const (
 	MessageSyncStatus = "sync_status"
 	MessageTimeoutEvidence = "consensus_timeout_evidence"
 	MessageProposalEvidence = "consensus_proposal_evidence"
+	MessageVoteEvidence = "consensus_vote_evidence"
+	MessageCommitCertificate = "consensus_commit_certificate"
 	MessageValidatorSetTransition = "validator_set_transition"
 	MessageValidatorTransitionRequest = "validator_transition_request"
 	MessageValidatorTransitionBatch = "validator_transition_batch"
@@ -55,6 +57,10 @@ type ServiceConfig struct {
 	ProcessTimeoutEvidence func(consensus.TimeoutEquivocationEvidence) error
 	LoadProposalEvidence func() []consensus.ProposalEquivocationEvidence
 	ProcessProposalEvidence func(consensus.ProposalEquivocationEvidence) error
+	LoadVoteEvidence func() []consensus.EquivocationEvidence
+	ProcessVoteEvidence func(consensus.EquivocationEvidence) error
+	LoadCommitCertificate func(height uint64, blockHash string) (consensus.CommitCertificate,error)
+	ProcessCommitCertificate func(consensus.CommitCertificate) error
 	ProcessValidatorSetTransition func(*consensus.ValidatorSet, core.BlockHeader, consensus.CommitCertificate, consensus.ValidatorSetTransition) error
 	// LoadValidatorTransitions returns committed transition records in ascending header-height order.
 	LoadValidatorTransitions func(fromHeaderHeight uint64, limit int) ([]ValidatorSetTransitionRecord, error)
@@ -188,7 +194,7 @@ func payloadID(kind string, raw json.RawMessage) string {
 }
 
 func (s *Service) handle(m Message) {
-	if m.Type==MessageTransaction || m.Type==MessageBlock || m.Type==MessageProposal || m.Type==MessageVote || m.Type==MessageTimeout || m.Type==MessageTimeoutEvidence || m.Type==MessageProposalEvidence {
+	if m.Type==MessageTransaction || m.Type==MessageBlock || m.Type==MessageProposal || m.Type==MessageVote || m.Type==MessageTimeout || m.Type==MessageTimeoutEvidence || m.Type==MessageProposalEvidence || m.Type==MessageVoteEvidence || m.Type==MessageCommitCertificate {
 		id:=payloadID(m.Type,m.Payload)
 		if !s.remember(id) { return }
 	}
@@ -282,6 +288,17 @@ func (s *Service) handle(m Message) {
 		s.transitionMu.Unlock()
 		_ = s.cfg.Node.SendToPeer(m.From, MessageValidatorTransitionAck, ack)
 		go func(){ _ = s.cfg.Node.Broadcast(m.Type,message) }()
+	case MessageVoteEvidence:
+		var evidence consensus.EquivocationEvidence
+		if json.Unmarshal(m.Payload, &evidence) != nil || evidence.Verify(s.validatorSet(), s.cfg.Node.chainID, evidence.First.Height) != nil { return }
+		if s.cfg.ProcessVoteEvidence != nil && s.cfg.ProcessVoteEvidence(evidence) != nil { return }
+		go func() { _ = s.cfg.Node.Broadcast(MessageVoteEvidence, evidence) }()
+	case MessageCommitCertificate:
+		var certificate consensus.CommitCertificate
+		set := s.validatorSet()
+		if json.Unmarshal(m.Payload, &certificate) != nil || set == nil || certificate.Verify(set) != nil || certificate.ChainID != s.cfg.Node.chainID { return }
+		if s.cfg.ProcessCommitCertificate != nil && s.cfg.ProcessCommitCertificate(certificate) != nil { return }
+		go func() { _ = s.cfg.Node.Broadcast(MessageCommitCertificate, certificate) }()
 	case MessageProposalEvidence:
 		var evidence consensus.ProposalEquivocationEvidence
 		if json.Unmarshal(m.Payload, &evidence) != nil || evidence.Verify(s.validatorSet(), s.cfg.Node.chainID, evidence.First.Height) != nil { return }
@@ -316,8 +333,17 @@ func (s *Service) handle(m Message) {
 		if s.cfg.ProcessVote != nil {
 			out, action, err := s.cfg.ProcessVote(vote)
 			if err != nil && !errors.Is(err, consensus.ErrEquivocation) && !errors.Is(err, consensus.ErrDuplicateVote) && !errors.Is(err, consensus.ErrAlreadyCommitted) { return }
-			if action.Kind == consensus.ActionCommit && s.cfg.OnConsensusCommit != nil {
-				_ = s.cfg.OnConsensusCommit(action)
+			if errors.Is(err, consensus.ErrEquivocation) && s.cfg.LoadVoteEvidence != nil {
+				evidence := s.cfg.LoadVoteEvidence()
+				if len(evidence) > 0 { go s.BroadcastVoteEvidence(evidence[len(evidence)-1]) }
+			}
+			if action.Kind == consensus.ActionCommit {
+				if s.cfg.OnConsensusCommit != nil { _ = s.cfg.OnConsensusCommit(action) }
+				if s.cfg.LoadCommitCertificate != nil {
+					if certificate, certErr := s.cfg.LoadCommitCertificate(action.Height, action.BlockHash); certErr == nil {
+						go func() { _ = s.BroadcastCommitCertificate(certificate) }()
+					}
+				}
 			}
 			// Preserve received-vote then generated-vote relay order, without
 			// blocking the socket reader while peers fan out their own votes.
@@ -485,6 +511,17 @@ func (s *Service) BroadcastTimeout(timeout consensus.TimeoutMessage) error {
  
 // BroadcastTimeoutEvidence relays cryptographically verifiable timeout
 // equivocation evidence. Any authenticated peer may report evidence.
+
+func (s *Service) BroadcastVoteEvidence(evidence consensus.EquivocationEvidence) error {
+	if evidence.Verify(s.validatorSet(), s.cfg.Node.chainID, evidence.First.Height) != nil { return ErrInvalidPayload }
+	return s.cfg.Node.Broadcast(MessageVoteEvidence, evidence)
+}
+
+func (s *Service) BroadcastCommitCertificate(certificate consensus.CommitCertificate) error {
+	set := s.validatorSet()
+	if set == nil || certificate.ChainID != s.cfg.Node.chainID || certificate.Verify(set) != nil { return ErrInvalidPayload }
+	return s.cfg.Node.Broadcast(MessageCommitCertificate, certificate)
+}
 
 func (s *Service) BroadcastProposalEvidence(evidence consensus.ProposalEquivocationEvidence) error {
 	if evidence.Verify(s.validatorSet(), s.cfg.Node.chainID, evidence.First.Height) != nil { return ErrInvalidPayload }
