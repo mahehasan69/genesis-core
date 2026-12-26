@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 	"github.com/mahehasan69/genesis-core/core"
+	"github.com/mahehasan69/genesis-core/economics"
 )
 
 func TestOperatorAPIRejectsNonLoopbackBind(t *testing.T) {
@@ -135,4 +136,21 @@ func TestReadOnlyChainQueryEndpoints(t *testing.T) {
 	lowRecorder := httptest.NewRecorder()
 	api.handler().ServeHTTP(lowRecorder,httptest.NewRequest(http.MethodPost,"/fee-quote",bytes.NewReader(lowBody)))
 	if lowRecorder.Code != http.StatusBadRequest { t.Fatalf("underpriced transaction fee quote returned %d",lowRecorder.Code) }
+}
+
+
+func TestEconomicStatusEndpointLabelsSidecarAsNonCanonical(t *testing.T){
+	store,err:=economics.OpenStore(filepath.Join(t.TempDir(),"economics.json"));if err!=nil{t.Fatal(err)}
+	validator:=make(ed25519.PublicKey,ed25519.PublicKeySize);validator[0]=1
+	if err=store.Apply(func(staking economics.State,governance economics.GovernanceState)(economics.State,economics.GovernanceState,error){
+		next,_,err:=staking.Bond("owner",validator,75);if err!=nil{return economics.State{},economics.GovernanceState{},err}
+		next,err=next.AdvanceHeight(1);return next,governance,err
+	});err!=nil{t.Fatal(err)}
+	api:=NewAPIServer(&Runtime{Economics:store})
+	recorder:=httptest.NewRecorder()
+	api.handler().ServeHTTP(recorder,httptest.NewRequest(http.MethodGet,"/economics/status",nil))
+	if recorder.Code!=http.StatusOK{t.Fatalf("economics status returned %d: %s",recorder.Code,recorder.Body.String())}
+	var response map[string]any
+	if err=json.Unmarshal(recorder.Body.Bytes(),&response);err!=nil{t.Fatal(err)}
+	if response["canonical"]!=false||response["integration_status"]!="experimental-sidecar"||response["bonded_stake"]!=float64(75)||response["height"]!=float64(1){t.Fatalf("unexpected economics status: %+v",response)}
 }
