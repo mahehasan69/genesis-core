@@ -31,6 +31,9 @@ type Vote struct {
 	Signature []byte
 }
 
+// IsNil reports whether this vote is a signed nil prevote or nil precommit.
+func (v Vote) IsNil() bool { return v.BlockHash == "" }
+
 func appendField(dst []byte, value []byte) []byte {
 	var n [4]byte
 	binary.BigEndian.PutUint32(n[:], uint32(len(value)))
