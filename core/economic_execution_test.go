@@ -125,3 +125,38 @@ func TestBlockProducerDoesNotSpendWithdrawalCreditBeforeBlockSettlement(t *testi
 	}
 	if ledger.Height()!=3||ledger.Account(AccountID(ownerPub)).Balance!=80{t.Fatal("rejected candidate mutated canonical state")}
 }
+
+func TestCanonicalLedgerMintsAndDistributesValidatorRewards(t *testing.T) {
+	ownerPub,ownerPriv,_,_:=economicTestKeys(t)
+	chainID:="genesis-validator-rewards"
+	policy:=economics.NoIssuancePolicy()
+	policy.BlockReward=100
+	policy.MaxSupply=10_100
+	policy.CommunityTaxPPM=100_000
+	policy.MaxCommissionPPM=100_000
+	ledger,err:=NewLedgerForChainWithEconomicPolicy(chainID,map[string]uint64{AccountID(ownerPub):10_000},policy)
+	if err!=nil{t.Fatal(err)}
+	producer:=BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:ownerPub,FeePolicy:DefaultFeePolicy()}
+	if _,err=producer.Produce(nil,1);err!=economics.ErrNoEligibleValidators{t.Fatalf("reward was produced without an eligible validator: %v",err)}
+
+	bond:=Transaction{Recipient:ownerPub,Amount:1000,Nonce:1}
+	if err:=bond.SignEconomicForChain(ownerPriv,chainID,ActionBond,1000,0);err!=nil{t.Fatal(err)}
+	block,err:=producer.Produce([]Transaction{bond},1)
+	if err!=nil{t.Fatalf("produce reward block: %v",err)}
+	if err=ledger.ApplyBlock(block);err!=nil{t.Fatalf("apply reward block: %v",err)}
+	if ledger.Account(AccountID(ownerPub)).Balance!=9010{t.Fatalf("validator reward balance mismatch: %+v",ledger.Account(AccountID(ownerPub)))}
+	state:=ledger.EconomicStateSnapshot()
+	if state.MintedSupply!=100||state.CommunityPool!=10{t.Fatalf("reward state mismatch: %+v",state)}
+	summary,err:=ledger.SupplySummary();if err!=nil{t.Fatal(err)}
+	if !summary.InvariantValid||summary.InitialSupply!=10_000||summary.MintedSupply!=100||summary.BurnedSupply!=80||
+		summary.BondedSupply!=1000||summary.CommunityPool!=10||summary.CirculatingSupply!=10_020{
+		t.Fatalf("reward supply invariant mismatch: %+v",summary)
+	}
+	execution,err:=ledger.ExecutionSummary(1);if err!=nil{t.Fatal(err)}
+	if execution.BlockRewardMinted!=100{t.Fatalf("execution summary omitted block reward: %+v",execution)}
+
+	if _,err=producer.Produce(nil,2);err!=economics.ErrMaximumSupplyExceeded{
+		t.Fatalf("block reward exceeded max supply or was not rejected: %v",err)
+	}
+	if ledger.Height()!=1{t.Fatal("rejected reward block changed canonical state")}
+}
