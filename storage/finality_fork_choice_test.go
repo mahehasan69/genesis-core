@@ -27,7 +27,16 @@ func forkValidatorFixture(t *testing.T) (*consensus.ValidatorSet, []ed25519.Priv
 
 func certifiedForkFixture(t *testing.T, blocks []core.Block, chainID string, set *consensus.ValidatorSet, keys []ed25519.PrivateKey) FinalizedHistory {
 	t.Helper()
-	history := FinalizedHistory{Blocks: blocks, Certificates: make(map[uint64]consensus.CommitCertificate), ValidatorSets: make(map[uint64]*consensus.ValidatorSet)}
+	history := FinalizedHistory{
+		Blocks: blocks,
+		Certificates: make(map[uint64]consensus.CommitCertificate),
+		ValidatorSets: make(map[uint64]*consensus.ValidatorSet),
+		ValidateBlock: func(parent, block core.Block) error {
+			if block.PreviousHash != parent.Hash || block.Height != parent.Height+1 { return ErrBrokenChain }
+			for _, tx := range block.Transactions { if err := tx.Verify(); err != nil { return err } }
+			return nil
+		},
+	}
 	for _, block := range blocks[1:] {
 		var votes []consensus.Vote
 		for i := 0; i < 3; i++ {
