@@ -74,6 +74,7 @@ func (tx Transaction) signingBytes() []byte {
 
 func (tx *Transaction) Sign(privateKey ed25519.PrivateKey) error {
 	tx.Version = TransactionVersionLegacy
+	tx.Action = ActionTransfer
 	tx.ChainID = ""
 	tx.FeeCapPerUnit = 0
 	tx.TipPerUnit = 0
@@ -117,6 +118,7 @@ func (tx *Transaction) SignFeeAware(privateKey ed25519.PrivateKey, feeCapPerUnit
 	tx.ChainID = ""
 	if tipPerUnit>feeCapPerUnit { return ErrInvalidFeeFields }
 	tx.Version=TransactionVersionFeeAware
+	tx.Action=ActionTransfer
 	tx.FeeCapPerUnit=feeCapPerUnit
 	tx.TipPerUnit=tipPerUnit
 	tx.Sender=append([]byte(nil),privateKey.Public().(ed25519.PublicKey)...)
@@ -131,6 +133,7 @@ func (tx *Transaction) SignForChain(privateKey ed25519.PrivateKey, chainID strin
 	if len(privateKey) != ed25519.PrivateKeySize { return ErrInvalidSignature }
 	if chainID == "" || len(chainID) > 256 || tipPerUnit > feeCapPerUnit { return ErrInvalidFeeFields }
 	tx.Version = TransactionVersionChainBound
+	tx.Action = ActionTransfer
 	tx.ChainID = chainID
 	tx.FeeCapPerUnit = feeCapPerUnit
 	tx.TipPerUnit = tipPerUnit
