@@ -47,3 +47,5 @@ go vet ./...
 ## Scope
 
 This provides transaction inclusion proofs, not transaction non-inclusion proofs, receipt proofs, validator-set proofs, block-header light-client verification or consensus finality verification. Those remain separate protocol milestones.
+
+The block header was subsequently extended with a domain-separated `EconomicStateRoot` commitment. The v8 block hash commits this root alongside transaction and receipt roots. Current canonical execution carries forward the empty economic-state root and rejects unexecuted changes; see [Economic Framework v6.0](ECONOMIC-FRAMEWORK-v6.0.md).
