@@ -8,6 +8,7 @@ import (
  "errors"
  "fmt"
  "os"
+ "sort"
  "sync"
 )
 
@@ -95,19 +96,26 @@ func (g *SignerGuard) Close()error{
 // SignTimeout durably records the local validator's timeout decision before
 // returning its signature. A validator cannot later sign a conflicting timeout
 // context at the same height and round.
-func (g *SignerGuard) SignTimeout(height, round uint64, lockedHash string, lockedRound int64) (TimeoutMessage, error) { return g.SignTimeoutWithProof(height, round, lockedHash, lockedRound, nil) }
+func (g *SignerGuard) SignTimeout(height, round uint64, lockedHash string, lockedRound int64) (TimeoutMessage, error) { return g.SignTimeoutWithProof(height, round, lockedHash, lockedRound, nil, nil) }
 
 // SignTimeoutWithProof durably records and signs the exact quorum-backed lock proof.
-func (g *SignerGuard) SignTimeoutWithProof(height, round uint64, lockedHash string, lockedRound int64, lockProof []Vote) (TimeoutMessage, error) {
+func (g *SignerGuard) SignTimeoutWithProof(height, round uint64, lockedHash string, lockedRound int64, lockProof []Vote, set *ValidatorSet) (TimeoutMessage, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.closed { return TimeoutMessage{}, ErrSignerClosed }
 	if height == 0 || lockedRound < -1 || (lockedRound == -1 && (lockedHash != "" || len(lockProof) != 0)) || (lockedRound >= 0 && (lockedHash == "" || len(lockProof) == 0 || uint64(lockedRound) > round)) { return TimeoutMessage{}, ErrInvalidTimeout }
+	lockProof = append([]Vote(nil), lockProof...)
+	sort.Slice(lockProof, func(i,j int) bool { return string(lockProof[i].ValidatorPublicKey) < string(lockProof[j].ValidatorPublicKey) })
 	seenProofSigners := make(map[string]struct{}, len(lockProof))
 	for _, vote := range lockProof {
 		id := string(vote.ValidatorPublicKey)
 		if vote.ChainID != g.chainID || vote.Height != height || vote.Round != uint64(lockedRound) || vote.Step != Prevote || vote.BlockHash != lockedHash || len(vote.ValidatorPublicKey) != ed25519.PublicKeySize || len(vote.Signature) != ed25519.SignatureSize { return TimeoutMessage{}, ErrInvalidTimeout }
 		if _, exists := seenProofSigners[id]; exists { return TimeoutMessage{}, ErrInvalidTimeout }; seenProofSigners[id] = struct{}{}
+	}
+	if lockedRound >= 0 {
+		if set == nil { return TimeoutMessage{}, ErrInvalidTimeout }
+		ok, err := set.HasQuorum(lockProof, g.chainID, height, uint64(lockedRound), Prevote, lockedHash)
+		if err != nil || !ok { return TimeoutMessage{}, ErrInvalidTimeout }
 	}
 	const marker = "__GENESIS_TIMEOUT__"
 	decisionValue := timeoutDecisionValue(lockedRound, lockedHash)
