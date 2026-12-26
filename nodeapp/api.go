@@ -65,10 +65,28 @@ func (a *APIServer) handler() http.Handler {
 			_,legacyGovernance,storeErr:=a.runtime.Economics.Snapshot()
 			if storeErr==nil{legacySidecarAvailable=true;legacyProposalCount=len(legacyGovernance.Proposals)}
 		}
-		writeJSON(w,map[string]any{"canonical_staking":true,"canonical_governance":true,"integration_status":"staking-and-governance-canonical","height":a.runtime.Ledger.Height(),"staking_root":stakingRoot,"governance_root":governanceRoot,"bonded_stake":bonded,"unbonding_stake":unbonding,"community_pool":staking.CommunityPool,"minted_supply":staking.MintedSupply,"burned_supply":staking.BurnedSupply,"proposals":proposalCount,"legacy_sidecar_available":legacySidecarAvailable,"legacy_sidecar_proposals":legacyProposalCount,"required_proposal_deposit":a.runtime.Config.EconomicPolicy.GovernanceDeposit})
+		writeJSON(w,map[string]any{"canonical_staking":true,"canonical_governance":true,"integration_status":"staking-and-governance-canonical","height":a.runtime.Ledger.Height(),"staking_root":stakingRoot,"governance_root":governanceRoot,"bonded_stake":bonded,"unbonding_stake":unbonding,"community_pool":staking.CommunityPool,"minted_supply":staking.MintedSupply,"burned_supply":staking.BurnedSupply,"slashing_records":len(staking.SlashRecords),"proposals":proposalCount,"legacy_sidecar_available":legacySidecarAvailable,"legacy_sidecar_proposals":legacyProposalCount,"required_proposal_deposit":a.runtime.Config.EconomicPolicy.GovernanceDeposit})
 	})
 
 
+	mux.HandleFunc("/slashing/records",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		limit:=50;offset:=0
+		if raw:=r.URL.Query().Get("limit");raw!=""{parsed,parseErr:=strconv.Atoi(raw);if parseErr!=nil||parsed<1||parsed>100{http.Error(w,"limit must be between 1 and 100",http.StatusBadRequest);return};limit=parsed}
+		if raw:=r.URL.Query().Get("offset");raw!=""{parsed,parseErr:=strconv.Atoi(raw);if parseErr!=nil||parsed<0||parsed>MaxGovernanceProposalOffset{http.Error(w,"invalid slashing record offset",http.StatusBadRequest);return};offset=parsed}
+		state,err:=a.runtime.Ledger.EconomicStateSnapshot();if err!=nil{http.Error(w,err.Error(),http.StatusServiceUnavailable);return}
+		ids:=make([]string,0,len(state.SlashRecords));for id:=range state.SlashRecords{ids=append(ids,id)};sort.Strings(ids)
+		total:=len(ids);if offset>total{offset=total};end:=offset+limit;if end>total{end=total}
+		records:=make([]economics.SlashRecord,0,end-offset);for _,id:=range ids[offset:end]{records=append(records,state.SlashRecords[id])}
+		writeJSON(w,map[string]any{"height":state.Height,"total":total,"offset":offset,"limit":limit,"records":records})
+	})
+	mux.HandleFunc("/slashing/record",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		id:=r.URL.Query().Get("id");raw,decodeErr:=hex.DecodeString(id);if decodeErr!=nil||len(raw)!=32||hex.EncodeToString(raw)!=id{http.Error(w,"invalid evidence ID",http.StatusBadRequest);return}
+		state,err:=a.runtime.Ledger.EconomicStateSnapshot();if err!=nil{http.Error(w,err.Error(),http.StatusServiceUnavailable);return}
+		record,ok:=state.SlashRecords[id];if !ok{http.Error(w,"slashing record not found",http.StatusNotFound);return}
+		writeJSON(w,map[string]any{"height":state.Height,"record":record})
+	})
 	mux.HandleFunc("/governance/proposals",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
 		limit:=50
