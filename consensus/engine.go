@@ -240,9 +240,7 @@ func (e *RoundEngine) AddTimeout(m TimeoutMessage) (TimeoutCertificate, bool, er
 func cloneTimeoutCertificate(c TimeoutCertificate) TimeoutCertificate {
 	out := TimeoutCertificate{ChainID:c.ChainID, Height:c.Height, Round:c.Round, Messages:make([]TimeoutMessage,len(c.Messages))}
 	for i,m := range c.Messages {
-		out.Messages[i] = m
-		out.Messages[i].ValidatorPublicKey = append([]byte(nil),m.ValidatorPublicKey...)
-		out.Messages[i].Signature = append([]byte(nil),m.Signature...)
+		out.Messages[i] = cloneTimeoutMessage(m)
 	}
 	return out
 }
