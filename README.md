@@ -210,3 +210,5 @@ The economics engine also includes deterministic staking and governance state co
 The experimental economics package now has an atomic, checksummed staking/governance state store and a full supply reconciliation check. It remains separate from canonical block persistence pending protocol integration.
 
 New node configs fingerprint the full economic policy, and `genesis init` exposes its tokenomics parameters. Nodes open a checksummed `economics.json` sidecar and expose `GET /economics/status`; the endpoint labels this state as non-canonical until block execution and P2P synchronization are integrated. See [Economic Framework v6.0](docs/ECONOMIC-FRAMEWORK-v6.0.md).
+
+Block headers now commit an economic state root. Until staking/reward execution is integrated into the canonical ledger, the root remains the deterministic empty-state commitment and any unexecuted root change is rejected.
