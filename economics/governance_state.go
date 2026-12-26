@@ -1,10 +1,8 @@
 package economics
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"math"
 	"sort"
 )
 
@@ -24,40 +22,47 @@ type Proposal struct {
 	Window ProposalWindow
 	Deposit uint64
 	Status ProposalStatus
+	TotalBondedSnapshot uint64
 }
 
 type GovernanceState struct {
 	Proposals map[string]Proposal
 	Votes map[string]map[string]WeightedVote
+	VotingPowerSnapshots map[string]map[string]uint64
 }
 
 func NewGovernanceState()GovernanceState{
-	return GovernanceState{Proposals:make(map[string]Proposal),Votes:make(map[string]map[string]WeightedVote)}
+	return GovernanceState{Proposals:make(map[string]Proposal),Votes:make(map[string]map[string]WeightedVote),VotingPowerSnapshots:make(map[string]map[string]uint64)}
 }
 
 func (g GovernanceState) clone()GovernanceState{
 	out:=NewGovernanceState()
 	for id,proposal:=range g.Proposals{proposal.Payload=append([]byte(nil),proposal.Payload...);out.Proposals[id]=proposal}
 	for id,votes:=range g.Votes{copyVotes:=make(map[string]WeightedVote,len(votes));for voter,vote:=range votes{copyVotes[voter]=vote};out.Votes[id]=copyVotes}
+	for id,snapshot:=range g.VotingPowerSnapshots{copySnapshot:=make(map[string]uint64,len(snapshot));for voter,power:=range snapshot{copySnapshot[voter]=power};out.VotingPowerSnapshots[id]=copySnapshot}
 	return out
 }
 
-func (g GovernanceState) SubmitProposal(policy Policy,currentHeight uint64,proposer string,payload []byte,deposit uint64)(GovernanceState,string,BalanceChanges,error){
+func (g GovernanceState) SubmitProposal(staking State,policy Policy,currentHeight uint64,proposer string,payload []byte,deposit uint64)(GovernanceState,string,BalanceChanges,error){
 	if proposer==""||len(payload)==0||policy.GovernanceDeposit==0{return GovernanceState{},"",BalanceChanges{},ErrInvalidGovernanceTally}
 	window,err:=NewProposalWindow(currentHeight,deposit,policy.GovernanceDeposit,policy.GovernanceVotingBlocks,policy.GovernanceTimelockBlocks)
 	if err!=nil{return GovernanceState{},"",BalanceChanges{},err}
 	sum:=sha256.Sum256(payload);id:=hex.EncodeToString(sum[:])
 	if _,exists:=g.Proposals[id];exists{return GovernanceState{},"",BalanceChanges{},ErrInvalidGovernanceTally}
+	totalBonded,err:=staking.TotalBonded();if err!=nil||totalBonded==0{return GovernanceState{},"",BalanceChanges{},ErrInvalidGovernanceTally}
 	next:=g.clone()
-	next.Proposals[id]=Proposal{ID:id,Proposer:proposer,Payload:append([]byte(nil),payload...),PayloadHash:id,Window:window,Deposit:deposit,Status:ProposalVoting}
+	snapshot:=make(map[string]uint64,len(staking.Delegations))
+	for owner:=range staking.Delegations{power,err:=staking.PowerForOwner(owner);if err!=nil{return GovernanceState{},"",BalanceChanges{},err};if power>0{snapshot[owner]=power}}
+	next.Proposals[id]=Proposal{ID:id,Proposer:proposer,Payload:append([]byte(nil),payload...),PayloadHash:id,Window:window,Deposit:deposit,Status:ProposalVoting,TotalBondedSnapshot:totalBonded}
 	next.Votes[id]=make(map[string]WeightedVote)
+	next.VotingPowerSnapshots[id]=snapshot
 	return next,id,BalanceChanges{Debits:map[string]uint64{proposer:deposit},Credits:map[string]uint64{}},nil
 }
 
-func (g GovernanceState) CastVote(staking State,proposalID,voter string,option VoteOption,height uint64)(GovernanceState,error){
+func (g GovernanceState) CastVote(proposalID,voter string,option VoteOption,height uint64)(GovernanceState,error){
 	proposal,ok:=g.Proposals[proposalID]
 	if !ok||proposal.Status!=ProposalVoting||height<proposal.Window.StartHeight||height>proposal.Window.EndHeight||voter==""{return GovernanceState{},ErrInvalidGovernanceTally}
-	power,err:=staking.PowerForOwner(voter);if err!=nil||power==0{return GovernanceState{},ErrInvalidGovernanceTally}
+	power:=g.VotingPowerSnapshots[proposalID][voter];if power==0{return GovernanceState{},ErrInvalidGovernanceTally}
 	if option<VoteYes||option>VoteAbstain{return GovernanceState{},ErrInvalidGovernanceTally}
 	next:=g.clone()
 	if next.Votes[proposalID]==nil{next.Votes[proposalID]=make(map[string]WeightedVote)}
@@ -66,18 +71,20 @@ func (g GovernanceState) CastVote(staking State,proposalID,voter string,option V
 	return next,nil
 }
 
-func (g GovernanceState) FinalizeProposal(staking State,policy Policy,proposalID string,height uint64)(GovernanceState,GovernanceTally,error){
+func (g GovernanceState) FinalizeProposal(policy Policy,proposalID string,height uint64)(GovernanceState,GovernanceTally,BalanceChanges,error){
 	proposal,ok:=g.Proposals[proposalID]
-	if !ok||proposal.Status!=ProposalVoting||height<=proposal.Window.EndHeight{return GovernanceState{},GovernanceTally{},ErrInvalidGovernanceTally}
-	totalBonded,err:=staking.TotalBonded();if err!=nil{return GovernanceState{},GovernanceTally{},err}
+	if !ok||proposal.Status!=ProposalVoting||height<=proposal.Window.EndHeight{return GovernanceState{},GovernanceTally{},BalanceChanges{},ErrInvalidGovernanceTally}
+	totalBonded:=proposal.TotalBondedSnapshot
 	votes:=make([]WeightedVote,0,len(g.Votes[proposalID]))
 	for _,vote:=range g.Votes[proposalID]{votes=append(votes,vote)}
 	sort.Slice(votes,func(i,j int)bool{return votes[i].Voter<votes[j].Voter})
-	tally,err:=TallyGovernanceVotes(votes,totalBonded,policy.GovernanceQuorumPPM,policy.GovernancePassPPM);if err!=nil{return GovernanceState{},GovernanceTally{},err}
+	tally,err:=TallyGovernanceVotes(votes,totalBonded,policy.GovernanceQuorumPPM,policy.GovernancePassPPM);if err!=nil{return GovernanceState{},GovernanceTally{},BalanceChanges{},err}
 	next:=g.clone()
 	if tally.Passed{proposal.Status=ProposalPassed}else{proposal.Status=ProposalRejected}
 	next.Proposals[proposalID]=proposal
-	return next,tally,nil
+	changes:=BalanceChanges{Debits:map[string]uint64{},Credits:map[string]uint64{}}
+	if !tally.Passed{changes.Credits[proposal.Proposer]=proposal.Deposit}
+	return next,tally,changes,nil
 }
 
 func (g GovernanceState) ActivateProposal(proposalID string,height uint64)(GovernanceState,[]byte,BalanceChanges,error){
@@ -91,11 +98,12 @@ func (g GovernanceState) Validate()error{
 	for id,proposal:=range g.Proposals{
 		sum:=sha256.Sum256(proposal.Payload)
 		if id==""||id!=proposal.ID||id!=proposal.PayloadHash||hex.EncodeToString(sum[:])!=id||proposal.Proposer==""||len(proposal.Payload)==0||
-			proposal.Deposit==0||proposal.Window.StartHeight==0||proposal.Window.EndHeight<proposal.Window.StartHeight||
+			proposal.Deposit==0||proposal.TotalBondedSnapshot==0||proposal.Window.StartHeight==0||proposal.Window.EndHeight<proposal.Window.StartHeight||
 			proposal.Window.ActivationHeight<proposal.Window.EndHeight||proposal.Status<ProposalVoting||proposal.Status>ProposalActivated{return ErrInvalidGovernanceTally}
-		for voter,vote:=range g.Votes[id]{if voter==""||vote.Voter!=voter||vote.Power==0||vote.Option<VoteYes||vote.Option>VoteAbstain{return ErrInvalidGovernanceTally}}
+		for voter,vote:=range g.Votes[id]{if voter==""||vote.Voter!=voter||vote.Power==0||vote.Power!=g.VotingPowerSnapshots[id][voter]||vote.Option<VoteYes||vote.Option>VoteAbstain{return ErrInvalidGovernanceTally}}
 	}
 	for id:=range g.Votes{if _,ok:=g.Proposals[id];!ok{return ErrInvalidGovernanceTally}}
+	for id,snapshot:=range g.VotingPowerSnapshots{proposal,ok:=g.Proposals[id];if !ok{return ErrInvalidGovernanceTally};var total uint64;for _,power:=range snapshot{var err error;total,err=addPower(total,power);if err!=nil{return err}};if total!=proposal.TotalBondedSnapshot{return ErrInvalidGovernanceTally}}
 	return nil
 }
 
@@ -107,7 +115,8 @@ func (g GovernanceState) Root()(string,error){
 	for _,id:=range ids{
 		p:=g.Proposals[id]
 		data=appendBytes(data,[]byte(id));data=appendBytes(data,[]byte(p.Proposer));data=appendBytes(data,p.Payload)
-		data=appendUint64(data,p.Deposit);data=appendUint64(data,p.Window.StartHeight);data=appendUint64(data,p.Window.EndHeight);data=appendUint64(data,p.Window.ActivationHeight);data=append(data,byte(p.Status))
+		data=appendUint64(data,p.Deposit);data=appendUint64(data,p.TotalBondedSnapshot);data=appendUint64(data,p.Window.StartHeight);data=appendUint64(data,p.Window.EndHeight);data=appendUint64(data,p.Window.ActivationHeight);data=append(data,byte(p.Status))
+		snapshotOwners:=make([]string,0,len(g.VotingPowerSnapshots[id]));for owner:=range g.VotingPowerSnapshots[id]{snapshotOwners=append(snapshotOwners,owner)};sort.Strings(snapshotOwners);data=appendUint64(data,uint64(len(snapshotOwners)));for _,owner:=range snapshotOwners{data=appendBytes(data,[]byte(owner));data=appendUint64(data,g.VotingPowerSnapshots[id][owner])}
 		voters:=make([]string,0,len(g.Votes[id]));for voter:=range g.Votes[id]{voters=append(voters,voter)};sort.Strings(voters)
 		data=appendUint64(data,uint64(len(voters)))
 		for _,voter:=range voters{vote:=g.Votes[id][voter];data=appendBytes(data,[]byte(voter));data=appendUint64(data,vote.Power);data=append(data,byte(vote.Option))}
@@ -116,5 +125,3 @@ func (g GovernanceState) Root()(string,error){
 	return hex.EncodeToString(sum[:]),nil
 }
 
-var _ = bytes.Compare
-var _ = math.MaxUint64
