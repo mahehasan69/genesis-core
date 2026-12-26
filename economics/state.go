@@ -126,3 +126,7 @@ func (s State) TotalUnbonding()(uint64,error){
 	for _,entry:=range s.Unbondings{if math.MaxUint64-total<entry.Amount{return 0,ErrArithmeticOverflow};total+=entry.Amount}
 	return total,nil
 }
+
+
+// Clone returns an independent copy of the economic state.
+func (s State) Clone()State{return s.clone()}
