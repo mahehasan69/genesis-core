@@ -291,6 +291,8 @@ func TestStakingCLICommandsBuildChainBoundTransactions(t *testing.T) {
 		{name:"bond",action:core.ActionBond,amount:100,balance:200,wantRequired:180},
 		{name:"unbond",action:core.ActionUnbond,amount:1000,balance:100,wantRequired:80},
 		{name:"withdraw",action:core.ActionWithdraw,amount:1000,balance:100,wantRequired:80},
+		{name:"commission",action:core.ActionSetCommission,amount:100000,balance:100,wantRequired:80},
+		{name:"commission-zero",action:core.ActionSetCommission,amount:0,balance:100,wantRequired:80},
 	} {
 		t.Run(test.name,func(t *testing.T){
 			var submitted core.Transaction
@@ -315,7 +317,9 @@ func TestStakingCLICommandsBuildChainBoundTransactions(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			args:=[]string{"--key-file",keyPath,"--validator",hex.EncodeToString(validator),"--amount",strconv.FormatUint(test.amount,10),"--api",server.URL}
+			targetValidator:=validator;if test.action==core.ActionSetCommission{targetValidator=walletPublic}
+			valueArg:="--amount";if test.action==core.ActionSetCommission{valueArg="--commission-ppm"}
+			args:=[]string{"--key-file",keyPath,"--validator",hex.EncodeToString(targetValidator),valueArg,strconv.FormatUint(test.amount,10),"--api",server.URL}
 			if err:=stakingAction(args,test.action);err!=nil{t.Fatal(err)}
 			if submitted.Action!=test.action||submitted.Nonce!=8||submitted.Amount!=test.amount{t.Fatalf("wrong submitted staking transaction: %+v",submitted)}
 			if test.balance<test.wantRequired{t.Fatal("test fixture does not cover balance requirement")}
