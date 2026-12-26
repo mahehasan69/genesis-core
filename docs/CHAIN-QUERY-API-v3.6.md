@@ -43,3 +43,10 @@ The HTTP API intentionally binds only to loopback. Do not expose it through a re
 
 
 Genesis 8.6 adds read-only governance queries: `GET /governance/proposals?limit=50&offset=0` lists block-committed proposals in pages (limit 1–100; list entries omit payload bytes), and `GET /governance/proposal?id=<proposal-id>` returns the proposal, its weighted votes, current canonical height, and governance root. The `/economics/status` response now reports `canonical_governance: true` and the canonical governance root; any legacy application-side governance store is reported separately.
+
+
+## Slashing evidence records (Genesis 8.7)
+
+- `GET /slashing/records?limit=50&offset=0` returns canonical penalty records sorted by evidence ID. Limit is 1–100 and offset is bounded.
+- `GET /slashing/record?id=<64-character-lowercase-hex-evidence-id>` returns one record or 404.
+- `GET /economics/status` includes `slashing_records`.
