@@ -362,9 +362,10 @@ func TestGovernanceCLICommandsBuildSignedProposalAndVoteTransactions(t *testing.
 	keyPath:=filepath.Join(t.TempDir(),"wallet.json")
 	if err=os.WriteFile(keyPath,walletData,0600);err!=nil{t.Fatal(err)}
 	proposalID:=strings.Repeat("ab",32)
-	for _,test:=range []struct{name string;action core.TransactionAction;args []string;wantPayload string;wantOption uint64;wantAmount uint64}{
+	for _,test:=range []struct{name string;action core.TransactionAction;args []string;wantPayload string;wantOption uint64;wantAmount uint64;wantError bool}{
 		{name:"proposal",action:core.ActionSubmitProposal,args:[]string{"--payload","max-validators=80","--deposit","10"},wantPayload:"max-validators=80",wantAmount:10},
 		{name:"proposal-default-deposit",action:core.ActionSubmitProposal,args:[]string{"--payload","max-validators=80"},wantPayload:"max-validators=80",wantAmount:20},
+		{name:"proposal-below-network-minimum",action:core.ActionSubmitProposal,args:[]string{"--payload","max-validators=80","--deposit","10"},wantError:true},
 		{name:"vote",action:core.ActionVote,args:[]string{"--proposal-id",proposalID,"--option","no"},wantOption:uint64(economics.VoteNo)},
 	}{
 		t.Run(test.name,func(t *testing.T){
@@ -390,7 +391,7 @@ func TestGovernanceCLICommandsBuildSignedProposalAndVoteTransactions(t *testing.
 			}))
 			defer server.Close()
 			args:=append([]string{"--key-file",keyPath,"--api",server.URL},test.args...)
-			if err:=governanceAction(args,test.action);err!=nil{t.Fatal(err)}
+			if err:=governanceAction(args,test.action);test.wantError{if err==nil{t.Fatal("below-minimum proposal deposit was accepted")};if submitted.ID()!=""{t.Fatal("below-minimum proposal was submitted")};return}else if err!=nil{t.Fatal(err)}
 			if submitted.Action!=test.action||submitted.Nonce!=5||submitted.Version!=core.TransactionVersionGovernance{t.Fatalf("wrong submitted governance transaction: %+v",submitted)}
 			if test.action==core.ActionSubmitProposal&&(string(submitted.Payload)!=test.wantPayload||submitted.Amount!=test.wantAmount){t.Fatalf("proposal payload/deposit mismatch: %+v",submitted)}
 			if test.action==core.ActionVote&&submitted.Amount!=test.wantOption{t.Fatalf("vote option mismatch: %d",submitted.Amount)}
