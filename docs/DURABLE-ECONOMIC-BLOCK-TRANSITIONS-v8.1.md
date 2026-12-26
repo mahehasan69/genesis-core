@@ -1,3 +1,5 @@
+> Historical milestone note: this document describes the application-side economic store. Canonical staking execution is documented in [v8.4](CANONICAL-STAKING-EXECUTION-v8.4.md), and canonical validator rewards in [v8.5](CANONICAL-VALIDATOR-REWARDS-v8.5.md). Governance remains application-side.
+
 # Durable Economic Block Transitions
 
 The economic sidecar store now exposes `Store.ApplyBlock` as a single entry point for a height-ordered staking and reward transition.
