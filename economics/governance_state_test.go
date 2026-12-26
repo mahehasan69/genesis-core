@@ -80,3 +80,12 @@ func TestGovernanceRejectsInvalidNetworkPolicy(t *testing.T){
 	policy.GovernancePassPPM=100_000
 	if _,_,_,err:=NewGovernanceState().SubmitProposal(staking,policy,10,"alice",[]byte("invalid-policy"),10);err==nil{t.Fatal("proposal accepted under invalid governance policy")}
 }
+
+
+func TestGovernanceStateRejectsVotesOutsideCommittedWindow(t *testing.T){
+	staking,policy:=governanceFixture(t)
+	gov,id,_,err:=NewGovernanceState().SubmitProposal(staking,policy,10,"alice",[]byte("vote-height"),10);if err!=nil{t.Fatal(err)}
+	gov,err=gov.CastVote(id,"alice",VoteYes,11);if err!=nil{t.Fatal(err)}
+	vote:=gov.Votes[id]["alice"];vote.Height=999;gov.Votes[id]["alice"]=vote
+	if err:=gov.Validate();err==nil{t.Fatal("vote outside proposal window accepted in persisted state")}
+}
