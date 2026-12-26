@@ -39,6 +39,7 @@ func run(args []string) error {
 	case "produce": return apiCommand(args[1:],"POST","/produce")
 	case "fees": return apiCommand(args[1:],"GET","/fees")
 	case "supply": return apiCommand(args[1:],"GET","/supply")
+	case "economics": return apiCommand(args[1:],"GET","/economics/status")
 	case "account": return queryValueCommand(args[1:],"account","/account","address","address",validatePublicKeyHex)
 	case "proof": return accountProofCommand(args[1:])
 	case "tx-proof": return transactionProofCommand(args[1:])
@@ -60,7 +61,7 @@ func run(args []string) error {
 
 func usage() {
 	fmt.Println("Genesis Core — experimental local node")
-	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, account, proof, tx-proof, receipt-proof, verify-headers, verify-finality, block, block-header, blocks, transaction, receipt, block-summary, wallet, transfer")
+	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, economics, account, proof, tx-proof, receipt-proof, verify-headers, verify-finality, block, block-header, blocks, transaction, receipt, block-summary, wallet, transfer")
 	fmt.Println("Use 'genesis <command> -h' for command flags.")
 }
 
