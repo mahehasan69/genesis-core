@@ -106,7 +106,7 @@ func (s State) Root()(string,error){
 	}
 	slashIDs:=make([]string,0,len(s.SlashRecords));for id:=range s.SlashRecords{slashIDs=append(slashIDs,id)};sort.Strings(slashIDs)
 	data=appendUint64(data,uint64(len(slashIDs)))
-	for _,id:=range slashIDs{record:=s.SlashRecords[id];data=appendBytes(data,[]byte(id));data=appendBytes(data,[]byte(record.ValidatorPublicKey));data=appendUint64(data,record.Height);data=appendUint64(data,record.Round);data=append(data,record.Step);data=appendUint64(data,record.TotalSlashed);data=appendUint64(data,record.Burned);data=appendUint64(data,record.Community);data=appendUint64(data,record.AppliedAtHeight)}
+	for _,id:=range slashIDs{record:=s.SlashRecords[id];data=appendBytes(data,[]byte(id));data=appendBytes(data,[]byte(record.ValidatorPublicKey));data=appendUint64(data,record.Height);data=appendUint64(data,record.Round);data=append(data,record.Step);data=appendUint64(data,record.TotalSlashed);data=appendUint64(data,record.Burned);data=appendUint64(data,record.Community);data=appendUint64(data,record.AppliedAtHeight);data=appendUint64(data,record.JailedUntilHeight)}
 	jailKeys:=make([]string,0,len(s.JailedValidators));for key:=range s.JailedValidators{jailKeys=append(jailKeys,key)};sort.Strings(jailKeys)
 	data=appendUint64(data,uint64(len(jailKeys)))
 	for _,key:=range jailKeys{record:=s.JailedValidators[key];data=appendBytes(data,[]byte(key));data=appendBytes(data,[]byte(record.EvidenceID));data=appendUint64(data,record.JailedAtHeight);data=appendUint64(data,record.JailedUntilHeight);data=appendUint64(data,record.UnjailedAtHeight)}
