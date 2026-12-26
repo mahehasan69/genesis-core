@@ -62,7 +62,6 @@ func run(args []string) error {
 	case "withdraw": return stakingAction(args[1:],core.ActionWithdraw)
 	case "commission": return stakingAction(args[1:],core.ActionSetCommission)
 	case "unjail": return stakingAction(args[1:],core.ActionUnjail)
-	case "unjail": return stakingAction(args[1:],core.ActionUnjail)
 	case "proposal": return governanceAction(args[1:],core.ActionSubmitProposal)
 	case "vote": return governanceAction(args[1:],core.ActionVote)
 	case "report-double-sign": return reportDoubleSign(args[1:])
