@@ -57,3 +57,25 @@ func TestNodeAppliesPerIPAttemptLimitBeforeHandshake(t *testing.T) {
 	if err := second.Connect(server.Addr()); err == nil { t.Fatal("second connection from the same IP bypassed the rate limit") }
 	if got := server.PeerCount(); got != 1 { t.Fatalf("expected one admitted peer, got %d", got) }
 }
+
+func TestNodeLimitsOutboundDialsPerIP(t *testing.T) {
+	_, privateKey := keyPair(t)
+	left, err := NewNodeWithOptions("outbound-admission", "", privateKey, nil, NodeOptions{
+		MaxPeers: 8,
+		MaxInboundConnections: 8,
+		MaxInboundAttemptsPerIP: 8,
+		MaxInboundAttemptsPerSubnet: 32,
+		MaxOutboundAttemptsPerIP: 1,
+		MaxOutboundAttemptsPerSubnet: 8,
+		AdmissionWindow: time.Minute,
+	})
+	if err != nil { t.Fatal(err) }
+	right := testNode(t, "outbound-admission", nil)
+	if err := right.Start("127.0.0.1:0"); err != nil { t.Fatal(err) }
+	defer left.Close()
+	defer right.Close()
+	if err := left.Connect(right.Addr()); err != nil { t.Fatalf("first outbound connection failed: %v", err) }
+	if err := left.Connect(right.Addr()); !errors.Is(err, ErrOutboundRateLimit) {
+		t.Fatalf("second outbound dial should be rate limited, got %v", err)
+	}
+}
