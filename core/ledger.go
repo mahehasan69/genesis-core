@@ -95,7 +95,7 @@ func (l *Ledger) EconomicStateRoot()string{
 }
 
 func (l *Ledger) validatorSetFingerprintAtHeight(height uint64)string{
-	if height==0||height>=uint64(len(l.blocks)){return ""}
+	if height==0||height>uint64(len(l.blocks)){return ""}
 	for index:=int(height)-1;index>=0;index--{
 		if fingerprint:=l.blocks[index].NextValidatorSetFingerprint;fingerprint!=""{return fingerprint}
 	}
