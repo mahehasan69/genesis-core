@@ -20,6 +20,8 @@ const (
 	ReceiptCodeUnbond = "STAKE_UNBOND"
 	ReceiptCodeWithdraw = "STAKE_WITHDRAW"
 	ReceiptCodeSetCommission = "STAKE_SET_COMMISSION"
+	ReceiptCodeProposal = "GOVERNANCE_PROPOSAL"
+	ReceiptCodeVote = "GOVERNANCE_VOTE"
 	ExecutionBaseUnits uint64 = 10
 	ExecutionSignatureUnits uint64 = 50
 	ExecutionTransferUnits uint64 = 20
@@ -168,6 +170,8 @@ func (l *Ledger) ExecutionSummary(height uint64) (ExecutionSummary,error) {
 }
 
 func EstimateResourceUnits(tx Transaction) uint64 {
+	if tx.Action == ActionSubmitProposal { return 100+uint64((len(tx.Payload)+31)/32) }
+	if tx.Action == ActionVote { return 80 }
 	if tx.Action != ActionTransfer { return executionUnits(false) }
 	return executionUnits(tx.Action==ActionTransfer&&AccountID(tx.Sender)==AccountID(tx.Recipient))
 }
