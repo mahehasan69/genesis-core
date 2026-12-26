@@ -261,6 +261,13 @@ func TestDriverVoteEvidenceIncludesExactValidatorSetSnapshot(t *testing.T){
 	dir:=t.TempDir()
 	driver,err:=OpenDriver(DriverConfig{ChainID:chainID,Height:1,ValidatorSet:set,PrivateKey:keys[0],EnginePath:filepath.Join(dir,"engine.json"),SignerJournalPath:filepath.Join(dir,"signer.log"),ValidateBlock:func(string)error{return nil}})
 	if err!=nil{t.Fatal(err)};defer driver.Close()
+	proposer:=set.Proposer(1,0)
+	var proposerKey ed25519.PrivateKey
+	for _,key:=range keys{if string(key.Public().(ed25519.PublicKey))==string(proposer.PublicKey){proposerKey=key;break}}
+	if len(proposerKey)!=ed25519.PrivateKeySize{t.Fatal("proposer private key not found")}
+	proposal:=Proposal{ChainID:chainID,Height:1,Round:0,BlockHash:strings.Repeat("a",64),ValidRound:-1,ProposerPublicKey:proposer.PublicKey}
+	if err:=SignProposal(&proposal,proposerKey);err!=nil{t.Fatal(err)}
+	if _,err:=driver.HandleProposal(proposal);err!=nil{t.Fatalf("accept proposal before vote evidence: %v",err)}
 	first:=Vote{ChainID:chainID,Height:1,Round:0,Step:Prevote,BlockHash:strings.Repeat("a",64)}
 	second:=Vote{ChainID:chainID,Height:1,Round:0,Step:Prevote,BlockHash:strings.Repeat("b",64)}
 	if err:=SignVote(&first,keys[1]);err!=nil{t.Fatal(err)}
