@@ -25,6 +25,7 @@ type Policy struct {
 	MaxPowerPerValidator uint64 `json:"max_power_per_validator"` // zero means uncapped
 	UnbondingBlocks uint64 `json:"unbonding_blocks"`
 	SlashDoubleSignPPM uint32 `json:"slash_double_sign_ppm"`
+	DoubleSignJailBlocks uint64 `json:"double_sign_jail_blocks"`
 	SlashDowntimePPM uint32 `json:"slash_downtime_ppm"`
 	SlashBurnPPM uint32 `json:"slash_burn_ppm"`
 	BlockReward uint64 `json:"block_reward"`
