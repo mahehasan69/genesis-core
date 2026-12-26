@@ -424,7 +424,7 @@ func governanceAction(args []string,action core.TransactionAction)error{
 	password,err:=passwordFromEnv(*passwordEnv);if err!=nil{return err}
 	privateKey,err:=decryptWallet(keyText,password);if err!=nil{return err};defer wipeBytes(privateKey)
 	baseURL:=strings.TrimRight(*api,"/")
-	if action==core.ActionSubmitProposal&&*deposit==0{var economicsStatus struct{RequiredDeposit uint64 `json:"required_proposal_deposit"`};if err=apiJSON(baseURL+"/economics/status",http.MethodGet,nil,&economicsStatus);err!=nil{return err};if economicsStatus.RequiredDeposit==0{return errors.New("governance proposals are disabled by this network genesis policy")};*deposit=economicsStatus.RequiredDeposit}
+	if action==core.ActionSubmitProposal{var economicsStatus struct{RequiredDeposit uint64 `json:"required_proposal_deposit"`};if err=apiJSON(baseURL+"/economics/status",http.MethodGet,nil,&economicsStatus);err!=nil{return err};if economicsStatus.RequiredDeposit==0{return errors.New("governance proposals are disabled by this network genesis policy")};if *deposit==0{*deposit=economicsStatus.RequiredDeposit}else if *deposit<economicsStatus.RequiredDeposit{return fmt.Errorf("proposal deposit %d is below the network minimum %d",*deposit,economicsStatus.RequiredDeposit)}}
 	if *chainID==""{var status struct{ChainID string `json:"chain_id"`};if err=apiJSON(baseURL+"/status",http.MethodGet,nil,&status);err!=nil{return err};if status.ChainID==""{return errors.New("node returned an empty chain ID")};*chainID=status.ChainID}
 	publicKey:=privateKey.Public().(ed25519.PublicKey)
 	var account struct{Account struct{Balance uint64 `json:"balance"`;Nonce uint64 `json:"nonce"`} `json:"account"`}
