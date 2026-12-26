@@ -244,6 +244,11 @@ func (p *PersistentLedger) EconomicStateRootForTransactions(transactions []Trans
 	if p.poisoned{return "",ErrPersistentLedgerUnavailable}
 	return p.ledger.EconomicStateRootForTransactions(transactions,height)
 }
+func (p *PersistentLedger) EconomicExecutionForTransactions(transactions []Transaction,height uint64)(string,economics.BalanceChanges,error){
+	p.mu.Lock();defer p.mu.Unlock()
+	if p.poisoned{return "",economics.BalanceChanges{},ErrPersistentLedgerUnavailable}
+	return p.ledger.EconomicExecutionForTransactions(transactions,height)
+}
 
 func (p *PersistentLedger) EconomicStateSnapshot()(economics.State,error){
 	p.mu.Lock();defer p.mu.Unlock()
