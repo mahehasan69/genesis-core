@@ -2,6 +2,9 @@ package core
 
 import (
 	"encoding/hex"
+	"bytes"
+	"encoding/json"
+	"io"
 	"math"
 
 	"github.com/mahehasan69/genesis-core/economics"
@@ -10,7 +13,7 @@ import (
 func economicOperationsFromTransactions(transactions []Transaction)([]economics.StakingOperation,error){
 	operations:=make([]economics.StakingOperation,0)
 	for _,tx:=range transactions{
-		if tx.Action==ActionTransfer||tx.Action==ActionSubmitProposal||tx.Action==ActionVote{continue}
+		if tx.Action==ActionTransfer||tx.Action==ActionSubmitProposal||tx.Action==ActionVote||tx.Action==ActionReportDoubleSign{continue}
 		if tx.Version!=TransactionVersionEconomic{return nil,ErrUnsupportedTransactionAction}
 		var action economics.StakingAction
 		switch tx.Action{
@@ -49,6 +52,22 @@ func governanceOperationsFromTransactions(transactions []Transaction)([]economic
 		operations=append(operations,operation)
 	}
 	return operations,nil
+}
+
+func doubleSignEvidenceFromTransactions(transactions []Transaction,chainID string,height uint64)([]economics.DoubleSignEvidence,error){
+	evidence:=make([]economics.DoubleSignEvidence,0)
+	for _,tx:=range transactions{
+		if tx.Action!=ActionReportDoubleSign{continue}
+		if tx.Version!=TransactionVersionEvidence||tx.ChainID!=chainID{return nil,ErrUnsupportedTransactionAction}
+		var item economics.DoubleSignEvidence
+		decoder:=json.NewDecoder(bytes.NewReader(tx.Payload));decoder.DisallowUnknownFields()
+		if err:=decoder.Decode(&item);err!=nil{return nil,economics.ErrInvalidDoubleSignEvidence}
+		if err:=decoder.Decode(&struct{}{});err!=io.EOF{return nil,economics.ErrInvalidDoubleSignEvidence}
+		if err:=economics.VerifyDoubleSignEvidence(item,chainID,height);err!=nil{return nil,err}
+		if string(tx.Recipient)!=string(item.First.ValidatorPublicKey){return nil,ErrInvalidFeeFields}
+		evidence=append(evidence,item)
+	}
+	return evidence,nil
 }
 
 func applyEconomicBalanceChanges(accounts map[string]Account,changes economics.BalanceChanges)error{
@@ -90,7 +109,7 @@ func genesisInitialSupply(allocations map[string]uint64)(uint64,error){
 	return supply,nil
 }
 
-func economicStateForTransactions(state economics.State,policy economics.Policy,height,initialSupply uint64,transactions []Transaction)(economics.State,economics.BalanceChanges,error){
+func economicStateForTransactions(state economics.State,policy economics.Policy,chainID string,height,initialSupply uint64,transactions []Transaction)(economics.State,economics.BalanceChanges,error){
 	operations,err:=economicOperationsFromTransactions(transactions)
 	if err!=nil{return economics.State{},economics.BalanceChanges{},err}
 	next,changes,err:=economics.ApplyStakingBlock(state,policy,height,operations)
@@ -100,6 +119,13 @@ func economicStateForTransactions(state economics.State,policy economics.Policy,
 	next,governanceChanges,err:=economics.ApplyGovernanceBlock(next,policy,height,governanceOperations)
 	if err!=nil{return economics.State{},economics.BalanceChanges{},err}
 	if err=mergeCoreEconomicChanges(&changes,governanceChanges);err!=nil{return economics.State{},economics.BalanceChanges{},err}
+	evidenceItems,err:=doubleSignEvidenceFromTransactions(transactions,chainID,height)
+	if err!=nil{return economics.State{},economics.BalanceChanges{},err}
+	for _,evidence:=range evidenceItems{
+		slashed,_,slashErr:=next.SlashDoubleSigner(evidence,policy,chainID,height)
+		if slashErr!=nil{return economics.State{},economics.BalanceChanges{},slashErr}
+		next=slashed
+	}
 	shares:=make([]economics.RewardShare,0)
 	if policy.BlockReward>0{
 		stakes,stakeErr:=next.ValidatorStakes()
@@ -128,7 +154,7 @@ func (l *Ledger) economicTransitionForTransactions(transactions []Transaction,he
 	if err!=nil||currentRoot!=l.EconomicStateRoot(){return economics.State{},economics.BalanceChanges{},ErrInvalidBlock}
 	initialSupply,err:=genesisInitialSupply(l.genesisAllocations)
 	if err!=nil{return economics.State{},economics.BalanceChanges{},err}
-	return economicStateForTransactions(l.economicState,l.economicPolicy,height,initialSupply,transactions)
+	return economicStateForTransactions(l.economicState,l.economicPolicy,l.chainID,height,initialSupply,transactions)
 }
 
 // EconomicExecutionForTransactions previews both the committed post-block
