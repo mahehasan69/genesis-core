@@ -98,6 +98,10 @@ func (e *RoundEngine) AcceptProposal(p Proposal, validateBlock func(string) erro
 	if e.committedHash != "" { return ErrAlreadyCommitted }
 	if p.Round != e.round { return ErrWrongRound }
 	if err := p.Verify(e.set, e.chainID, e.height); err != nil { return err }
+	if p.Round > 0 {
+		accepted, ok := e.timeoutCertificates[p.Round-1]
+		if !ok || p.TimeoutCertificate == nil || !timeoutCertificatesEqual(accepted, *p.TimeoutCertificate) { return ErrInvalidProposal }
+	}
 	if e.lockedHash != "" && e.lockedHash != p.BlockHash {
 		if p.ValidRound < 0 || uint64(p.ValidRound) <= e.lockedRound { return ErrInvalidProposal }
 	}
