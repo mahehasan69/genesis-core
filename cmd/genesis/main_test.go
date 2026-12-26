@@ -362,8 +362,9 @@ func TestGovernanceCLICommandsBuildSignedProposalAndVoteTransactions(t *testing.
 	keyPath:=filepath.Join(t.TempDir(),"wallet.json")
 	if err=os.WriteFile(keyPath,walletData,0600);err!=nil{t.Fatal(err)}
 	proposalID:=strings.Repeat("ab",32)
-	for _,test:=range []struct{name string;action core.TransactionAction;args []string;wantPayload string;wantOption uint64}{
-		{name:"proposal",action:core.ActionSubmitProposal,args:[]string{"--payload","max-validators=80","--deposit","10"},wantPayload:"max-validators=80"},
+	for _,test:=range []struct{name string;action core.TransactionAction;args []string;wantPayload string;wantOption uint64;wantAmount uint64}{
+		{name:"proposal",action:core.ActionSubmitProposal,args:[]string{"--payload","max-validators=80","--deposit","10"},wantPayload:"max-validators=80",wantAmount:10},
+		{name:"proposal-default-deposit",action:core.ActionSubmitProposal,args:[]string{"--payload","max-validators=80"},wantPayload:"max-validators=80",wantAmount:20},
 		{name:"vote",action:core.ActionVote,args:[]string{"--proposal-id",proposalID,"--option","no"},wantOption:uint64(economics.VoteNo)},
 	}{
 		t.Run(test.name,func(t *testing.T){
@@ -372,6 +373,7 @@ func TestGovernanceCLICommandsBuildSignedProposalAndVoteTransactions(t *testing.
 				w.Header().Set("Content-Type","application/json")
 				switch r.URL.Path{
 				case "/status": _=json.NewEncoder(w).Encode(map[string]string{"chain_id":"governance-cli-test"})
+				case "/economics/status": _=json.NewEncoder(w).Encode(map[string]uint64{"required_proposal_deposit":20})
 				case "/account":
 					if r.URL.Query().Get("address")!=hex.EncodeToString(walletPublic){t.Errorf("wrong governance wallet account")}
 					_=json.NewEncoder(w).Encode(map[string]any{"account":map[string]uint64{"balance":1000,"nonce":4}})
@@ -390,7 +392,7 @@ func TestGovernanceCLICommandsBuildSignedProposalAndVoteTransactions(t *testing.
 			args:=append([]string{"--key-file",keyPath,"--api",server.URL},test.args...)
 			if err:=governanceAction(args,test.action);err!=nil{t.Fatal(err)}
 			if submitted.Action!=test.action||submitted.Nonce!=5||submitted.Version!=core.TransactionVersionGovernance{t.Fatalf("wrong submitted governance transaction: %+v",submitted)}
-			if test.action==core.ActionSubmitProposal&&string(submitted.Payload)!=test.wantPayload{t.Fatalf("proposal payload mismatch: %q",submitted.Payload)}
+			if test.action==core.ActionSubmitProposal&&(string(submitted.Payload)!=test.wantPayload||submitted.Amount!=test.wantAmount){t.Fatalf("proposal payload/deposit mismatch: %+v",submitted)}
 			if test.action==core.ActionVote&&submitted.Amount!=test.wantOption{t.Fatalf("vote option mismatch: %d",submitted.Amount)}
 		})
 	}
