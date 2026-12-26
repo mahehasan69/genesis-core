@@ -67,12 +67,15 @@ type NodeOptions struct {
  MaxInboundAttemptsPerSubnet int
  AdmissionWindow time.Duration
  MaxTrackedAdmissionSources int
+ MaxOutboundAttemptsPerIP int
+ MaxOutboundAttemptsPerSubnet int
 }
 func DefaultNodeOptions() NodeOptions {
  return NodeOptions{
   MaxPeers:64, MaxInboundConnections:32,
   MaxInboundAttemptsPerIP:20, MaxInboundAttemptsPerSubnet:128,
   AdmissionWindow:time.Minute, MaxTrackedAdmissionSources:8192,
+  MaxOutboundAttemptsPerIP:20, MaxOutboundAttemptsPerSubnet:128,
  }
 }
 
@@ -123,6 +126,15 @@ func NewNodeWithOptions(chainID, genesisHash string, privateKey ed25519.PrivateK
   MaxTrackedSources:options.MaxTrackedAdmissionSources,
  })
  if err != nil { return nil, err }
+ if options.MaxOutboundAttemptsPerIP <= 0 { options.MaxOutboundAttemptsPerIP = defaults.MaxOutboundAttemptsPerIP }
+ if options.MaxOutboundAttemptsPerSubnet <= 0 { options.MaxOutboundAttemptsPerSubnet = defaults.MaxOutboundAttemptsPerSubnet }
+ outboundAdmission, err := NewAdmissionLimiter(AdmissionLimits{
+  PerIP:options.MaxOutboundAttemptsPerIP,
+  PerSubnet:options.MaxOutboundAttemptsPerSubnet,
+  Window:options.AdmissionWindow,
+  MaxTrackedSources:options.MaxTrackedAdmissionSources,
+ })
+ if err != nil { return nil, err }
 	if genesisHash != "" {
 		raw, err := hex.DecodeString(genesisHash)
 		if err != nil || len(raw) != 32 || hex.EncodeToString(raw) != genesisHash { return nil,ErrInvalidMessage }
@@ -130,7 +142,7 @@ func NewNodeWithOptions(chainID, genesisHash string, privateKey ed25519.PrivateK
 	pub:=append(ed25519.PublicKey(nil),privateKey.Public().(ed25519.PublicKey)...)
 	certificate, certErr := makeNodeTLSCertificate(privateKey)
 	if certErr != nil { return nil, certErr }
-	return &Node{chainID:chainID,genesisHash:genesisHash,privateKey:append(ed25519.PrivateKey(nil),privateKey...),publicKey:pub,tlsCertificate:certificate,handler:handler,peers:make(map[string]*peer),maxPeers:options.MaxPeers,inboundSlots:make(chan struct{},options.MaxInboundConnections),admission:admission,closed:make(chan struct{})},nil
+	return &Node{chainID:chainID,genesisHash:genesisHash,privateKey:append(ed25519.PrivateKey(nil),privateKey...),publicKey:pub,tlsCertificate:certificate,handler:handler,peers:make(map[string]*peer),maxPeers:options.MaxPeers,inboundSlots:make(chan struct{},options.MaxInboundConnections),admission:admission,outboundAdmission:outboundAdmission,closed:make(chan struct{})},nil
 }
 
 func (n *Node) ID() string { return hex.EncodeToString(n.publicKey) }
@@ -257,8 +269,16 @@ func (n *Node) Connect(address string) error {
 	n.lifecycleMu.Lock()
 	defer n.lifecycleMu.Unlock()
 	select {case <-n.closed:return errors.New("node is closed");default:}
+	resolved, resolveErr := net.ResolveTCPAddr("tcp", address)
+	if resolveErr != nil || resolved == nil || resolved.IP == nil || resolved.Port <= 0 {
+		if resolveErr != nil { return resolveErr }
+		return ErrInvalidRemoteAddress
+	}
+	if n.outboundAdmission == nil || !n.outboundAdmission.Allow(resolved.String()) {
+		return ErrOutboundRateLimit
+	}
 	dialer := &net.Dialer{Timeout:5*time.Second}
-	conn,err:=tls.DialWithDialer(dialer,"tcp",address,n.clientTLSConfig());if err!=nil{return err}
+	conn,err:=tls.DialWithDialer(dialer,"tcp",resolved.String(),n.clientTLSConfig());if err!=nil{return err}
 	_ = conn.SetDeadline(time.Now().Add(5*time.Second))
 	p:=&peer{conn:conn,writer:bufio.NewWriter(conn),remoteAddress:address}
 	hello,err:=n.hello();if err!=nil{conn.Close();return err}
