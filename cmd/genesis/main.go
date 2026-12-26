@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -58,6 +59,8 @@ func run(args []string) error {
 	case "unbond": return stakingAction(args[1:],core.ActionUnbond)
 	case "withdraw": return stakingAction(args[1:],core.ActionWithdraw)
 	case "commission": return stakingAction(args[1:],core.ActionSetCommission)
+	case "proposal": return governanceAction(args[1:],core.ActionSubmitProposal)
+	case "vote": return governanceAction(args[1:],core.ActionVote)
 	case "help","-h","--help": usage();return nil
 	default: usage();return fmt.Errorf("unknown command %q",args[0])
 	}
@@ -65,7 +68,7 @@ func run(args []string) error {
 
 func usage() {
 	fmt.Println("Genesis Core — experimental local node")
-	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, economics, account, proof, tx-proof, receipt-proof, verify-headers, verify-finality, block, block-header, blocks, transaction, receipt, block-summary, wallet, transfer, bond, unbond, withdraw, commission")
+	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, economics, account, proof, tx-proof, receipt-proof, verify-headers, verify-finality, block, block-header, blocks, transaction, receipt, block-summary, wallet, transfer, bond, unbond, withdraw, commission, proposal, vote")
 	fmt.Println("Use 'genesis <command> -h' for command flags.")
 }
 
@@ -397,6 +400,56 @@ func stakingAction(args []string, action core.TransactionAction) error {
 	if accountResponse.Account.Balance<required{return fmt.Errorf("insufficient liquid balance: this action requires %d including fee; account has %d",required,accountResponse.Account.Balance)}
 	valueLabel:="Amount";if action==core.ActionSetCommission{valueLabel="Commission PPM"}
 	fmt.Printf("Chain: %s\nAction: %s\nValidator: %s\nNonce: %d\n%s: %d\nEstimated fee: %d\nTransaction ID: %s\n",*chainID,command,*validatorText,*nonce,valueLabel,*amount,quote.EstimatedFee,tx.ID())
+	return requestJSON(baseURL+"/tx",http.MethodPost,body,os.Stdout)
+}
+
+
+func governanceAction(args []string,action core.TransactionAction)error{
+	command:="proposal";if action==core.ActionVote{command="vote"}
+	fs:=flag.NewFlagSet(command,flag.ContinueOnError)
+	keyPath:=fs.String("key-file","wallet.key","encrypted wallet file")
+	passwordEnv:=fs.String("password-env","GENESIS_WALLET_PASSWORD","environment variable containing wallet password")
+	payloadText:=fs.String("payload","","proposal payload (opaque bytes encoded as UTF-8)")
+	deposit:=fs.Uint64("deposit",10,"proposal deposit")
+	proposalIDText:=fs.String("proposal-id","","proposal ID in lowercase hex")
+	optionText:=fs.String("option","yes","vote option: yes, no, abstain")
+	nonce:=fs.Uint64("nonce",0,"next sender nonce")
+	chainID:=fs.String("chain-id","","transaction signing chain identifier; empty reads node chain ID")
+	feeCap:=fs.Uint64("fee-cap",1000,"maximum fee per resource unit")
+	tip:=fs.Uint64("tip",0,"priority tip per resource unit")
+	api:=fs.String("api","http://127.0.0.1:8545","node HTTP API base URL")
+	if err:=fs.Parse(args);err!=nil{return err}
+	if action==core.ActionSubmitProposal&&(*payloadText==""||*deposit==0){return errors.New("proposal requires non-empty --payload and positive --deposit")}
+	keyText,err:=os.ReadFile(*keyPath);if err!=nil{return err}
+	password,err:=passwordFromEnv(*passwordEnv);if err!=nil{return err}
+	privateKey,err:=decryptWallet(keyText,password);if err!=nil{return err};defer wipeBytes(privateKey)
+	baseURL:=strings.TrimRight(*api,"/")
+	if *chainID==""{var status struct{ChainID string `json:"chain_id"`};if err=apiJSON(baseURL+"/status",http.MethodGet,nil,&status);err!=nil{return err};if status.ChainID==""{return errors.New("node returned an empty chain ID")};*chainID=status.ChainID}
+	publicKey:=privateKey.Public().(ed25519.PublicKey)
+	var account struct{Account struct{Balance uint64 `json:"balance"`;Nonce uint64 `json:"nonce"`} `json:"account"`}
+	if err=apiJSON(baseURL+"/account?address="+hex.EncodeToString(publicKey),http.MethodGet,nil,&account);err!=nil{return err}
+	if account.Account.Nonce==^uint64(0){return errors.New("account nonce is exhausted")}
+	expected:=account.Account.Nonce+1;if *nonce==0{*nonce=expected}else if *nonce!=expected{return fmt.Errorf("provided nonce %d is stale or out of order; node expects %d",*nonce,expected)}
+	tx:=core.Transaction{Nonce:*nonce}
+	var proposalID string
+	if action==core.ActionSubmitProposal{
+		payload:=[]byte(*payloadText)
+		if len(payload)>65536{return errors.New("proposal payload exceeds 65536 bytes")}
+		if err=tx.SignGovernanceForChain(privateKey,*chainID,action,publicKey,*deposit,payload,*feeCap,*tip);err!=nil{return err}
+		sum:=sha256.Sum256(payload);proposalID=hex.EncodeToString(sum[:])
+	}else{
+		raw,decodeErr:=hex.DecodeString(*proposalIDText);if decodeErr!=nil||len(raw)!=32||hex.EncodeToString(raw)!=*proposalIDText{return errors.New("--proposal-id must be 64 lowercase hexadecimal characters")}
+		option:=economics.VoteYes
+		switch strings.ToLower(*optionText){case "yes":option=economics.VoteYes;case "no":option=economics.VoteNo;case "abstain":option=economics.VoteAbstain;default:return errors.New("--option must be yes, no, or abstain")}
+		if err=tx.SignGovernanceForChain(privateKey,*chainID,action,raw,uint64(option),nil,*feeCap,*tip);err!=nil{return err}
+		proposalID=*proposalIDText
+	}
+	body,err:=json.Marshal(tx);if err!=nil{return err}
+	var quote core.FeeQuote;if err=apiJSON(baseURL+"/fee-quote",http.MethodPost,body,&quote);err!=nil{return err}
+	required:=quote.EstimatedFee
+	if action==core.ActionSubmitProposal{if ^uint64(0)-required<*deposit{return errors.New("proposal deposit plus fee overflows uint64")};required+=*deposit}
+	if account.Account.Balance<required{return fmt.Errorf("insufficient liquid balance: action requires %d including fee; account has %d",required,account.Account.Balance)}
+	fmt.Printf("Chain: %s\nAction: %s\nProposal ID: %s\nNonce: %d\nEstimated fee: %d\nTransaction ID: %s\n",*chainID,command,proposalID,*nonce,quote.EstimatedFee,tx.ID())
 	return requestJSON(baseURL+"/tx",http.MethodPost,body,os.Stdout)
 }
 
