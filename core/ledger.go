@@ -44,8 +44,6 @@ func NewLedger(genesisAllocations map[string]uint64) *Ledger {
 
 // NewLedgerForChain creates a ledger that rejects transactions not signed for
 // the configured chain identifier.
-var ErrEconomicRewardsNotIntegrated = errors.New("canonical block rewards are not integrated yet")
-
 func validateEconomicPolicyForGenesis(allocations map[string]uint64,policy economics.Policy)error{
 	var supply uint64
 	for _,amount:=range allocations{
@@ -53,7 +51,6 @@ func validateEconomicPolicyForGenesis(allocations map[string]uint64,policy econo
 		supply+=amount
 	}
 	if err:=policy.Validate(supply);err!=nil{return err}
-	if policy.BlockReward>0{return ErrEconomicRewardsNotIntegrated}
 	return nil
 }
 
@@ -72,7 +69,6 @@ func NewLedgerForChainWithEconomicPolicy(chainID string,genesisAllocations map[s
 
 func newLedgerWithEconomicPolicy(chainID string,genesisAllocations map[string]uint64,policy economics.Policy)(*Ledger,error) {
 	if err:=validateEconomicPolicyForGenesis(genesisAllocations,policy);err!=nil{return nil,err}
-	if policy.BlockReward>0{return nil,ErrEconomicRewardsNotIntegrated}
 	ledger:=NewLedger(genesisAllocations)
 	ledger.chainID=chainID
 	ledger.economicPolicy=policy
