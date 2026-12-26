@@ -14,7 +14,9 @@ func testDoubleSignEvidence(t *testing.T,chain string,height uint64,pub ed25519.
 		vote.Signature=ed25519.Sign(private,vote.signingBytes())
 		return vote
 	}
-	return DoubleSignEvidence{First:makeVote("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),Second:makeVote("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")}
+	entries:=[]ValidatorSetEntry{{PublicKey:append([]byte(nil),pub...),Power:1}}
+	fingerprint,err:=CalculateValidatorSetFingerprint(entries);if err!=nil{t.Fatal(err)}
+	return DoubleSignEvidence{First:makeVote("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),Second:makeVote("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),ValidatorSet:entries,ValidatorSetFingerprint:fingerprint}
 }
 
 func slashingFixture(t *testing.T)(State,Policy,DoubleSignEvidence,string){
