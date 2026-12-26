@@ -100,6 +100,13 @@ func timeoutCertificateWithLock(t *testing.T, keys []ed25519.PrivateKey, set *Va
 	messages := make([]TimeoutMessage,3)
 	for i:=0;i<3;i++ {
 		messages[i] = TimeoutMessage{ChainID:"proposal-signature-test",Height:7,Round:round,LockedHash:hash,LockedRound:lockedRound}
+		if lockedRound >= 0 {
+			for j:=0;j<3;j++ {
+				vote := Vote{ChainID:"proposal-signature-test",Height:7,Round:uint64(lockedRound),Step:Prevote,BlockHash:hash}
+				if err := SignVote(&vote,keys[j]); err != nil { t.Fatal(err) }
+				messages[i].LockProof = append(messages[i].LockProof,vote)
+			}
+		}
 		if err := SignTimeout(&messages[i],keys[i]); err != nil { t.Fatal(err) }
 	}
 	cert, err := BuildTimeoutCertificate(messages,set,"proposal-signature-test",7,round)
