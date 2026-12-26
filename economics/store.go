@@ -22,14 +22,14 @@ const economicStoreVersion = 1
 const maxEconomicStoreBytes = 64 << 20
 
 type persistedEconomicState struct {
-	Version int
-	Staking State
-	Governance GovernanceState
+	Version int `json:"version"`
+	Staking State `json:"staking"`
+	Governance GovernanceState `json:"governance"`
 }
 
 type economicStoreEnvelope struct {
-	Payload json.RawMessage
-	SHA256 string
+	Payload json.RawMessage `json:"payload"`
+	SHA256 string `json:"sha256"`
 }
 
 type Store struct {
