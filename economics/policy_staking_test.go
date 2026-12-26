@@ -26,8 +26,8 @@ func TestValidatorSelectionDeterministicAndCapped(t *testing.T){
 		{PublicKey:pubs[1],SelfBond:10,TotalBonded:100,CommissionPPM:200_000},
 		{PublicKey:pubs[2],SelfBond:5,TotalBonded:40},
 	}
-	set,selected,err:=ValidatorSetFromStake(stakes,p);if err!=nil{t.Fatal(err)}
-	if set.Len()!=2||len(selected)!=2{t.Fatalf("selected %d validators",len(selected))}
+	selected,err:=ValidatorSetFromStake(stakes,p);if err!=nil{t.Fatal(err)}
+	if len(selected)!=2{t.Fatalf("selected %d validators",len(selected))}
 	if selected[0].PublicKey!=hex.EncodeToString(pubs[1])||selected[1].PublicKey!=hex.EncodeToString(pubs[0]){t.Fatal("equal-stake tie-break was not public-key ascending")}
 	if selected[0].Power!=50||selected[1].Power!=50{t.Fatal("validator power cap not applied")}
 }
@@ -35,7 +35,7 @@ func TestValidatorSelectionDeterministicAndCapped(t *testing.T){
 func TestValidatorSelectionRejectsDuplicatesAndInvalidStake(t *testing.T){
 	p:=NoIssuancePolicy()
 	pub:=make([]byte,32);pub[0]=1
-	_,_,err:=ValidatorSetFromStake([]ValidatorStake{{PublicKey:pub,SelfBond:1,TotalBonded:2},{PublicKey:pub,SelfBond:1,TotalBonded:2}},p)
+	_,err:=ValidatorSetFromStake([]ValidatorStake{{PublicKey:pub,SelfBond:1,TotalBonded:2},{PublicKey:pub,SelfBond:1,TotalBonded:2}},p)
 	if err==nil{t.Fatal("duplicate validator key accepted")}
 	_,_,err=ValidatorSetFromStake([]ValidatorStake{{PublicKey:pub,SelfBond:3,TotalBonded:2}},p)
 	if err==nil{t.Fatal("self bond above total stake accepted")}
