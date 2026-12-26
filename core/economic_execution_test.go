@@ -1,0 +1,95 @@
+package core
+
+import (
+	"crypto/ed25519"
+	"path/filepath"
+	"testing"
+)
+
+func economicTestKeys(t *testing.T)(ed25519.PublicKey,ed25519.PrivateKey,ed25519.PublicKey,ed25519.PrivateKey){
+	t.Helper()
+	validatorPub,validatorPriv,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	ownerPub,ownerPriv,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	return ownerPub,ownerPriv,validatorPub,validatorPriv
+}
+
+func produceEconomicTestBlock(t *testing.T,ledger LedgerStore,chainID string,producer ed25519.PublicKey,txs ...Transaction)Block{
+	t.Helper()
+	producerEngine:=BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:producer,FeePolicy:DefaultFeePolicy()}
+	block,err:=producerEngine.Produce(txs,int64(ledger.Height()+1));if err!=nil{t.Fatal(err)}
+	if err:=ledger.ValidateBlock(block);err!=nil{t.Fatalf("candidate validation failed: %v",err)}
+	if err:=ledger.ApplyBlock(block);err!=nil{t.Fatalf("candidate commit failed: %v",err)}
+	return block
+}
+
+func TestCanonicalLedgerExecutesBondUnbondAndWithdraw(t *testing.T){
+	ownerPub,ownerPriv,validatorPub,_:=economicTestKeys(t)
+	chainID:="genesis-economic-actions-test"
+	ledger,err:=NewLedgerForChain(chainID,map[string]uint64{AccountID(ownerPub):10_000});if err!=nil{t.Fatal(err)}
+	bond:=Transaction{Recipient:validatorPub,Amount:100,Nonce:1}
+	if err:=bond.SignEconomicForChain(ownerPriv,chainID,ActionBond,1000,0);err!=nil{t.Fatal(err)}
+	produceEconomicTestBlock(t,ledger,chainID,ownerPub,bond)
+	if got:=ledger.Account(AccountID(ownerPub)).Balance;got!=9_820{t.Fatalf("bond liquid balance=%d",got)}
+	state:=ledger.(*Ledger).economicState
+	if state.Delegations[AccountID(ownerPub)][AccountID(validatorPub)]!=100{t.Fatal("bond not recorded in canonical economic state")}
+
+	unbond:=Transaction{Recipient:validatorPub,Amount:40,Nonce:2}
+	if err:=unbond.SignEconomicForChain(ownerPriv,chainID,ActionUnbond,1000,0);err!=nil{t.Fatal(err)}
+	produceEconomicTestBlock(t,ledger,chainID,ownerPub,unbond)
+	state=ledger.(*Ledger).economicState
+	if state.Delegations[AccountID(ownerPub)][AccountID(validatorPub)]!=60||len(state.Unbondings)!=1||state.Unbondings[0].Amount!=40{t.Fatal("unbond transition not applied")}
+
+	for ledger.Height()<101{produceEconomicTestBlock(t,ledger,chainID,ownerPub)}
+	withdraw:=Transaction{Recipient:validatorPub,Amount:40,Nonce:3}
+	if err:=withdraw.SignEconomicForChain(ownerPriv,chainID,ActionWithdraw,1000,0);err!=nil{t.Fatal(err)}
+	produceEconomicTestBlock(t,ledger,chainID,ownerPub,withdraw)
+	if got:=ledger.Account(AccountID(ownerPub)).Balance;got!=9_700{t.Fatalf("withdraw liquid balance=%d",got)}
+	state=ledger.(*Ledger).economicState
+	if len(state.Unbondings)!=0{t.Fatal("matured unbonding entry was not removed")}
+	summary,err:=ledger.(*Ledger).SupplySummary();if err!=nil{t.Fatal(err)}
+	if !summary.InvariantValid||summary.BondedSupply!=60||summary.UnbondingSupply!=0||summary.BurnedSupply!=240{t.Fatalf("economic supply invariant failed: %+v",summary)}
+}
+
+func TestCanonicalEconomicActionsRecoverFromJSONAndBolt(t *testing.T){
+	ownerPub,ownerPriv,validatorPub,_:=economicTestKeys(t)
+	chainID:="genesis-economic-recovery-test"
+	genesis:=map[string]uint64{AccountID(ownerPub):10_000}
+	for _,backend:=range []string{"json","bolt"}{
+		t.Run(backend,func(t *testing.T){
+			var ledger LedgerStore
+			var reopen func()(LedgerStore,error)
+			path:=filepath.Join(t.TempDir(),"ledger.db")
+			if backend=="json"{
+				p,err:=OpenPersistentLedgerForChain(path,chainID,genesis);if err!=nil{t.Fatal(err)}
+				ledger=p
+				reopen=func()(LedgerStore,error){return OpenPersistentLedgerForChain(path,chainID,genesis)}
+			}else{
+				b,err:=OpenBoltLedgerForChain(path,chainID,genesis);if err!=nil{t.Fatal(err)}
+				ledger=b
+				reopen=func()(LedgerStore,error){return OpenBoltLedgerForChain(path,chainID,genesis)}
+			}
+			tx:=Transaction{Recipient:validatorPub,Amount:75,Nonce:1}
+			if err:=tx.SignEconomicForChain(ownerPriv,chainID,ActionBond,1000,0);err!=nil{t.Fatal(err)}
+			produceEconomicTestBlock(t,ledger,chainID,ownerPub,tx)
+			before:=ledger.EconomicStateRoot()
+			if closer,ok:=ledger.(interface{Close()error});ok{if err:=closer.Close();err!=nil{t.Fatal(err)}}
+			recovered,err:=reopen();if err!=nil{t.Fatal(err)}
+			if recovered.EconomicStateRoot()!=before{t.Fatal("economic state root changed after restart")}
+			if recovered.Account(AccountID(ownerPub)).Balance!=9_845{t.Fatal("bonded liquid balance changed after restart")}
+			if closer,ok:=recovered.(interface{Close()error});ok{_ = closer.Close()}
+		})
+	}
+}
+
+func TestCanonicalLedgerRejectsIncorrectEconomicRootAtomically(t *testing.T){
+	ownerPub,ownerPriv,validatorPub,_:=economicTestKeys(t)
+	chainID:="genesis-economic-root-test"
+	ledger,err:=NewLedgerForChain(chainID,map[string]uint64{AccountID(ownerPub):1000});if err!=nil{t.Fatal(err)}
+	tx:=Transaction{Recipient:validatorPub,Amount:10,Nonce:1}
+	if err:=tx.SignEconomicForChain(ownerPriv,chainID,ActionBond,1000,0);err!=nil{t.Fatal(err)}
+	block,err:=(BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:ownerPub,FeePolicy:DefaultFeePolicy()}).Produce([]Transaction{tx},1);if err!=nil{t.Fatal(err)}
+	block.EconomicStateRoot=emptyEconomicStateRoot()
+	block.Hash=block.CalculateHash()
+	if err:=ledger.ApplyBlock(block);err==nil{t.Fatal("block with incorrect economic root accepted")}
+	if ledger.Height()!=0||ledger.Account(AccountID(ownerPub)).Balance!=1000{t.Fatal("invalid economic block mutated canonical state")}
+}
