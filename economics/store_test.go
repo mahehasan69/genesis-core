@@ -2,9 +2,12 @@ package economics
 
 import (
 	"errors"
+	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"sync"
 )
 
 func TestEconomicStorePersistsStakingAndGovernanceAtomically(t *testing.T){
@@ -57,4 +60,24 @@ func TestEconomicStoreRejectsCorruptChecksumAndUnknownVersion(t *testing.T){
 	data[len(data)/2]^=0xff
 	if err=os.WriteFile(path,data,0600);err!=nil{t.Fatal(err)}
 	if _,err=OpenStore(path);err==nil{t.Fatal("corrupt economic store opened")}
+}
+
+
+func TestEconomicStoreSerializesConcurrentTransitionsAndReturnsCopies(t *testing.T){
+	store,err:=OpenStore(filepath.Join(t.TempDir(),"economic.json"));if err!=nil{t.Fatal(err)}
+	pub:=make([]byte,32);pub[0]=9
+	const workers=12
+	var wg sync.WaitGroup
+	errs:=make(chan error,workers)
+	for i:=0;i<workers;i++{
+		wg.Add(1)
+		go func(i int){defer wg.Done();owner:=fmt.Sprintf("owner-%02d",i);errs<-store.Apply(func(staking State,governance GovernanceState)(State,GovernanceState,error){next,_,err:=staking.Bond(owner,pub,1);return next,governance,err})}(i)
+	}
+	wg.Wait();close(errs)
+	for err:=range errs{if err!=nil{t.Fatal(err)}}
+	staking,_,err:=store.Snapshot();if err!=nil{t.Fatal(err)}
+	total,err:=staking.TotalBonded();if err!=nil||total!=workers{t.Fatalf("concurrent bonded total=%d err=%v",total,err)}
+	staking.Delegations["attacker"]=map[string]uint64{hex.EncodeToString(pub):999}
+	again,_,err:=store.Snapshot();if err!=nil{t.Fatal(err)}
+	if _,ok:=again.Delegations["attacker"];ok{t.Fatal("snapshot exposed mutable internal maps")}
 }
