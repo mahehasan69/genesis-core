@@ -2,8 +2,10 @@ package p2p
 
 import (
 	"errors"
+	"encoding/hex"
 
 	"github.com/mahehasan69/genesis-core/consensus"
+	"github.com/mahehasan69/genesis-core/core"
 )
 
 // ValidatorServiceConfig wires a durable validator driver to authenticated P2P.
@@ -19,12 +21,19 @@ type ValidatorServiceConfig struct {
 	ProcessProposalEvidence func(consensus.ProposalEquivocationEvidence) error
 	ProcessTimeoutEvidence func(consensus.TimeoutEquivocationEvidence) error
 	ValidatorSetForHeight func(uint64) (*consensus.ValidatorSet,error)
+	ProcessValidatorSetTransition func(*consensus.ValidatorSet, core.BlockHeader, consensus.CommitCertificate, consensus.ValidatorSetTransition) error
+	LoadValidatorTransitions func(fromHeaderHeight uint64, limit int) ([]ValidatorSetTransitionRecord,error)
+	LoadValidatorSetState func() (*consensus.ValidatorSet,uint64,error)
+	PersistValidatorTransitionAck func(peerID string, headerHeight uint64, fingerprint string) error
 }
 
 // NewValidatorService installs the standard proposal, vote, timeout, evidence,
 // and commit-certificate handlers for a durable consensus driver.
 func NewValidatorService(cfg ValidatorServiceConfig) (*Service,error) {
 	if cfg.Node==nil || cfg.Driver==nil || cfg.Validators==nil { return nil,errors.New("node, durable validator driver and validator set are required") }
+	publicKey:=cfg.Driver.PublicKey()
+	if len(publicKey)!=ed25519.PublicKeySize || hex.EncodeToString(publicKey)!=cfg.Node.ID() { return nil,errors.New("transport node key must match the consensus validator key") }
+	if _,ok:=cfg.Validators.Validator(publicKey);!ok { return nil,errors.New("driver key is not in the configured validator set") }
 	return NewService(ServiceConfig{
 		Node:cfg.Node,
 		Validators:cfg.Validators,
@@ -53,5 +62,9 @@ func NewValidatorService(cfg ValidatorServiceConfig) (*Service,error) {
 		ProcessProposalEvidence:cfg.ProcessProposalEvidence,
 		ProcessTimeoutEvidence:cfg.ProcessTimeoutEvidence,
 		ValidatorSetForHeight:cfg.ValidatorSetForHeight,
+		ProcessValidatorSetTransition:cfg.ProcessValidatorSetTransition,
+		LoadValidatorTransitions:cfg.LoadValidatorTransitions,
+		LoadValidatorSetState:cfg.LoadValidatorSetState,
+		PersistValidatorTransitionAck:cfg.PersistValidatorTransitionAck,
 	})
 }
