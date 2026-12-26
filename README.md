@@ -164,3 +164,8 @@ Consensus votes now support signed nil prevotes and nil precommits (an empty `Bl
 ### Proof-carrying timeout locks (v5.1)
 
 Timeout messages that report a lock now carry the signed prevote quorum that established it. The proof is bound into the timeout signature, verified against the active validator set, and retrieved from durable consensus state by the validator driver. Equivalent lock reports with different valid proof subsets are treated as retries rather than false equivocation. See [Timeout Lock Proofs v5.1](docs/TIMEOUT-LOCK-PROOFS-v5.1.md). This hardens one round-change input; it is not a complete proof of BFT safety or public-launch readiness.
+
+
+### Local lock enforcement across timeout subsets (v5.2)
+
+Validators can collect different valid timeout-message subsets, so proposals are not forced to carry byte-identical certificates. Each node must have advanced with a verified timeout certificate for the prior round, verify the proposal's included certificate, and preserve its own durable lock. A conflicting proposal remains rejected unless it carries the required later-round prevote quorum. Tests cover alternate valid subsets and lock enforcement after durable restart.
