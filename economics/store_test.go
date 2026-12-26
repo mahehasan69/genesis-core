@@ -12,13 +12,15 @@ import (
 
 func TestEconomicStorePersistsStakingAndGovernanceAtomically(t *testing.T){
 	path:=filepath.Join(t.TempDir(),"economic.json")
-	policy:=NoIssuancePolicy();policy.GovernanceDeposit=10;policy.GovernanceVotingBlocks=5;policy.GovernanceQuorumPPM=500_000;policy.GovernancePassPPM=600_000
+	policy:=NoIssuancePolicy();policy.MaxCommissionPPM=100_000;policy.GovernanceDeposit=10;policy.GovernanceVotingBlocks=5;policy.GovernanceQuorumPPM=500_000;policy.GovernancePassPPM=600_000
 	store,err:=OpenStoreWithPolicy(path,policy);if err!=nil{t.Fatal(err)}
 	pub:=make([]byte,32);pub[0]=1
+	owner:=hex.EncodeToString(pub)
 	var proposalID string
 	err=store.Apply(func(staking State,governance GovernanceState)(State,GovernanceState,error){
-		next,_,err:=staking.Bond("owner",pub,75);if err!=nil{return State{},GovernanceState{},err}
-		nextGov,id,_,err:=governance.SubmitProposal(next,policy,1,"owner",[]byte("parameter-change"),10);proposalID=id
+		next,_,err:=staking.Bond(owner,pub,75);if err!=nil{return State{},GovernanceState{},err}
+		next,err=next.SetValidatorCommission(owner,pub,50_000,policy);if err!=nil{return State{},GovernanceState{},err}
+		nextGov,id,_,err:=governance.SubmitProposal(next,policy,1,owner,[]byte("parameter-change"),10);proposalID=id
 		return next,nextGov,err
 	});if err!=nil{t.Fatal(err)}
 	staking,governance,err:=store.Snapshot();if err!=nil{t.Fatal(err)}
@@ -30,6 +32,7 @@ func TestEconomicStorePersistsStakingAndGovernanceAtomically(t *testing.T){
 	govRootAfter,err:=recoveredGov.Root();if err!=nil{t.Fatal(err)}
 	if rootBefore!=rootAfter||govRootBefore!=govRootAfter{t.Fatal("economic or governance state changed across restart")}
 	if _,ok:=recoveredGov.Proposals[proposalID];!ok{t.Fatal("governance proposal missing after restart")}
+	if recovered.Commissions[owner]!=50_000{t.Fatal("validator commission missing after restart")}
 	if info,err:=os.Stat(path);err!=nil||info.Mode().Perm()!=0600{t.Fatalf("store file permissions not private: %v",err)}
 }
 
