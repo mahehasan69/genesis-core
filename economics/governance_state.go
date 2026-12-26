@@ -44,7 +44,7 @@ func (g GovernanceState) clone()GovernanceState{
 }
 
 func (g GovernanceState) SubmitProposal(staking State,policy Policy,currentHeight uint64,proposer string,payload []byte,deposit uint64)(GovernanceState,string,BalanceChanges,error){
-	if proposer==""||len(payload)==0||policy.GovernanceDeposit==0{return GovernanceState{},"",BalanceChanges{},ErrInvalidGovernanceTally}
+	if proposer==""||len(payload)==0||policy.Validate(0)!=nil||policy.GovernanceDeposit==0{return GovernanceState{},"",BalanceChanges{},ErrInvalidGovernanceTally}
 	window,err:=NewProposalWindow(currentHeight,deposit,policy.GovernanceDeposit,policy.GovernanceVotingBlocks,policy.GovernanceTimelockBlocks)
 	if err!=nil{return GovernanceState{},"",BalanceChanges{},err}
 	sum:=sha256.Sum256(payload);id:=hex.EncodeToString(sum[:])
@@ -73,7 +73,7 @@ func (g GovernanceState) CastVote(proposalID,voter string,option VoteOption,heig
 
 func (g GovernanceState) FinalizeProposal(policy Policy,proposalID string,height uint64)(GovernanceState,GovernanceTally,BalanceChanges,error){
 	proposal,ok:=g.Proposals[proposalID]
-	if !ok||proposal.Status!=ProposalVoting||height<=proposal.Window.EndHeight{return GovernanceState{},GovernanceTally{},BalanceChanges{},ErrInvalidGovernanceTally}
+	if !ok||proposal.Status!=ProposalVoting||height<=proposal.Window.EndHeight||policy.Validate(0)!=nil{return GovernanceState{},GovernanceTally{},BalanceChanges{},ErrInvalidGovernanceTally}
 	totalBonded:=proposal.TotalBondedSnapshot
 	votes:=make([]WeightedVote,0,len(g.Votes[proposalID]))
 	for _,vote:=range g.Votes[proposalID]{votes=append(votes,vote)}
