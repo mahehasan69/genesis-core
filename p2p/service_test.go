@@ -477,7 +477,7 @@ func TestOfflineValidatorCatchesUpMultipleCommittedSetTransitions(t *testing.T) 
 		block.BaseFeePerUnit = core.DefaultFeePolicy().BaseFeePerUnit
 		block.NextValidatorSetFingerprint = sets[version+1].Fingerprint()
 		block.Hash = block.CalculateHash()
-		votes := make([]consensus.Vote, 3)
+		votes := make([]consensus.Vote, n)
 		for i := range votes {
 			votes[i] = consensus.Vote{ChainID: chainID, Height: block.Height, Round: 0, Step: consensus.Precommit, BlockHash: block.Hash}
 			if err := consensus.SignVote(&votes[i], keys[i]); err != nil { t.Fatal(err) }
