@@ -93,3 +93,33 @@ func TestCanonicalLedgerRejectsIncorrectEconomicRootAtomically(t *testing.T){
 	if err:=ledger.ApplyBlock(block);err==nil{t.Fatal("block with incorrect economic root accepted")}
 	if ledger.Height()!=0||ledger.Account(AccountID(ownerPub)).Balance!=1000{t.Fatal("invalid economic block mutated canonical state")}
 }
+
+func TestBlockProducerDoesNotSpendWithdrawalCreditBeforeBlockSettlement(t *testing.T) {
+	ownerPub,ownerPriv,validatorPub,_:=economicTestKeys(t)
+	chainID:="genesis-withdraw-order"
+	policy:=economics.NoIssuancePolicy()
+	policy.UnbondingBlocks=2
+	ledger,err:=NewLedgerForChainWithEconomicPolicy(chainID,map[string]uint64{AccountID(ownerPub):340},policy)
+	if err!=nil{t.Fatal(err)}
+	produce:=func(txs ...Transaction){
+		t.Helper()
+		block,err:=(BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:ownerPub,FeePolicy:DefaultFeePolicy()}).Produce(txs,int64(ledger.Height()+1))
+		if err!=nil{t.Fatal(err)}
+		if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
+	}
+	bond:=Transaction{Recipient:validatorPub,Amount:100,Nonce:1}
+	if err:=bond.SignEconomicForChain(ownerPriv,chainID,ActionBond,1000,0);err!=nil{t.Fatal(err)}
+	produce(bond)
+	unbond:=Transaction{Recipient:validatorPub,Amount:100,Nonce:2}
+	if err:=unbond.SignEconomicForChain(ownerPriv,chainID,ActionUnbond,1000,0);err!=nil{t.Fatal(err)}
+	produce(unbond)
+	produce()
+	withdraw:=Transaction{Recipient:validatorPub,Amount:100,Nonce:3}
+	if err:=withdraw.SignEconomicForChain(ownerPriv,chainID,ActionWithdraw,1000,0);err!=nil{t.Fatal(err)}
+	secondBond:=Transaction{Recipient:validatorPub,Amount:20,Nonce:4}
+	if err:=secondBond.SignEconomicForChain(ownerPriv,chainID,ActionBond,1000,0);err!=nil{t.Fatal(err)}
+	if _,err:=(BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:ownerPub,FeePolicy:DefaultFeePolicy()}).Produce([]Transaction{withdraw,secondBond},4);err!=ErrInsufficientFunds{
+		t.Fatalf("candidate spent a withdrawal credit before canonical settlement: %v",err)
+	}
+	if ledger.Height()!=3||ledger.Account(AccountID(ownerPub)).Balance!=80{t.Fatal("rejected candidate mutated canonical state")}
+}
