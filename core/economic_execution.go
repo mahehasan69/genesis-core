@@ -56,6 +56,8 @@ func economicStateForTransactions(state economics.State,policy economics.Policy,
 // staking root without mutating the canonical ledger.
 func (l *Ledger) EconomicStateRootForTransactions(transactions []Transaction,height uint64)(string,error){
 	if l==nil{return "",ErrInvalidBlock}
+	currentRoot,err:=l.economicState.Root()
+	if err!=nil||currentRoot!=l.EconomicStateRoot(){return "",ErrInvalidBlock}
 	next,err:=economicStateForTransactions(l.economicState,l.economicPolicy,height,transactions)
 	if err!=nil{return "",err}
 	return next.Root()
