@@ -24,6 +24,8 @@ func CalculateGenesisHashWithEconomicPolicy(chainID string,allocations map[strin
 	baseBytes,err:=hex.DecodeString(base);if err!=nil||len(baseBytes)!=32{return "",ErrInvalidGenesisConfig}
 	data:=[]byte("GENESIS-GENESIS-ECONOMICS-v1")
 	data=append(data,baseBytes...)
+	data=append(data,[]byte(emptyEconomicStateRoot())...)
+	data=append(data,0)
 	values:=[]uint64{
 		uint64(policy.MaxValidators),policy.MinSelfBond,policy.MaxPowerPerValidator,policy.UnbondingBlocks,
 		uint64(policy.SlashDoubleSignPPM),uint64(policy.SlashDowntimePPM),uint64(policy.SlashBurnPPM),
