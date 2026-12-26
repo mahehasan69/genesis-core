@@ -373,7 +373,7 @@ func TestGovernanceCLICommandsBuildSignedProposalAndVoteTransactions(t *testing.
 				w.Header().Set("Content-Type","application/json")
 				switch r.URL.Path{
 				case "/status": _=json.NewEncoder(w).Encode(map[string]string{"chain_id":"governance-cli-test"})
-				case "/economics/status": _=json.NewEncoder(w).Encode(map[string]uint64{"required_proposal_deposit":20})
+				case "/economics/status": required:=uint64(20);if test.name=="proposal"{required=10};_=json.NewEncoder(w).Encode(map[string]uint64{"required_proposal_deposit":required})
 				case "/account":
 					if r.URL.Query().Get("address")!=hex.EncodeToString(walletPublic){t.Errorf("wrong governance wallet account")}
 					_=json.NewEncoder(w).Encode(map[string]any{"account":map[string]uint64{"balance":1000,"nonce":4}})
