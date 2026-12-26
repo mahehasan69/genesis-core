@@ -22,6 +22,7 @@ const (
 	ReceiptCodeSetCommission = "STAKE_SET_COMMISSION"
 	ReceiptCodeProposal = "GOVERNANCE_PROPOSAL"
 	ReceiptCodeVote = "GOVERNANCE_VOTE"
+	ReceiptCodeDoubleSignEvidence = "DOUBLE_SIGN_EVIDENCE"
 	ExecutionBaseUnits uint64 = 10
 	ExecutionSignatureUnits uint64 = 50
 	ExecutionTransferUnits uint64 = 20
