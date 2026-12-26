@@ -105,7 +105,7 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 	}
 	if p.Limits.MaxResourceUnits>0 && totalUnits>p.Limits.MaxResourceUnits{return Block{},ErrBlockProductionLimit}
 	if p.Limits.MaxEncodedBytes>0 && totalBytes>p.Limits.MaxEncodedBytes{return Block{},ErrBlockProductionLimit}
-	block:=Block{Height:height+1,PreviousHash:previous.Hash,Timestamp:timestamp,Transactions:make([]Transaction,len(transactions)),ProducerPublicKey:append([]byte(nil),p.ProducerPublicKey...),BaseFeePerUnit:p.FeePolicy.BaseFeePerUnit,NextValidatorSetFingerprint:p.NextValidatorSetFingerprint,Receipts:receipts}
+	block:=Block{Height:height+1,PreviousHash:previous.Hash,Timestamp:timestamp,Transactions:make([]Transaction,len(transactions)),ProducerPublicKey:append([]byte(nil),p.ProducerPublicKey...),BaseFeePerUnit:p.FeePolicy.BaseFeePerUnit,NextValidatorSetFingerprint:p.NextValidatorSetFingerprint,EconomicStateRoot:previous.Header().EconomicStateRoot,Receipts:receipts}
 	for i,tx:=range transactions { block.Transactions[i]=cloneTransactionData(tx) }
 	block.Hash=block.CalculateHash()
 	return block,nil
