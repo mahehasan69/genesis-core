@@ -28,7 +28,7 @@ func TestGovernanceVoteTransactionValidatesProposalIDAndOption(t *testing.T) {
 	tx:=Transaction{Nonce:1}
 	if err:=tx.SignGovernanceForChain(private,"genesis-governance-test",ActionVote,proposalID,1,nil,1000,0);err!=nil{t.Fatal(err)}
 	if err:=tx.Verify();err!=nil{t.Fatal(err)}
-	tx.Amount=4
+	tx.Amount=2
 	if err:=tx.Verify();err!=ErrInvalidSignature{t.Fatalf("vote option tampering was not detected: %v",err)}
 }
 
