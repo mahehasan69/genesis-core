@@ -68,7 +68,7 @@ func cloneProposal(p *Proposal) *Proposal {
 	return &out
 }
 
-func cloneTimeoutMessage(m TimeoutMessage) TimeoutMessage { m.ValidatorPublicKey = append([]byte(nil), m.ValidatorPublicKey...); m.Signature = append([]byte(nil), m.Signature...); return m }
+func cloneTimeoutMessage(m TimeoutMessage) TimeoutMessage { m.ValidatorPublicKey = append([]byte(nil), m.ValidatorPublicKey...); m.Signature = append([]byte(nil), m.Signature...); m.LockProof = make([]Vote, len(m.LockProof)); for i, vote := range m.LockProof { m.LockProof[i] = cloneVote(vote) }; return m }
 
 func cloneVoteMap(src map[uint64][]Vote) map[uint64][]Vote {
 	out := make(map[uint64][]Vote, len(src))
@@ -371,6 +371,11 @@ func (d *DurableRoundEngine) CommitCertificate() (CommitCertificate,error) {
 	votes:=make([]Vote,0,len(d.engine.precommits[selectedRound]))
 	for _,vote:=range d.engine.precommits[selectedRound] { if vote.BlockHash==d.engine.committedHash { votes=append(votes,vote) } }
 	return BuildCommitCertificate(votes,d.engine.set,d.engine.chainID,d.engine.height,selectedRound,d.engine.committedHash)
+}
+
+// PrevoteProof returns the persisted signed quorum proof for a lock.
+func (d *DurableRoundEngine) PrevoteProof(round uint64, blockHash string) ([]Vote, error) {
+	d.mu.Lock(); defer d.mu.Unlock(); if d.poisoned { return nil, ErrDurableUnavailable }; return d.engine.PrevoteProof(round, blockHash)
 }
 
 func (d *DurableRoundEngine) Snapshot() RoundSnapshot {
