@@ -168,7 +168,7 @@ func (l *Ledger) ApplyBlock(block Block) error {
 		sender.Nonce = tx.Nonce
 		if tx.Action==ActionTransfer && !self { recipient.Balance += tx.Amount }
 		if quote.PriorityFee > 0 {
-			if producerID == senderID { sender.Balance += quote.PriorityFee } else if producerID == recipientID && !self { recipient.Balance += quote.PriorityFee } else { producer.Balance += quote.PriorityFee; next[producerID] = producer }
+			if producerID == senderID { sender.Balance += quote.PriorityFee } else if tx.Action==ActionTransfer && producerID == recipientID && !self { recipient.Balance += quote.PriorityFee } else { producer.Balance += quote.PriorityFee; next[producerID] = producer }
 		}
 		receipt.SenderBalanceAfter = sender.Balance
 		if self { receipt.RecipientBalanceAfter = sender.Balance } else if tx.Action==ActionTransfer { receipt.RecipientBalanceAfter = recipient.Balance }
@@ -184,6 +184,14 @@ func (l *Ledger) ApplyBlock(block Block) error {
 	if err:=applyEconomicBalanceChanges(next,changes);err!=nil{return err}
 	economicRoot,rootErr:=nextEconomic.Root()
 	if rootErr!=nil||block.Header().EconomicStateRoot!=economicRoot{return ErrInvalidBlock}
+	for index,tx:=range block.Transactions{
+		if tx.Action==ActionTransfer{continue}
+		id:=tx.ID()
+		receipt:=newReceipts[id]
+		receipt.SenderBalanceAfter=next[receipt.Sender].Balance
+		orderedReceipts[index]=receipt
+		newReceipts[id]=receipt
+	}
 	if len(block.Receipts)>0 || l.chainID!="" {
 		if len(block.Receipts)!=len(orderedReceipts) { return ErrInvalidBlock }
 		for i,receipt:=range orderedReceipts { if block.Receipts[i]!=receipt { return ErrInvalidBlock } }
