@@ -235,3 +235,8 @@ Validator commission can be updated with the encrypted-wallet command `genesis c
 ## Canonical governance transactions (v8.6)
 
 Proposal submissions and weighted votes are now signed chain-bound transactions. Proposal payloads, voting-power snapshots, votes, deterministic finalization, activation height, and deposit refunds are committed in the canonical economic state root. The JSON ledger schema is v13 and bbolt schema v14. Use `genesis proposal --payload ...` to submit (the CLI reads the required deposit from genesis policy) and `genesis vote --proposal-id ... --option yes|no|abstain` to vote with an encrypted wallet. The read-only API exposes `/governance/proposals` and `/governance/proposal?id=...`. Proposal payload activation is recorded in consensus state but arbitrary protocol-upgrade payload execution is not yet implemented; see [Canonical Governance v8.6](docs/CANONICAL-GOVERNANCE-v8.6.md).
+
+
+## Canonical double-sign slashing (v8.7)
+
+A signed evidence transaction can report two conflicting Ed25519 consensus votes from one validator for the same chain, height, round and step. Canonical block execution verifies the evidence, rejects duplicates, slashes the offender's bonded and unbonding stake according to genesis policy, splits the penalty between burned supply and the community pool, and commits a permanent evidence record in the economic state root. The API exposes bounded evidence-record queries at `/slashing/records` and `/slashing/record`. See [Canonical Slashing v8.7](docs/CANONICAL-SLASHING-v8.7.md). Automatic consensus evidence collection, downtime penalties, jail lifecycle, appeal rules and external security review remain unfinished.
