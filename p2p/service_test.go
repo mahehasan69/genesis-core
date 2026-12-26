@@ -502,6 +502,10 @@ func TestOfflineValidatorCatchesUpMultipleCommittedSetTransitions(t *testing.T) 
 	server, err := NewService(ServiceConfig{
 		Node: serverNode, Validators: sets[2],
 		LoadValidatorSetState: func() (*consensus.ValidatorSet, uint64, error) { return sets[2], 2, nil },
+		PersistValidatorTransitionAck: func(peerID string, height uint64, fingerprint string) error {
+			if peerID == "" || height != 2 || fingerprint != sets[2].Fingerprint() { return fmt.Errorf("invalid persisted acknowledgement") }
+			return nil
+		},
 		LoadValidatorTransitions: func(from uint64, limit int) ([]ValidatorSetTransitionRecord, error) {
 			var out []ValidatorSetTransitionRecord
 			for _, record := range records {
