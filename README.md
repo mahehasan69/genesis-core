@@ -174,3 +174,8 @@ Validators can collect different valid timeout-message subsets, so proposals are
 ### Atomic timeout state transitions (v5.2)
 
 Timeout message aggregation and certificate application now stage changes before publishing them. Invalid lock combinations, conflicting local timeout decisions, and round overflow cannot leave partially merged timeout state. Regression tests cover rollback and atomicity. See [Timeout State Atomicity v5.2](docs/TIMEOUT-STATE-ATOMICITY-v5.2.md). This is a reliability improvement, not a claim of production BFT safety.
+
+
+### Durable proposal equivocation evidence (v5.3)
+
+The round engine detects conflicting signed block proposals from the deterministic proposer, distinguishes same-block retries, and preserves verifiable evidence across durable-engine restarts. The P2P service verifies and relays evidence across authenticated peers. See [Proposal Equivocation v5.3](docs/PROPOSAL-EQUIVOCATION-v5.3.md). This is evidence collection, not an automatic slashing decision or proof of complete BFT safety.
