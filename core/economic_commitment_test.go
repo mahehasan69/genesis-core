@@ -11,10 +11,12 @@ import (
 func TestGenesisAndProducedBlocksCommitEconomicStateRoot(t *testing.T){
 	ledger:=NewLedger(nil)
 	stateRoot,err:=economics.NewState().Root();if err!=nil{t.Fatal(err)}
+	expectedBlockState:=economics.NewState();expectedBlockState.Height=1
+	blockStateRoot,err:=expectedBlockState.Root();if err!=nil{t.Fatal(err)}
 	genesis,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
 	if genesis.Header().EconomicStateRoot!=stateRoot{t.Fatal("genesis block does not commit empty economic state")}
 	block,err:=(BlockProducer{Ledger:ledger}).Produce(nil,1);if err!=nil{t.Fatal(err)}
-	if block.EconomicStateRoot!=stateRoot||block.Header().EconomicStateRoot!=stateRoot{t.Fatal("producer did not carry economic state root")}
+	if block.EconomicStateRoot!=blockStateRoot||block.Header().EconomicStateRoot!=blockStateRoot{t.Fatal("producer did not carry post-block economic state root")}
 	if !block.VerifyHash(){t.Fatal("economic state root is not covered by block hash")}
 }
 
