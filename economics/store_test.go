@@ -33,7 +33,7 @@ func TestEconomicStorePersistsStakingAndGovernanceAtomically(t *testing.T){
 func TestEconomicStoreDoesNotPublishFailedTransition(t *testing.T){
 	store,err:=OpenStore(filepath.Join(t.TempDir(),"economic.json"));if err!=nil{t.Fatal(err)}
 	before,_,err:=store.Snapshot();if err!=nil{t.Fatal(err)}
-	_,err=store.Apply(func(staking State,governance GovernanceState)(State,GovernanceState,error){
+	err=store.Apply(func(staking State,governance GovernanceState)(State,GovernanceState,error){
 		return State{},GovernanceState{},errors.New("rejected transition")
 	});if err==nil{t.Fatal("failed transition accepted")}
 	after,_,err:=store.Snapshot();if err!=nil{t.Fatal(err)}
