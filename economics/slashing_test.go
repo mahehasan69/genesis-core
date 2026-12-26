@@ -40,6 +40,7 @@ func TestSlashDoubleSignerVerifiesAndAccountsAllStake(t *testing.T){
 	if result.TotalSlashed!=100||result.Burned!=20||result.Community!=80{t.Fatalf("unexpected slash result: %+v",result)}
 	if next.Delegations[owner][owner]!=25||next.Delegations["delegator"][owner]!=25||len(next.Unbondings)!=1||next.Unbondings[0].Amount!=50{t.Fatalf("unexpected remaining stake: %+v %+v",next.Delegations,next.Unbondings)}
 	if next.BurnedSupply!=20||next.CommunityPool!=80||len(next.SlashRecords)!=1{t.Fatalf("slash accounting not committed: %+v",next)}
+	if len(next.JailedValidators)!=0{t.Fatalf("default policy unexpectedly jailed validator: %+v",next.JailedValidators)}
 	after,err:=next.Root();if err!=nil{t.Fatal(err)};if before==after{t.Fatal("slash did not change economic root")}
 	if _,_,err=next.SlashDoubleSigner(evidence,policy,"genesis-test",11);err!=ErrEvidenceAlreadyProcessed{t.Fatalf("duplicate evidence error = %v",err)}
 }
