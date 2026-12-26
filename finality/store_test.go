@@ -1,0 +1,73 @@
+package finality
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"errors"
+	"path/filepath"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/mahehasan69/genesis-core/consensus"
+	"github.com/mahehasan69/genesis-core/core"
+	"github.com/mahehasan69/genesis-core/lightclient"
+)
+
+func finalityFixture(t *testing.T)(Config,[]ed25519.PrivateKey,core.BlockHeader){
+	t.Helper()
+	keys:=make([]ed25519.PrivateKey,4);validators:=make([]consensus.Validator,4)
+	for i:=range keys{pub,priv,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)};keys[i]=priv;validators[i]=consensus.Validator{PublicKey:pub,Power:1}}
+	set,err:=consensus.NewValidatorSet(validators);if err!=nil{t.Fatal(err)}
+	ledger:=core.NewLedger(nil);genesis,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
+	block:=core.NewBlock(1,genesis.Hash,nil);block.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit;block.Hash=block.CalculateHash()
+	return Config{Path:filepath.Join(t.TempDir(),"finality.json"),ChainID:"finality-test",TrustedHeight:0,TrustedHash:genesis.Hash,InitialValidatorSet:set},keys,block.Header()
+}
+
+func makeFinalizedEntry(t *testing.T,header core.BlockHeader,set *consensus.ValidatorSet,keys []ed25519.PrivateKey)lightclient.FinalizedHeader{
+	t.Helper()
+	votes:=make([]consensus.Vote,3)
+	for i:=range votes{votes[i]=consensus.Vote{ChainID:"finality-test",Height:header.Height,Round:0,Step:consensus.Precommit,BlockHash:header.Hash};if err:=consensus.SignVote(&votes[i],keys[i]);err!=nil{t.Fatal(err)}}
+	certificate,err:=consensus.BuildCommitCertificate(votes,set,"finality-test",header.Height,0,header.Hash);if err!=nil{t.Fatal(err)}
+	return lightclient.FinalizedHeader{Header:header,Certificate:certificate}
+}
+
+func TestStorePersistsAndRecoversFinalizedHeaders(t *testing.T){
+	cfg,keys,header:=finalityFixture(t)
+	store,err:=Open(cfg);if err!=nil{t.Fatal(err)}
+	entry:=makeFinalizedEntry(t,header,cfg.InitialValidatorSet,keys)
+	if err:=store.Append(entry);err!=nil{t.Fatal(err)}
+	if height,hash:=store.Latest();height!=1||hash!=header.Hash{t.Fatalf("latest=%d/%s",height,hash)}
+	if err:=store.Append(entry);err!=nil{t.Fatalf("exact finalized retry not idempotent: %v",err)}
+	reopened,err:=Open(cfg);if err!=nil{t.Fatal(err)}
+	if height,hash:=reopened.Latest();height!=1||hash!=header.Hash{t.Fatalf("recovered latest=%d/%s",height,hash)}
+	got,err:=reopened.Entry(1);if err!=nil{t.Fatal(err)}
+	if got.Header.Hash!=header.Hash{t.Fatal("recovered finalized header differs")}
+	got.Header.Hash="mutated"
+	again,err:=reopened.Entry(1);if err!=nil{t.Fatal(err)}
+	if again.Header.Hash!=header.Hash{t.Fatal("Entry returned mutable internal state")}
+}
+
+func TestStoreRejectsConflictingFinalityAndHeightGaps(t *testing.T){
+	cfg,keys,header:=finalityFixture(t)
+	store,err:=Open(cfg);if err!=nil{t.Fatal(err)}
+	gap:=header;gap.Height=2;gap.PreviousHash=header.Hash;gap.Hash=gap.CalculateHash()
+	if err:=store.Append(makeFinalizedEntry(t,gap,cfg.InitialValidatorSet,keys));!errors.Is(err,ErrFinalityGap){t.Fatalf("height gap accepted: %v",err)}
+	if err:=store.Append(makeFinalizedEntry(t,header,cfg.InitialValidatorSet,keys));err!=nil{t.Fatal(err)}
+	conflict:=header;conflict.Timestamp++;conflict.Hash=conflict.CalculateHash()
+	conflictingEntry:=makeFinalizedEntry(t,conflict,cfg.InitialValidatorSet,keys)
+	if err:=store.Append(conflictingEntry);!errors.Is(err,ErrFinalityConflict){t.Fatalf("conflicting finalized block accepted: %v",err)}
+	if height,hash:=store.Latest();height!=1||hash!=header.Hash{t.Fatal("conflict changed canonical finalized tip")}
+}
+
+func TestStoreRejectsCorruptArchiveAndWrongTrustAnchor(t *testing.T){
+	cfg,keys,header:=finalityFixture(t)
+	store,err:=Open(cfg);if err!=nil{t.Fatal(err)}
+	if err:=store.Append(makeFinalizedEntry(t,header,cfg.InitialValidatorSet,keys));err!=nil{t.Fatal(err)}
+	data,err:=os.ReadFile(cfg.Path);if err!=nil{t.Fatal(err)}
+	data[len(data)/2]^=0xff
+	if err:=os.WriteFile(cfg.Path,data,0600);err!=nil{t.Fatal(err)}
+	if _,err:=Open(cfg);!errors.Is(err,ErrInvalidState){t.Fatalf("corrupt archive accepted: %v",err)}
+	cfg.TrustedHash=strings.Repeat("0",64)
+	if _,err:=Open(cfg);!errors.Is(err,ErrInvalidState){t.Fatalf("archive opened under a different trust anchor: %v",err)}
+}
