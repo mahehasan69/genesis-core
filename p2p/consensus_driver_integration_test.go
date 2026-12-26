@@ -127,3 +127,74 @@ func drainConsensusErrors(ch chan error) []error {
 	var out []error
 	for { select { case err := <-ch: out = append(out, err); default: return out } }
 }
+
+
+func TestNilVotesPropagateAcrossAuthenticatedValidatorNetwork(t *testing.T) {
+	const chainID = "genesis-network-nil-vote-test"
+	const count = 4
+	keys := make([]ed25519.PrivateKey, count)
+	validators := make([]consensus.Validator, count)
+	for i := range keys {
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil { t.Fatal(err) }
+		keys[i] = priv
+		validators[i] = consensus.Validator{PublicKey:pub, Power:1}
+	}
+	set, err := consensus.NewValidatorSet(validators)
+	if err != nil { t.Fatal(err) }
+	nodes := make([]*Node, count)
+	services := make([]*Service, count)
+	drivers := make([]*consensus.Driver, count)
+	nilPrecommitsReceived := make([]atomic.Int32, count)
+	commits := make([]atomic.Int32, count)
+	for i := 0; i < count; i++ {
+		dir := filepath.Join(t.TempDir(), "validator")
+		drivers[i], err = consensus.OpenDriver(consensus.DriverConfig{
+			ChainID:chainID, Height:1, ValidatorSet:set, PrivateKey:keys[i],
+			EnginePath:filepath.Join(dir,"engine.json"),
+			SignerJournalPath:filepath.Join(dir,"signer.jsonl"),
+			ValidateBlock:func(string)error{return nil},
+		})
+		if err != nil { t.Fatal(err) }
+		defer drivers[i].Close()
+		node, err := NewNode(chainID, keys[i], nil)
+		if err != nil { t.Fatal(err) }
+		nodes[i] = node
+		idx, driver := i, drivers[i]
+		services[i], err = NewService(ServiceConfig{
+			Node:node, Validators:set,
+			ProcessVote:func(v consensus.Vote)(*consensus.Vote,consensus.Action,error) {
+				if v.IsNil() && v.Step == consensus.Precommit { nilPrecommitsReceived[idx].Add(1) }
+				return driver.HandleVote(v)
+			},
+			OnConsensusCommit:func(consensus.Action)error { commits[idx].Add(1); return nil },
+		})
+		if err != nil { t.Fatal(err) }
+		if err = node.Start("127.0.0.1:0"); err != nil { t.Fatal(err) }
+	}
+	defer func(){ for _, node := range nodes { _ = node.Close() } }()
+	for i:=0;i<count;i++ {
+		for j:=i+1;j<count;j++ {
+			if err:=nodes[i].Connect(nodes[j].Addr());err!=nil{t.Fatal(err)}
+		}
+	}
+	for i:=0;i<count;i++ {
+		prevote, precommit, err := drivers[i].PrevoteNil()
+		if err != nil { t.Fatal(err) }
+		if precommit != nil { t.Fatal("single local nil prevote unexpectedly reached quorum") }
+		if err := services[i].BroadcastVote(prevote); err != nil { t.Fatal(err) }
+	}
+	deadline:=time.Now().Add(5*time.Second)
+	for time.Now().Before(deadline) {
+		allObserved:=true
+		for i:=0;i<count;i++ { if nilPrecommitsReceived[i].Load()==0 { allObserved=false; break } }
+		if allObserved { break }
+		time.Sleep(10*time.Millisecond)
+	}
+	for i:=0;i<count;i++ {
+		if nilPrecommitsReceived[i].Load()==0 { t.Fatalf("validator %d did not receive relayed nil precommit",i) }
+		if commits[i].Load()!=0 { t.Fatalf("validator %d committed on nil votes",i) }
+		snapshot:=drivers[i].Snapshot()
+		if snapshot.LockedHash!="" || snapshot.CommittedHash!="" { t.Fatalf("validator %d created lock/commit from nil votes: %+v",i,snapshot) }
+	}
+}
