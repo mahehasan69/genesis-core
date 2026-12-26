@@ -7,7 +7,6 @@ import (
 	"math"
 	"math/bits"
 	"sort"
-
 )
 
 type ValidatorStake struct {
@@ -37,7 +36,7 @@ func ValidatorSetFromStake(stakes []ValidatorStake, policy Policy) ([]SelectedVa
 			stake.CommissionPPM>policy.MaxCommissionPPM { return nil,ErrInvalidStake }
 		if math.MaxUint64-totalBonded<stake.TotalBonded{return nil,ErrArithmeticOverflow};totalBonded+=stake.TotalBonded
 		id:=hex.EncodeToString(stake.PublicKey)
-		if _,ok:=seen[id];ok{return nil,nil,ErrInvalidStake}
+		if _,ok:=seen[id];ok{return nil,ErrInvalidStake}
 		seen[id]=struct{}{}
 		if stake.SelfBond>=policy.MinSelfBond { candidates=append(candidates,stake) }
 	}
@@ -55,9 +54,7 @@ func ValidatorSetFromStake(stakes []ValidatorStake, policy Policy) ([]SelectedVa
 		pub:=append(ed25519.PublicKey(nil),stake.PublicKey...)
 		selected=append(selected,SelectedValidator{PublicKey:hex.EncodeToString(pub),Power:power,SelfBond:stake.SelfBond,TotalBonded:stake.TotalBonded,CommissionPPM:stake.CommissionPPM})
 	}
-	set,err:=consensus.NewValidatorSet(validators)
-	if err!=nil{return nil,err}
-	return set,selected,nil
+	return selected,nil
 }
 
 type UnbondingEntry struct {
