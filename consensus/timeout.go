@@ -13,6 +13,9 @@ var ErrInvalidTimeout = errors.New("invalid timeout message or certificate")
 // TimeoutStep is reserved in the signer journal; it is not a Vote step.
 const TimeoutStep Step = 3
 
+// ProposalStep reserves the signer-journal slot for one proposal per height and round.
+const ProposalStep Step = 4
+
 type TimeoutMessage struct {
 	ChainID string
 	Height uint64
