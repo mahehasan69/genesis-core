@@ -106,6 +106,7 @@ func (e DoubleSignEvidence) ID() string {
 // before unbonding entries; burn and community accounting are committed in state.
 func (s State) SlashDoubleSigner(e DoubleSignEvidence,policy Policy,chainID string,height uint64)(State,SlashResult,error) {
 	if err:=VerifyDoubleSignEvidence(e,chainID,height);err!=nil{return State{},SlashResult{},err}
+	if s.Height!=height||s.Validate()!=nil{return State{},SlashResult{},ErrInvalidDoubleSignEvidence}
 	if err:=policy.Validate(0);err!=nil{return State{},SlashResult{},err}
 	next:=s.clone()
 	id:=e.ID()
