@@ -130,6 +130,12 @@ func TestReadOnlyChainQueryEndpoints(t *testing.T) {
 	var quote core.FeeQuote
 	if err := json.Unmarshal(quoteRecorder.Body.Bytes(),&quote); err != nil { t.Fatal(err) }
 	if quote.BaseFeePerUnit != core.DefaultFeePolicy().BaseFeePerUnit || quote.EstimatedFee==0 { t.Fatalf("unexpected fee quote: %+v",quote) }
+	stakingTx:=core.Transaction{Recipient:bob,Amount:5,Nonce:1}
+	if err:=stakingTx.SignEconomicForChain(aliceKey,chainID,core.ActionBond,1000,0);err!=nil{t.Fatal(err)}
+	stakingBody,err:=json.Marshal(stakingTx);if err!=nil{t.Fatal(err)}
+	stakingQuoteRecorder:=httptest.NewRecorder()
+	api.handler().ServeHTTP(stakingQuoteRecorder,httptest.NewRequest(http.MethodPost,"/fee-quote",bytes.NewReader(stakingBody)))
+	if stakingQuoteRecorder.Code!=http.StatusOK{t.Fatalf("staking fee quote returned %d: %s",stakingQuoteRecorder.Code,stakingQuoteRecorder.Body.String())}
 	lowFee := core.Transaction{Recipient:bob,Amount:1,Nonce:2}
 	if err := lowFee.SignForChain(aliceKey,chainID,0,0); err != nil { t.Fatal(err) }
 	lowBody, _ := json.Marshal(lowFee)
