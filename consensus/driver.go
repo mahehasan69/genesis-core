@@ -193,13 +193,7 @@ func (d *Driver) Snapshot() RoundSnapshot { return d.engine.Snapshot() }
 
 func (d *Driver) ProposalEvidence() []ProposalEquivocationEvidence { return d.engine.ProposalEvidence() }
 func (d *Driver) VoteEvidence() []EquivocationEvidence { return d.engine.Evidence() }
-func (d *Driver) CommitCertificate() (CommitCertificate,error) { return d.engine.CommitCertificate() }
 
-// Reconcile must succeed against the canonical ledger before an application
-// resumes validator duties after a committed height.
-func (d *Driver) Reconcile(height uint64, blockHash string) error {
-	return d.engine.ReconcileCommittedBlock(height, blockHash)
-}
 
 func (d *Driver) Close() error {
 	d.mu.Lock()
