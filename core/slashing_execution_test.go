@@ -35,7 +35,9 @@ func TestCanonicalBlockExecutionAppliesDoubleSignSlashing(t *testing.T){
 		vote.Signature=ed25519.Sign(validatorPriv,data)
 		return vote
 	}
-	evidence:=economics.DoubleSignEvidence{First:signVote("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),Second:signVote("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")}
+	entries:=[]economics.ValidatorSetEntry{{PublicKey:append([]byte(nil),validatorPub...),Power:1}}
+	fingerprint,err:=economics.CalculateValidatorSetFingerprint(entries);if err!=nil{t.Fatal(err)}
+	evidence:=economics.DoubleSignEvidence{First:signVote("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),Second:signVote("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),ValidatorSet:entries,ValidatorSetFingerprint:fingerprint}
 
 	balanceBeforeReport:=ledger.Account(AccountID(validatorPub)).Balance
 	report:=Transaction{Nonce:1}
