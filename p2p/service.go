@@ -509,19 +509,50 @@ func mustJSON(value any) json.RawMessage {
 // RunPeerMaintenance periodically heartbeats peers, removes unresponsive connections,
 // and reconnects configured bootstrap seeds. Run it in a goroutine; cancel ctx to stop.
 func (s *Service) RunPeerMaintenance(ctx context.Context, seeds []string, interval, idleTimeout time.Duration) error {
-	if interval<=0 || idleTimeout<=interval { return errors.New("idle timeout must be greater than a positive maintenance interval") }
-	ticker:=time.NewTicker(interval)
+	if interval <= 0 || idleTimeout <= interval {
+		return errors.New("idle timeout must be greater than a positive maintenance interval")
+	}
+	const maxSeedBackoff = 30 * time.Second
+	type seedRetry struct {
+		nextAttempt time.Time
+		backoff time.Duration
+	}
+	retries := make(map[string]seedRetry, len(seeds))
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
 		_ = s.cfg.Node.PingPeers()
 		s.cfg.Node.PruneIdlePeers(idleTimeout)
-		for _,seed:=range seeds {
-			if seed!="" { _ = s.cfg.Node.Connect(seed) }
+		now := time.Now()
+		for _, seed := range seeds {
+			if seed == "" || s.cfg.Node.HasPeerAddress(seed) {
+				delete(retries, seed)
+				continue
+			}
+			retry := retries[seed]
+			if !retry.nextAttempt.IsZero() && now.Before(retry.nextAttempt) {
+				continue
+			}
+			if err := s.cfg.Node.Connect(seed); err == nil || errors.Is(err, ErrPeerExists) {
+				delete(retries, seed)
+				continue
+			}
+			if retry.backoff <= 0 {
+				retry.backoff = interval
+			} else {
+				retry.backoff *= 2
+			}
+			if retry.backoff > maxSeedBackoff {
+				retry.backoff = maxSeedBackoff
+			}
+			retry.nextAttempt = now.Add(retry.backoff)
+			retries[seed] = retry
 		}
 		// Periodically ask connected peers for any missing committed transitions.
 		_ = s.RetryValidatorTransitionCatchUp()
 		select {
-		case <-ctx.Done(): return nil
+		case <-ctx.Done():
+			return nil
 		case <-ticker.C:
 		}
 	}
