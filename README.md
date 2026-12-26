@@ -224,7 +224,7 @@ Canonical ledger execution now supports signed chain-bound bond, unbond and matu
 
 ## Canonical staking transactions (v8.4)
 
-Chain-bound wallets can submit signed `bond`, `unbond`, and `withdraw` actions. The ledger independently executes each staking transition, commits the resulting economic state root in the block header, accounts for fees and liquid-balance changes, and reconstructs staking state from canonical block history on restart. See [Canonical Staking Execution v8.4](docs/CANONICAL-STAKING-EXECUTION-v8.4.md). Canonical block rewards and issuance are now integrated with stake-weighted validator/delegator distribution and maximum-supply enforcement. Canonical slashing, automatic stake-to-validator-set activation, and consensus-integrated governance remain unfinished.
+Chain-bound wallets can submit signed `bond`, `unbond`, and `withdraw` actions. The ledger independently executes each staking transition, commits the resulting economic state root in the block header, accounts for fees and liquid-balance changes, and reconstructs staking state from canonical block history on restart. See [Canonical Staking Execution v8.4](docs/CANONICAL-STAKING-EXECUTION-v8.4.md). Canonical block rewards and issuance are now integrated with stake-weighted validator/delegator distribution and maximum-supply enforcement. Canonical slashing is added in v8.7; automatic stake-to-validator-set activation and consensus-integrated governance remain unfinished.
 
 ## Canonical validator rewards (v8.5)
 
