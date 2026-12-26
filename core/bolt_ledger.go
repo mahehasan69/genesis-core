@@ -35,9 +35,10 @@ var (
 	boltHeightKey = []byte("height")
 	boltStateRootKey = []byte("state_root")
 	boltEconomicPolicyKey = []byte("economic_policy")
+	boltGenesisValidatorsKey = []byte("genesis_validators")
 )
 
-const boltLedgerSchemaVersion uint64 = 16
+const boltLedgerSchemaVersion uint64 = 17
 
 // LedgerStore is the read/write surface shared by the JSON prototype and the
 // embedded database implementation.
@@ -69,6 +70,7 @@ type BoltLedger struct {
 	genesis map[string]uint64
 	chainID string
 	genesisHash string
+	genesisValidators []GenesisValidator
 	economicPolicy economics.Policy
 	poisoned bool
 	closed bool
@@ -145,7 +147,7 @@ func OpenBoltLedgerForGenesisWithEconomicPolicyAndValidators(path,chainID,genesi
 	if err:=os.MkdirAll(dir,0700);err!=nil{return nil,err}
 	db,err:=bolt.Open(path,0600,&bolt.Options{Timeout:2*time.Second})
 	if err!=nil{return nil,err}
-	store:=&BoltLedger{db:db,genesis:cloneAllocations(genesisAllocations),chainID:chainID,genesisHash:genesisHash,economicPolicy:policy}
+	store:=&BoltLedger{db:db,genesis:cloneAllocations(genesisAllocations),chainID:chainID,genesisHash:genesisHash,genesisValidators:cloneGenesisValidators(validators),economicPolicy:policy}
 	err=db.Update(func(tx *bolt.Tx)error{
 		for _,name:=range [][]byte{boltMetaBucket,boltBlocksBucket,boltAccountsBucket,boltTransactionsBucket,boltReceiptsBucket} {
 			if _,e:=tx.CreateBucketIfNotExists(name);e!=nil{return e}
@@ -161,6 +163,7 @@ func OpenBoltLedgerForGenesisWithEconomicPolicyAndValidators(path,chainID,genesi
 			if e:=putJSON(meta,boltChainIDKey,store.chainID);e!=nil{return e}
 			if e:=putJSON(meta,boltGenesisHashKey,store.genesisHash);e!=nil{return e}
 			if e:=putJSON(meta,boltEconomicPolicyKey,store.economicPolicy);e!=nil{return e}
+			if e:=putJSON(meta,boltGenesisValidatorsKey,store.genesisValidators);e!=nil{return e}
 			if e:=putJSON(meta,boltHeightKey,uint64(0));e!=nil{return e}
 			if e:=putJSON(meta,boltStateRootKey,genesis.StateRoot());e!=nil{return e}
 			if e:=putJSON(tx.Bucket(boltBlocksBucket),boltHeightKeyBytes(0),genesis.blocks[0]);e!=nil{return e}
@@ -192,12 +195,14 @@ func (p *BoltLedger) recover() (*Ledger,error) {
 		if storedGenesisHash!=p.genesisHash{return ErrLedgerGenesisHashMismatch}
 		var storedEconomicPolicy economics.Policy
 		if err:=json.Unmarshal(meta.Get(boltEconomicPolicyKey),&storedEconomicPolicy);err!=nil||storedEconomicPolicy!=p.economicPolicy{return economics.ErrInvalidPolicy}
+		var storedValidators []GenesisValidator
+		if err:=json.Unmarshal(meta.Get(boltGenesisValidatorsKey),&storedValidators);err!=nil||!reflect.DeepEqual(storedValidators,p.genesisValidators){return ErrGenesisMismatch}
 		var storedHeight uint64
 		if err:=json.Unmarshal(meta.Get(boltHeightKey),&storedHeight);err!=nil{return ErrPersistentLedger}
 		var storedRoot string
 		if err:=json.Unmarshal(meta.Get(boltStateRootKey),&storedRoot);err!=nil{return ErrPersistentLedger}
 		var initErr error
-		if p.chainID==""{recovered,initErr=NewLedgerWithEconomicPolicy(storedGenesis,p.economicPolicy)}else{recovered,initErr=NewLedgerForChainWithEconomicPolicy(p.chainID,storedGenesis,p.economicPolicy)}
+		if p.chainID==""{recovered,initErr=NewLedgerWithEconomicPolicy(storedGenesis,p.economicPolicy)}else{recovered,initErr=NewLedgerForChainWithEconomicPolicyAndValidators(p.chainID,storedGenesis,p.economicPolicy,storedValidators)}
 		if initErr!=nil{return initErr}
 		blocks:=tx.Bucket(boltBlocksBucket)
 		cursor:=blocks.Cursor()
