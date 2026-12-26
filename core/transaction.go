@@ -166,6 +166,7 @@ func (tx *Transaction) SignEconomicForChain(privateKey ed25519.PrivateKey,chainI
 	tx.ChainID=chainID
 	tx.FeeCapPerUnit=feeCapPerUnit
 	tx.TipPerUnit=tipPerUnit
+	tx.Payload=nil
 	tx.Sender=append([]byte(nil),privateKey.Public().(ed25519.PublicKey)...)
 	tx.Signature=ed25519.Sign(privateKey,tx.signingBytes())
 	return nil
