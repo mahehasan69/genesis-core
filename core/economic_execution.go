@@ -60,3 +60,8 @@ func (l *Ledger) EconomicStateRootForTransactions(transactions []Transaction,hei
 	if err!=nil{return "",err}
 	return next.Root()
 }
+
+func (l *Ledger) EconomicStateSnapshot()economics.State{
+	if l==nil{return economics.NewState()}
+	return l.economicState.Clone()
+}
