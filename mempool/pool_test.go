@@ -60,7 +60,7 @@ func TestPersistentPoolRejectsCorruptState(t *testing.T) {
 }
 
 
-func TestPersistentPoolRejectsUnintegratedEconomicAction(t *testing.T){
+func TestPersistentPoolRestoresSignedEconomicAction(t *testing.T){
 	_,sender,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
 	validator,_,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
 	tx:=core.Transaction{Recipient:validator,Amount:10,Nonce:1}
@@ -68,5 +68,6 @@ func TestPersistentPoolRejectsUnintegratedEconomicAction(t *testing.T){
 	data,err:=json.Marshal([]core.Transaction{tx});if err!=nil{t.Fatal(err)}
 	path:=filepath.Join(t.TempDir(),"pending.json")
 	if err=os.WriteFile(path,data,0600);err!=nil{t.Fatal(err)}
-	if _,err=Open(path,8,nil);!errors.Is(err,ErrRejected){t.Fatalf("unsupported economic action restored from mempool: %v",err)}
+	reopened,err:=Open(path,8,RequireFeePolicy(core.DefaultFeePolicy()));if err!=nil{t.Fatalf("signed staking action rejected during recovery: %v",err)}
+	if reopened.Len()!=1||reopened.Pending(1)[0].ID()!=tx.ID(){t.Fatal("signed staking action was not restored") }
 }
