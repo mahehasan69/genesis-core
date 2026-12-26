@@ -58,7 +58,7 @@ func (g *SignerGuard) recover() error {
  for scanner.Scan(){
   line++;var d signerDecision
   if err:=json.Unmarshal(scanner.Bytes(),&d);err!=nil{return fmt.Errorf("signer journal line %d corrupt: %w",line,err)}
-  if d.ChainID!=g.chainID || d.PublicKey!=hex.EncodeToString(g.publicKey) || d.Height==0 || (d.Step!=Prevote && d.Step!=Precommit && d.Step!=TimeoutStep) || (d.Step==TimeoutStep && (d.Version!=2 || d.BlockHash!="__GENESIS_TIMEOUT__" || d.LockedRound < -1 || (d.LockedRound==-1 && d.LockedHash!="") || (d.LockedRound>=0 && (d.LockedHash=="" || uint64(d.LockedRound)>d.Round)))) || (d.Step!=TimeoutStep && d.BlockHash=="") {return fmt.Errorf("signer journal line %d has incompatible context",line)}
+  if d.ChainID!=g.chainID || d.PublicKey!=hex.EncodeToString(g.publicKey) || d.Height==0 || (d.Step!=Prevote && d.Step!=Precommit && d.Step!=TimeoutStep) || (d.Step==TimeoutStep && (d.Version!=2 || d.BlockHash!="__GENESIS_TIMEOUT__" || d.LockedRound < -1 || (d.LockedRound==-1 && d.LockedHash!="") || (d.LockedRound>=0 && (d.LockedHash=="" || uint64(d.LockedRound)>d.Round)))) {return fmt.Errorf("signer journal line %d has incompatible context",line)}
   k:=signerDecisionKey(d.Height,d.Round,d.Step)
   value := d.BlockHash
   if d.Step == TimeoutStep { value = timeoutDecisionValue(d.LockedRound, d.LockedHash) }
