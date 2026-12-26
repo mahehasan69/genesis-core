@@ -320,7 +320,7 @@ func (s *Service) handle(m Message) {
 	case MessageTimeoutEvidence:
 		var evidence consensus.TimeoutEquivocationEvidence
 		if json.Unmarshal(m.Payload, &evidence) != nil ||
-			evidence.Verify(s.validatorSet(), s.cfg.Node.chainID, evidence.First.Height) != nil { return }
+			evidence.Verify(s.validatorSetForHeight(evidence.First.Height), s.cfg.Node.chainID, evidence.First.Height) != nil { return }
 		// Evidence is independently verifiable; the reporter need not be the
 		// accused validator. Relay valid evidence asynchronously and hand it
 		// to the application for durable archival or governance processing.
@@ -526,12 +526,12 @@ func (s *Service) BroadcastTimeout(timeout consensus.TimeoutMessage) error {
 // equivocation evidence. Any authenticated peer may report evidence.
 
 func (s *Service) BroadcastVoteEvidence(evidence consensus.EquivocationEvidence) error {
-	if evidence.Verify(s.validatorSet(), s.cfg.Node.chainID, evidence.First.Height) != nil { return ErrInvalidPayload }
+	if evidence.Verify(s.validatorSetForHeight(evidence.First.Height), s.cfg.Node.chainID, evidence.First.Height) != nil { return ErrInvalidPayload }
 	return s.cfg.Node.Broadcast(MessageVoteEvidence, evidence)
 }
 
 func (s *Service) BroadcastCommitCertificate(certificate consensus.CommitCertificate) error {
-	set := s.validatorSet()
+	set := s.validatorSetForHeight(certificate.Height)
 	if set == nil || certificate.ChainID != s.cfg.Node.chainID || certificate.Verify(set) != nil { return ErrInvalidPayload }
 	return s.cfg.Node.Broadcast(MessageCommitCertificate, certificate)
 }
