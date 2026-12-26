@@ -324,6 +324,7 @@ func transfer(args []string) error {
 		*chainID=status.ChainID
 	}
 	publicKey:=privateKey.Public().(ed25519.PublicKey)
+	if action==core.ActionSetCommission&&!bytes.Equal(publicKey,validator){return errors.New("validator commission can only be changed by the validator owner")}
 	var accountResponse struct { Account struct { Balance uint64 `json:"balance"`; Nonce uint64 `json:"nonce"` } `json:"account"` }
 	if err=apiJSON(baseURL+"/account?address="+hex.EncodeToString(publicKey),http.MethodGet,nil,&accountResponse);err!=nil{return err}
 	if accountResponse.Account.Nonce==^uint64(0){return errors.New("account nonce is exhausted")}
