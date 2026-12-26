@@ -2,7 +2,6 @@ package economics
 
 import (
 	"crypto/ed25519"
-	"math"
 )
 
 type StakingAction uint8
@@ -59,10 +58,3 @@ func (s State) WithdrawAmount(owner string,validator ed25519.PublicKey,amount,he
 	return next,BalanceChanges{Debits:map[string]uint64{},Credits:map[string]uint64{owner:amount}},nil
 }
 
-// ValidateLiquidDebit checks that an account can fund a bond without
-// overflowing or permitting a zero-value operation.
-func ValidateLiquidDebit(balance,amount uint64)error{
-	if amount==0||balance<amount{return ErrInvalidStake}
-	if math.MaxUint64-amount>math.MaxUint64{return ErrArithmeticOverflow}
-	return nil
-}
