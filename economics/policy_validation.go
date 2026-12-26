@@ -5,6 +5,7 @@ package economics
 func (s State) ValidateWithPolicy(policy Policy)error{
 	if err:=policy.Validate(0);err!=nil{return err}
 	if err:=s.Validate();err!=nil{return err}
+	if err:=s.Governance.ValidateWithPolicy(policy);err!=nil{return err}
 	for _,commission:=range s.Commissions{if commission>policy.MaxCommissionPPM{return ErrInvalidStake}}
 	return nil
 }
