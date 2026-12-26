@@ -45,14 +45,23 @@ func (a *APIServer) handler() http.Handler {
 	})
 	mux.HandleFunc("/economics/status",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
-		if a.runtime.Economics==nil{http.Error(w,"economic state store unavailable",http.StatusServiceUnavailable);return}
-		staking,governance,err:=a.runtime.Economics.Snapshot();if err!=nil{http.Error(w,err.Error(),http.StatusServiceUnavailable);return}
-		stakingRoot,err:=staking.Root();if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
-		governanceRoot,err:=governance.Root();if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
+		staking,err:=a.runtime.Ledger.EconomicStateSnapshot()
+		if err!=nil{http.Error(w,err.Error(),http.StatusServiceUnavailable);return}
+		stakingRoot,err:=staking.Root()
+		if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
 		bonded,err:=staking.TotalBonded();if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
 		unbonding,err:=staking.TotalUnbonding();if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
-		writeJSON(w,map[string]any{"canonical":false,"integration_status":"experimental-sidecar","height":staking.Height,"staking_root":stakingRoot,"governance_root":governanceRoot,"bonded_stake":bonded,"unbonding_stake":unbonding,"community_pool":staking.CommunityPool,"minted_supply":staking.MintedSupply,"burned_supply":staking.BurnedSupply,"proposals":len(governance.Proposals)})
+		var governanceRoot string
+		proposalCount:=0
+		if a.runtime.Economics!=nil{
+			_,governance,storeErr:=a.runtime.Economics.Snapshot()
+			if storeErr!=nil{http.Error(w,storeErr.Error(),http.StatusServiceUnavailable);return}
+			governanceRoot,err=governance.Root();if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
+			proposalCount=len(governance.Proposals)
+		}
+		writeJSON(w,map[string]any{"canonical_staking":true,"canonical_governance":false,"integration_status":"staking-canonical; governance-application-sidecar","height":a.runtime.Ledger.Height(),"staking_root":stakingRoot,"governance_root":governanceRoot,"bonded_stake":bonded,"unbonding_stake":unbonding,"community_pool":staking.CommunityPool,"minted_supply":staking.MintedSupply,"burned_supply":staking.BurnedSupply,"proposals":proposalCount})
 	})
+
 	mux.HandleFunc("/account-proof",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
 		address:=r.URL.Query().Get("address")
