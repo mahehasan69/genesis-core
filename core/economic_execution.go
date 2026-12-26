@@ -2,7 +2,7 @@ package core
 
 import (
 	"encoding/hex"
-		"math"
+	"math"
 
 	"github.com/mahehasan69/genesis-core/economics"
 )
@@ -18,7 +18,6 @@ func economicOperationsFromTransactions(transactions []Transaction)([]economics.
 		case ActionUnbond: action=economics.StakingUnbond
 		case ActionWithdraw: action=economics.StakingWithdraw
 		case ActionSetCommission: action=economics.StakingSetCommission
-		case ActionUnjail: action=economics.StakingUnjail
 		case ActionUnjail: action=economics.StakingUnjail
 		default:return nil,ErrUnsupportedTransactionAction
 		}
