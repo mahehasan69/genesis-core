@@ -58,3 +58,16 @@ func TestGovernanceProposalWindowAndOverflow(t *testing.T){
 	if _,err:=NewProposalWindow(100,49,50,20,10);err==nil{t.Fatal("underfunded proposal accepted")}
 	if _,err:=NewProposalWindow(math.MaxUint64-2,50,50,2,1);err==nil{t.Fatal("proposal window overflow accepted")}
 }
+
+
+func TestEconomicSupplyReconcilesEveryCompartment(t *testing.T){
+	if err:=CheckEconomicSupply(1000,101,0,990,100,0,11,1200);err!=nil{t.Fatalf("valid supply rejected: %v",err)}
+	if err:=CheckEconomicSupply(1000,101,4,900,80,10,107,1200);err==nil{t.Fatal("unbalanced economic supply accepted")}
+	if err:=CheckEconomicSupply(1000,300,0,900,100,0,300,1200);err!=ErrMaximumSupplyExceeded{t.Fatalf("expected max supply error, got %v",err)}
+	if err:=CheckEconomicSupply(math.MaxUint64,1,0,0,0,0,0,0);err!=ErrArithmeticOverflow{t.Fatalf("expected overflow, got %v",err)}
+}
+
+func TestEconomicSupplyIncludesBondedUnbondingCommunityAndBurned(t *testing.T){
+	// 80 initially issued: 72 remains bonded, 4 was burned, 4 moved to community.
+	if err:=CheckEconomicSupply(80,0,4,0,54,18,4,80);err!=nil{t.Fatalf("slash supply did not reconcile: %v",err)}
+}
