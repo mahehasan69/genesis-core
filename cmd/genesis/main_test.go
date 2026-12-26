@@ -262,3 +262,17 @@ func TestInitCLIRejectsEconomicPolicyIntegerOverflow(t *testing.T){
 	err:=initNode([]string{"--config",filepath.Join(dir,"genesis.json"),"--data-dir",filepath.Join(dir,"node"),"--slash-burn-ppm","4294967296"})
 	if err==nil{t.Fatal("overflowing parts-per-million policy value accepted")}
 }
+
+
+func TestEconomicsCLIQueriesExperimentalStatusEndpoint(t *testing.T){
+	called:=false
+	server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		if r.Method!=http.MethodGet||r.URL.Path!="/economics/status"{t.Errorf("unexpected economics request: %s %s",r.Method,r.URL.Path)}
+		called=true
+		w.Header().Set("Content-Type","application/json")
+		_,_=w.Write([]byte(`{"canonical":false,"integration_status":"experimental-sidecar"}`))
+	}))
+	defer server.Close()
+	if err:=run([]string{"economics","--api",server.URL});err!=nil{t.Fatal(err)}
+	if !called{t.Fatal("economics CLI did not query status endpoint")}
+}
