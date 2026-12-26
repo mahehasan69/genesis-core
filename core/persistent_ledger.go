@@ -171,6 +171,7 @@ func OpenPersistentLedgerForGenesisWithPolicy(path,chainID,genesisHash string,ge
 }
 
 func OpenPersistentLedgerForGenesisWithPolicyAndValidators(path,chainID,genesisHash string,genesisAllocations map[string]uint64,policy economics.Policy,validators []GenesisValidator)(*PersistentLedger,error){
+	validators=cloneGenesisValidators(validators)
 	if path == "" || (genesisHash!=""&&!validHashString(genesisHash)) || validateEconomicPolicyForGenesis(genesisAllocations,policy)!=nil { return nil, ErrPersistentLedger }
 	if genesisHash!=""&&chainID!=""{expected,hashErr:=CalculateGenesisHashWithEconomicPolicy(chainID,genesisAllocations,validators,DefaultFeePolicy(),policy);if hashErr!=nil||expected!=genesisHash{return nil,ErrGenesisMismatch}}
 	genesis := cloneAllocations(genesisAllocations)
