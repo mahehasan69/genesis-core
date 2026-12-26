@@ -2,6 +2,7 @@ package economics
 
 import (
 	"bytes"
+	"errors"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/binary"
@@ -42,6 +43,7 @@ type SlashRecord struct {
 	Burned uint64 `json:"burned"`
 	Community uint64 `json:"community"`
 	AppliedAtHeight uint64 `json:"applied_at_height"`
+	JailedUntilHeight uint64 `json:"jailed_until_height"`
 }
 
 func appendEvidenceField(dst,value []byte) []byte {
@@ -189,7 +191,33 @@ func (s State) SlashDoubleSigner(e DoubleSignEvidence,policy Policy,chainID stri
 	if math.MaxUint64-next.BurnedSupply<burned||math.MaxUint64-next.CommunityPool<community{return State{},SlashResult{},ErrArithmeticOverflow}
 	next.BurnedSupply+=burned
 	next.CommunityPool+=community
-	next.SlashRecords[id]=SlashRecord{EvidenceID:id,ValidatorPublicKey:validator,Height:e.First.Height,Round:e.First.Round,Step:e.First.Step,TotalSlashed:totalSlashed,Burned:burned,Community:community,AppliedAtHeight:height}
+	jailedUntil:=uint64(0)
+	if policy.DoubleSignJailBlocks>0{
+		if math.MaxUint64-height<policy.DoubleSignJailBlocks{return State{},SlashResult{},ErrArithmeticOverflow}
+		jailedUntil=height+policy.DoubleSignJailBlocks
+		if prior,ok:=next.JailedValidators[validator];ok&&prior.UnjailedAtHeight==0&&prior.JailedUntilHeight>jailedUntil{jailedUntil=prior.JailedUntilHeight}
+		next.JailedValidators[validator]=JailRecord{ValidatorPublicKey:validator,EvidenceID:id,JailedAtHeight:height,JailedUntilHeight:jailedUntil}
+	}
+	next.SlashRecords[id]=SlashRecord{EvidenceID:id,ValidatorPublicKey:validator,Height:e.First.Height,Round:e.First.Round,Step:e.First.Step,TotalSlashed:totalSlashed,Burned:burned,Community:community,AppliedAtHeight:height,JailedUntilHeight:jailedUntil}
 	if err:=next.Validate();err!=nil{return State{},SlashResult{},err}
-	return next,SlashResult{TotalSlashed:totalSlashed,Burned:burned,Community:community},nil
+	return next,SlashResult{TotalSlashed:totalSlashed,Burned:burned,Community:community,JailedUntilHeight:jailedUntil},nil
+}
+
+var ErrValidatorNotJailed = errors.New("validator is not jailed")
+var ErrJailPeriodActive = errors.New("validator jail period has not elapsed")
+var ErrInsufficientSelfBond = errors.New("validator self-bond is below the minimum required to unjail")
+
+// UnjailValidator allows the validator's own account to request reactivation
+// only after the committed minimum jail period and after restoring minimum self-bond.
+func (s State) UnjailValidator(owner string,validator ed25519.PublicKey,height uint64,policy Policy)(State,error){
+	if err:=s.Validate();err!=nil{return State{},err}
+	if err:=policy.Validate(0);err!=nil{return State{},err}
+	if owner==""||len(validator)!=ed25519.PublicKeySize||owner!=hex.EncodeToString(validator)||s.Height==math.MaxUint64||height!=s.Height+1{return State{},ErrInvalidStake}
+	key:=hex.EncodeToString(validator)
+	record,ok:=s.JailedValidators[key]
+	if !ok||record.UnjailedAtHeight!=0{return State{},ErrValidatorNotJailed}
+	if height<record.JailedUntilHeight{return State{},ErrJailPeriodActive}
+	if s.Delegations[key][key]<policy.MinSelfBond{return State{},ErrInsufficientSelfBond}
+	next:=s.clone();record.UnjailedAtHeight=height;next.JailedValidators[key]=record
+	return next,nil
 }
