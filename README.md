@@ -184,3 +184,8 @@ The round engine detects conflicting signed block proposals from the determinist
 ### Durable proposer signing guard (v5.4)
 
 The validator signer journal now fsyncs a canonical proposal decision before exposing its signature. Exact retries survive restart; a different proposal payload for the same height and round is rejected. `Driver.Propose` uses this guard. See [Proposer Signing Guard v5.4](docs/PROPOSER-SIGNING-GUARD-v5.4.md). This protects honest local signer usage, not malicious use of a raw key outside the guard.
+
+
+### Consensus evidence and persistent finality archive (v5.5)
+
+The validator driver exposes durable vote evidence and commit certificates. The P2P service verifies and relays vote/proposal/timeout evidence and commit certificates, including delayed proofs checked against height-specific validator sets. The new `finality` package persists certified headers, validates trusted-anchor continuity and validator transitions, and refuses conflicting finalized blocks at an existing height. See [Consensus and Finality v5.5](docs/CONSENSUS-AND-FINALITY-v5.5.md). This is a local experimental archive, not a production fork-choice or a formal BFT proof.
