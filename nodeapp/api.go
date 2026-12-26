@@ -45,6 +45,7 @@ func (a *APIServer) handler() http.Handler {
 	})
 	mux.HandleFunc("/economics/status",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		if a.runtime.Ledger==nil{http.Error(w,"canonical ledger unavailable",http.StatusServiceUnavailable);return}
 		staking,err:=a.runtime.Ledger.EconomicStateSnapshot()
 		if err!=nil{http.Error(w,err.Error(),http.StatusServiceUnavailable);return}
 		stakingRoot,err:=staking.Root()
