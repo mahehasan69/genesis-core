@@ -109,6 +109,10 @@ func (s State) SlashDoubleSigner(e DoubleSignEvidence,policy Policy,chainID stri
 	if _,exists:=s.SlashRecords[e.ID()];exists{return State{},SlashResult{},ErrEvidenceAlreadyProcessed}
 	if s.Height!=height||s.Validate()!=nil{return State{},SlashResult{},ErrInvalidDoubleSignEvidence}
 	if err:=policy.Validate(0);err!=nil{return State{},SlashResult{},err}
+	stakes,stakeErr:=s.ValidatorStakes();if stakeErr!=nil{return State{},SlashResult{},stakeErr}
+	selected,selectErr:=ValidatorSetFromStake(stakes,policy);if selectErr!=nil{return State{},SlashResult{},ErrInvalidDoubleSignEvidence}
+	eligible:=false;for _,candidate:=range selected{if candidate.PublicKey==hex.EncodeToString(e.First.ValidatorPublicKey){eligible=true;break}}
+	if !eligible{return State{},SlashResult{},ErrInvalidDoubleSignEvidence}
 	next:=s.clone()
 	id:=e.ID()
 	if next.SlashRecords==nil { next.SlashRecords=make(map[string]SlashRecord) }
