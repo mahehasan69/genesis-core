@@ -31,12 +31,13 @@ func TestCanonicalBlockExecutionAppliesDoubleSignSlashing(t *testing.T){
 		First:economics.SignedVoteEvidence{ChainID:first.ChainID,Height:first.Height,Round:first.Round,Step:uint8(first.Step),BlockHash:first.BlockHash,ValidatorPublicKey:first.ValidatorPublicKey,Signature:first.Signature},
 		Second:economics.SignedVoteEvidence{ChainID:second.ChainID,Height:second.Height,Round:second.Round,Step:uint8(second.Step),BlockHash:second.BlockHash,ValidatorPublicKey:second.ValidatorPublicKey,Signature:second.Signature},
 	}
+	balanceBeforeReport:=ledger.Account(AccountID(validatorPub)).Balance
 	report:=Transaction{}
 	if err:=report.SignDoubleSignReportForChain(reporterPriv,chainID,evidence,1000,0);err!=nil{t.Fatal(err)}
 	block,err=producer.Produce([]Transaction{report},2);if err!=nil{t.Fatal(err)}
 	if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
 	bonded,err:=ledger.economicState.TotalBonded();if err!=nil{t.Fatal(err)}
 	if bonded!=50||ledger.economicState.BurnedSupply!=10||ledger.economicState.CommunityPool!=40||len(ledger.economicState.SlashRecords)!=1{t.Fatalf("unexpected canonical slash state: bonded=%d state=%+v",bonded,ledger.economicState)}
-	if ledger.Account(AccountID(validatorPub)).Balance!=9900{t.Fatalf("validator liquid balance unexpectedly changed: %d",ledger.Account(AccountID(validatorPub)).Balance)}
+	if ledger.Account(AccountID(validatorPub)).Balance!=balanceBeforeReport{t.Fatalf("validator liquid balance unexpectedly changed: %d",ledger.Account(AccountID(validatorPub)).Balance)}
 	summary,err:=ledger.SupplySummary();if err!=nil{t.Fatal(err)};if !summary.InvariantValid{t.Fatalf("supply invariant failed after slashing: %+v",summary)}
 }
