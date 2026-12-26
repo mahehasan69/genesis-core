@@ -501,6 +501,7 @@ func TestOfflineValidatorCatchesUpMultipleCommittedSetTransitions(t *testing.T) 
 	if err != nil { t.Fatal(err) }
 	server, err := NewService(ServiceConfig{
 		Node: serverNode, Validators: sets[2],
+		LoadValidatorSetState: func() (*consensus.ValidatorSet, uint64, error) { return sets[2], 2, nil },
 		LoadValidatorTransitions: func(from uint64, limit int) ([]ValidatorSetTransitionRecord, error) {
 			var out []ValidatorSetTransitionRecord
 			for _, record := range records {
@@ -531,7 +532,7 @@ func TestOfflineValidatorCatchesUpMultipleCommittedSetTransitions(t *testing.T) 
 	if err := offline.RequestValidatorTransitionHistory(serverNode.ID()); err != nil { t.Fatal(err) }
 	deadline := time.Now().Add(5*time.Second)
 	for time.Now().Before(deadline) {
-		if offline.LastValidatorTransitionHeight() == 2 && offline.ActiveValidatorSet().Fingerprint() == sets[2].Fingerprint() { return }
+		if offline.LastValidatorTransitionHeight() == 2 && offline.ActiveValidatorSet().Fingerprint() == sets[2].Fingerprint() && server.TransitionAcknowledgementCount(2) == 1 { return }
 		time.Sleep(10*time.Millisecond)
 	}
 	t.Fatalf("offline node failed catch-up: height=%d fingerprint=%s", offline.LastValidatorTransitionHeight(), offline.ActiveValidatorSet().Fingerprint())
