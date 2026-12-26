@@ -96,7 +96,7 @@ func (s State) PowerForOwner(owner string)(uint64,error){
 	return total,nil
 }
 
-func (s State) ValidatorStakes(commissions map[string]uint32)([]ValidatorStake,error){
+func (s State) ValidatorStakes()([]ValidatorStake,error){
 	totals:=make(map[string]uint64)
 	self:=make(map[string]uint64)
 	for owner,positions:=range s.Delegations{
@@ -110,7 +110,7 @@ func (s State) ValidatorStakes(commissions map[string]uint32)([]ValidatorStake,e
 	out:=make([]ValidatorStake,0,len(keys))
 	for _,key:=range keys{
 		pub,err:=hex.DecodeString(key);if err!=nil||len(pub)!=ed25519.PublicKeySize{return nil,ErrInvalidStake}
-		out=append(out,ValidatorStake{PublicKey:ed25519.PublicKey(pub),SelfBond:self[key],TotalBonded:totals[key],CommissionPPM:commissions[key]})
+		out=append(out,ValidatorStake{PublicKey:ed25519.PublicKey(pub),SelfBond:self[key],TotalBonded:totals[key],CommissionPPM:s.Commissions[key]})
 	}
 	return out,nil
 }
