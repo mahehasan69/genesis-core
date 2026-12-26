@@ -85,5 +85,5 @@ func TestRuntimeRejectsEconomicPolicyDriftAgainstExistingSidecar(t *testing.T){
 	if err:=runtime.Close();err!=nil{t.Fatal(err)}
 	cfg.EconomicPolicy.UnbondingBlocks++
 	cfg.GenesisHash,err=calculateConfigGenesisHash(cfg);if err!=nil{t.Fatal(err)}
-	if _,err=Open(cfg);err!=economics.ErrStorePolicyMismatch{t.Fatalf("runtime accepted changed economic policy with existing state: %v",err)}
+	if _,err=Open(cfg);err!=core.ErrLedgerGenesisHashMismatch{t.Fatalf("runtime accepted changed genesis policy with existing ledger: %v",err)}
 }
