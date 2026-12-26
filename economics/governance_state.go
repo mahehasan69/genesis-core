@@ -15,20 +15,20 @@ const (
 )
 
 type Proposal struct {
-	ID string
-	Proposer string
-	Payload []byte
-	PayloadHash string
-	Window ProposalWindow
-	Deposit uint64
-	Status ProposalStatus
-	TotalBondedSnapshot uint64
+	ID string `json:"id"`
+	Proposer string `json:"proposer"`
+	Payload []byte `json:"payload"`
+	PayloadHash string `json:"payload_hash"`
+	Window ProposalWindow `json:"window"`
+	Deposit uint64 `json:"deposit"`
+	Status ProposalStatus `json:"status"`
+	TotalBondedSnapshot uint64 `json:"total_bonded_snapshot"`
 }
 
 type GovernanceState struct {
-	Proposals map[string]Proposal
-	Votes map[string]map[string]WeightedVote
-	VotingPowerSnapshots map[string]map[string]uint64
+	Proposals map[string]Proposal `json:"proposals"`
+	Votes map[string]map[string]WeightedVote `json:"votes"`
+	VotingPowerSnapshots map[string]map[string]uint64 `json:"voting_power_snapshots"`
 }
 
 func NewGovernanceState()GovernanceState{
