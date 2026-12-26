@@ -47,6 +47,14 @@ func (s State) Validate()error{
 		raw,err:=hex.DecodeString(id);if err!=nil||len(raw)!=32||hex.EncodeToString(raw)!=id||record.EvidenceID!=id{return ErrInvalidDoubleSignEvidence}
 		validator,err:=hex.DecodeString(record.ValidatorPublicKey);if err!=nil||len(validator)!=ed25519.PublicKeySize||hex.EncodeToString(validator)!=record.ValidatorPublicKey||record.Height==0||record.AppliedAtHeight<=record.Height||(record.Step!=1&&record.Step!=2)||record.Burned>record.TotalSlashed||record.Community!=record.TotalSlashed-record.Burned{return ErrInvalidDoubleSignEvidence}
 	}
+	for validator,record:=range s.JailedValidators{
+		raw,err:=hex.DecodeString(validator)
+		if err!=nil||len(raw)!=ed25519.PublicKeySize||hex.EncodeToString(raw)!=validator||
+			record.ValidatorPublicKey!=validator||record.EvidenceID==""||record.JailedAtHeight==0||
+			record.JailedUntilHeight<=record.JailedAtHeight||
+			(record.UnjailedAtHeight!=0&&record.UnjailedAtHeight<record.JailedUntilHeight){return ErrInvalidDoubleSignEvidence}
+		if _,ok:=s.SlashRecords[record.EvidenceID];!ok{return ErrInvalidDoubleSignEvidence}
+	}
 	return nil
 }
 
@@ -55,7 +63,7 @@ func (s State) Validate()error{
 func (s State) Root()(string,error){
 	if err:=s.Validate();err!=nil{return "",err}
 	governanceRoot,err:=s.Governance.Root();if err!=nil{return "",err}
-	data:=[]byte("GENESIS-ECONOMIC-STATE-v3")
+	data:=[]byte("GENESIS-ECONOMIC-STATE-v4")
 	data=appendBytes(data,[]byte(governanceRoot))
 	data=appendUint64(data,s.Height)
 	data=appendUint64(data,s.CommunityPool)
@@ -99,6 +107,9 @@ func (s State) Root()(string,error){
 	slashIDs:=make([]string,0,len(s.SlashRecords));for id:=range s.SlashRecords{slashIDs=append(slashIDs,id)};sort.Strings(slashIDs)
 	data=appendUint64(data,uint64(len(slashIDs)))
 	for _,id:=range slashIDs{record:=s.SlashRecords[id];data=appendBytes(data,[]byte(id));data=appendBytes(data,[]byte(record.ValidatorPublicKey));data=appendUint64(data,record.Height);data=appendUint64(data,record.Round);data=append(data,record.Step);data=appendUint64(data,record.TotalSlashed);data=appendUint64(data,record.Burned);data=appendUint64(data,record.Community);data=appendUint64(data,record.AppliedAtHeight)}
+	jailKeys:=make([]string,0,len(s.JailedValidators));for key:=range s.JailedValidators{jailKeys=append(jailKeys,key)};sort.Strings(jailKeys)
+	data=appendUint64(data,uint64(len(jailKeys)))
+	for _,key:=range jailKeys{record:=s.JailedValidators[key];data=appendBytes(data,[]byte(key));data=appendBytes(data,[]byte(record.EvidenceID));data=appendUint64(data,record.JailedAtHeight);data=appendUint64(data,record.JailedUntilHeight);data=appendUint64(data,record.UnjailedAtHeight)}
 	sum:=sha256.Sum256(data)
 	return hex.EncodeToString(sum[:]),nil
 }
