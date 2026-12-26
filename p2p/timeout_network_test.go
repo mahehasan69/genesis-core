@@ -185,3 +185,38 @@ func TestTimeoutEquivocationEvidenceRelaysAcrossAuthenticatedPeers(t *testing.T)
 		t.Fatal("peer did not receive timeout equivocation evidence")
 	}
 }
+
+
+func TestValidatorAutomaticallyRelaysDetectedTimeoutEquivocation(t *testing.T) {
+	const chainID="automatic-timeout-evidence"
+	keys:=make([]ed25519.PrivateKey,4);validators:=make([]consensus.Validator,4)
+	for i:=range keys{pub,priv,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)};keys[i]=priv;validators[i]=consensus.Validator{PublicKey:pub,Power:1}}
+	set,err:=consensus.NewValidatorSet(validators);if err!=nil{t.Fatal(err)}
+	first:=consensus.TimeoutMessage{ChainID:chainID,Height:1,Round:0,LockedRound:-1}
+	second:=consensus.TimeoutMessage{ChainID:chainID,Height:1,Round:0,LockedRound:0,LockedHash:"block-A"}
+	for i:=0;i<3;i++{vote:=consensus.Vote{ChainID:chainID,Height:1,Round:0,Step:consensus.Prevote,BlockHash:"block-A"};if err:=consensus.SignVote(&vote,keys[i]);err!=nil{t.Fatal(err)};second.LockProof=append(second.LockProof,vote)}
+	if err:=consensus.SignTimeout(&first,keys[0]);err!=nil{t.Fatal(err)}
+	if err:=consensus.SignTimeout(&second,keys[0]);err!=nil{t.Fatal(err)}
+	evidence:=consensus.TimeoutEquivocationEvidence{First:first,Second:second}
+	if err:=evidence.Verify(set,chainID,1);err!=nil{t.Fatal(err)}
+	incoming:=consensus.TimeoutMessage{ChainID:chainID,Height:1,Round:0,LockedRound:-1}
+	if err:=consensus.SignTimeout(&incoming,keys[1]);err!=nil{t.Fatal(err)}
+	nodes:=make([]*Node,3);services:=make([]*Service,3)
+	received:=make(chan consensus.TimeoutEquivocationEvidence,1)
+	for i:=range nodes{
+		var transport ed25519.PrivateKey
+		if i==0{transport=keys[1]}else{_,transport,_=ed25519.GenerateKey(rand.Reader)}
+		node,err:=NewNode(chainID,transport,nil);if err!=nil{t.Fatal(err)}
+		nodes[i]=node;cfg:=ServiceConfig{Node:node,Validators:set}
+		if i==1{cfg.ProcessTimeout=func(consensus.TimeoutMessage)error{return consensus.ErrEquivocation};cfg.LoadTimeoutEvidence=func()[]consensus.TimeoutEquivocationEvidence{return []consensus.TimeoutEquivocationEvidence{evidence}}}
+		if i==2{cfg.ProcessTimeoutEvidence=func(item consensus.TimeoutEquivocationEvidence)error{received<-item;return nil}}
+		services[i],err=NewService(cfg);if err!=nil{t.Fatal(err)}
+		if err=node.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	}
+	defer func(){for _,node:=range nodes{_ = node.Close()}}()
+	if err:=nodes[0].Connect(nodes[1].Addr());err!=nil{t.Fatal(err)}
+	if err:=nodes[1].Connect(nodes[2].Addr());err!=nil{t.Fatal(err)}
+	if err:=services[0].BroadcastTimeout(incoming);err!=nil{t.Fatal(err)}
+	select{case got:=<-received:if err:=got.Verify(set,chainID,1);err!=nil{t.Fatal(err)}
+	case <-time.After(3*time.Second):t.Fatal("validator did not automatically relay timeout equivocation evidence")}
+}
