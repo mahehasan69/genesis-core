@@ -58,7 +58,8 @@ func TestValidatorStakesAggregateSelfBondAndDelegations(t *testing.T){
 	state:=NewState()
 	state,_,err:=state.Bond(owner,pub,60);if err!=nil{t.Fatal(err)}
 	state,_,err=state.Bond("delegator",pub,40);if err!=nil{t.Fatal(err)}
-	stakes,err:=state.ValidatorStakes(map[string]uint32{owner:100_000});if err!=nil{t.Fatal(err)}
+	state,err=state.SetValidatorCommission(owner,pub,100_000,NoIssuancePolicy());if err!=nil{t.Fatal(err)}
+	stakes,err:=state.ValidatorStakes();if err!=nil{t.Fatal(err)}
 	if len(stakes)!=1||stakes[0].SelfBond!=60||stakes[0].TotalBonded!=100||stakes[0].CommissionPPM!=100_000{t.Fatalf("wrong validator stake aggregation: %+v",stakes)}
 }
 
