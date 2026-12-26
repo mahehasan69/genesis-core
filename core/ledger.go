@@ -61,6 +61,7 @@ func NewLedgerForChainWithEconomicPolicy(chainID string,genesisAllocations map[s
 
 func newLedgerWithEconomicPolicy(chainID string,genesisAllocations map[string]uint64,policy economics.Policy)(*Ledger,error) {
 	if err:=validateEconomicPolicyForGenesis(genesisAllocations,policy);err!=nil{return nil,err}
+	if policy.BlockReward>0{return nil,ErrEconomicRewardsNotIntegrated}
 	ledger:=NewLedger(genesisAllocations)
 	ledger.chainID=chainID
 	ledger.economicPolicy=policy
