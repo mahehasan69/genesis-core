@@ -40,3 +40,8 @@ Genesis remains experimental and must not secure public funds yet.
 `p2p.NewValidatorService` wires a `consensus.Driver` into the authenticated transport with the normal proposal, vote, timeout, evidence, and commit-certificate callbacks. Applications supply the commit/finality archival callbacks and historical validator-set resolver. This reduces the chance that an operator accidentally deploys a validator with missing evidence or finality handlers.
 
 Timeout, vote, and proposal equivocation evidence can be loaded directly from the driver's durable journals and automatically relayed when the corresponding conflict is detected. The adapter does not apply committed blocks to the canonical ledger automatically; the application must validate and atomically reconcile the ledger and finality archive.
+
+
+## Finality-first ledger application
+
+`Store.ApplyFinalizedBlock` verifies the block and certificate, checks that the local ledger is at the expected parent (or already contains the exact block), persists the finality record first, and only then applies the block. If ledger persistence fails or the process stops after the finality archive write, the same call can be retried to finish application. An uncertified block or a conflicting local canonical block is rejected. This ordering makes finality the source of truth; applications must recover a ledger that lags the archive before resuming validator duties.
