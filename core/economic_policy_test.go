@@ -59,12 +59,12 @@ func TestJSONAndBoltRejectDifferentPersistedEconomicPolicy(t *testing.T){
 		t.Run(backend,func(t *testing.T){
 			path:=filepath.Join(t.TempDir(),"ledger.db")
 			if backend=="json"{
-				if _,err:=OpenPersistentLedgerForGenesisWithPolicy(path,"policy-binding",strings.Repeat("b",64),genesis,policy);err!=nil{t.Fatal(err)}
-				if _,err:=OpenPersistentLedgerForGenesisWithPolicy(path,"policy-binding",strings.Repeat("b",64),genesis,other);err==nil{t.Fatal("JSON ledger reopened with a different economic policy")}
+				if _,err:=OpenPersistentLedgerForGenesisWithPolicy(path,"",strings.Repeat("b",64),genesis,policy);err!=nil{t.Fatal(err)}
+				if _,err:=OpenPersistentLedgerForGenesisWithPolicy(path,"",strings.Repeat("b",64),genesis,other);err==nil{t.Fatal("JSON ledger reopened with a different economic policy")}
 			}else{
-				ledger,err:=OpenBoltLedgerForGenesisWithEconomicPolicy(path,"policy-binding",strings.Repeat("b",64),genesis,policy);if err!=nil{t.Fatal(err)}
+				ledger,err:=OpenBoltLedgerForGenesisWithEconomicPolicy(path,"",strings.Repeat("b",64),genesis,policy);if err!=nil{t.Fatal(err)}
 				if err:=ledger.Close();err!=nil{t.Fatal(err)}
-				if _,err:=OpenBoltLedgerForGenesisWithEconomicPolicy(path,"policy-binding",strings.Repeat("b",64),genesis,other);err==nil{t.Fatal("bbolt ledger reopened with a different economic policy")}
+				if _,err:=OpenBoltLedgerForGenesisWithEconomicPolicy(path,"",strings.Repeat("b",64),genesis,other);err==nil{t.Fatal("bbolt ledger reopened with a different economic policy")}
 			}
 		})
 	}
