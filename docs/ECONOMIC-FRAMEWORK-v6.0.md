@@ -15,7 +15,7 @@ The package currently provides:
 
 ## Important integration boundary
 
-This is the first economics engine batch, not a complete on-chain tokenomics implementation. The current core transaction and block formats do not yet encode bond/unbond/withdraw/governance operations or reward/slash commitments. The new state machine therefore is not yet authoritative canonical ledger state, and it must not be used to mint, transfer, or slash real tokens.
+This is the first economics engine batch, not a complete on-chain tokenomics implementation. The core transaction envelope now has a chain-bound, action-tagged economic transaction version, but canonical ledger execution still rejects bond/unbond/withdraw actions. Block headers do not yet commit the economic state root, and governance/reward/slash operations are not canonical block transitions. The new state machine therefore is not yet authoritative ledger state, and it must not be used to mint, transfer, or slash real tokens.
 
 Remaining work in this package:
 1. Add signed, chain-bound staking and governance transaction types.
@@ -41,3 +41,5 @@ The supply checker now reconciles liquid balances, active bonded stake, unbondin
 The staking package also exposes a single action transition entry point for bond, unbond and exact-amount matured withdrawal. Withdrawals consume eligible entries in deterministic earliest-release order; partial withdrawals are supported, and insufficient matured stake leaves the original state untouched. The caller receives explicit liquid-balance debits/credits and must commit them atomically with the staking state.
 
 Economic state exposes strict one-block height advancement. A caller advances the economic state exactly once after the complete block's economic operations succeed; repeated or skipped heights are rejected. This gives the state commitment an explicit block-height anchor when canonical ledger integration is added.
+
+Until canonical execution is integrated, the mempool and block producer explicitly reject non-transfer economic actions. This prevents signed staking transactions from being admitted or accidentally treated as ordinary transfers.
