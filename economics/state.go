@@ -115,6 +115,7 @@ func (s State) ValidatorStakes()([]ValidatorStake,error){
 	keys:=make([]string,0,len(totals));for key:=range totals{keys=append(keys,key)};sort.Strings(keys)
 	out:=make([]ValidatorStake,0,len(keys))
 	for _,key:=range keys{
+		if jail,jailed:=s.JailedValidators[key];jailed&&jail.UnjailedAtHeight==0{continue}
 		pub,err:=hex.DecodeString(key);if err!=nil||len(pub)!=ed25519.PublicKeySize{return nil,ErrInvalidStake}
 		out=append(out,ValidatorStake{PublicKey:ed25519.PublicKey(pub),SelfBond:self[key],TotalBonded:totals[key],CommissionPPM:s.Commissions[key]})
 	}
