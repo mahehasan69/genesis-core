@@ -18,7 +18,7 @@ func TestCanonicalBlockExecutionAppliesDoubleSignSlashing(t *testing.T){
 	policy:=economics.NoIssuancePolicy();policy.SlashDoubleSignPPM=500000;policy.SlashBurnPPM=200000
 	allocations:=map[string]uint64{AccountID(validatorPub):10000,AccountID(reporterPub):10000}
 	ledgerPath:=filepath.Join(t.TempDir(),"slashing-ledger.db")
-	ledger,err:=OpenBoltLedgerForGenesisWithEconomicPolicy(ledgerPath,chainID,"",allocations,policy);if err!=nil{t.Fatal(err)}
+	ledger,err:=OpenBoltLedgerForGenesisWithEconomicPolicyAndValidators(ledgerPath,chainID,"",allocations,policy,[]GenesisValidator{{PublicKey:validatorPub,Power:1}});if err!=nil{t.Fatal(err)}
 	defer func(){if ledger!=nil{_ = ledger.Close()}}()
 	bond:=Transaction{Recipient:validatorPub,Amount:100,Nonce:1}
 	if err:=bond.SignEconomicForChain(validatorPriv,chainID,ActionBond,1000,0);err!=nil{t.Fatal(err)}
