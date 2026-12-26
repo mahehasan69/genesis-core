@@ -7,9 +7,8 @@ import (
 	"testing"
 )
 
-func testDoubleSignEvidence(t *testing.T,chain string,height uint64)DoubleSignEvidence{
+func testDoubleSignEvidence(t *testing.T,chain string,height uint64,pub ed25519.PublicKey,private ed25519.PrivateKey)DoubleSignEvidence{
 	t.Helper()
-	pub,private,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
 	makeVote:=func(hash string)SignedVoteEvidence{
 		vote:=SignedVoteEvidence{ChainID:chain,Height:height,Round:2,Step:2,BlockHash:hash,ValidatorPublicKey:append([]byte(nil),pub...)}
 		vote.Signature=ed25519.Sign(private,vote.signingBytes())
@@ -20,14 +19,14 @@ func testDoubleSignEvidence(t *testing.T,chain string,height uint64)DoubleSignEv
 
 func slashingFixture(t *testing.T)(State,Policy,DoubleSignEvidence,string){
 	t.Helper()
-	pub,_,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	pub,private,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
 	owner:=hex.EncodeToString(pub)
 	state:=NewState();state.Height=10
 	state.Delegations[owner]=map[string]uint64{owner:100}
 	state.Delegations["delegator"]=map[string]uint64{owner:50}
 	state.Unbondings=[]UnbondingEntry{{Owner:owner,ValidatorPublicKey:pub,Amount:50,CreatedHeight:5,ReleaseHeight:25}}
 	policy:=NoIssuancePolicy();policy.SlashDoubleSignPPM=500000;policy.SlashBurnPPM=200000
-	return state,policy,testDoubleSignEvidence(t,"genesis-test",10),owner
+	return state,policy,testDoubleSignEvidence(t,"genesis-test",10,pub,private),owner
 }
 
 func TestSlashDoubleSignerVerifiesAndAccountsAllStake(t *testing.T){
@@ -42,7 +41,8 @@ func TestSlashDoubleSignerVerifiesAndAccountsAllStake(t *testing.T){
 }
 
 func TestDoubleSignEvidenceRejectsTamperingAndWrongContext(t *testing.T){
-	evidence:=testDoubleSignEvidence(t,"genesis-test",10)
+	pub,private,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	evidence:=testDoubleSignEvidence(t,"genesis-test",10,pub,private)
 	if err:=VerifyDoubleSignEvidence(evidence,"genesis-test",11);err!=nil{t.Fatal(err)}
 	tampered:=evidence;tampered.Second.BlockHash="cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 	if err:=VerifyDoubleSignEvidence(tampered,"genesis-test",11);err==nil{t.Fatal("tampered signed vote accepted")}
