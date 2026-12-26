@@ -54,4 +54,13 @@ Governance voting power is based on bonded stake, not liquid account balance.
 Proposal deposits are debited and refunded in the same canonical account
 transition as the governance state update.
 
+## Operator CLI
+
+- Submit: `genesis proposal --payload "parameter=value" --deposit 10`
+- Vote: `genesis vote --proposal-id <64-char-hex> --option yes|no|abstain`
+
+Both commands use the encrypted wallet, fetch the next nonce and fee quote,
+check liquid balance, and submit the signed transaction to the node. The
+proposal ID is the SHA-256 hash of the exact UTF-8 payload bytes.
+
 Genesis remains experimental. Do not use real funds.
