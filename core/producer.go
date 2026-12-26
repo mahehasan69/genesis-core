@@ -38,7 +38,7 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 	previous,err:=p.Ledger.BlockByHeight(height)
 	if err!=nil { return Block{},err }
 	if timestamp<previous.Timestamp { return Block{},ErrInvalidBlockTimestamp }
-	economicRoot,err:=p.Ledger.EconomicStateRootForTransactions(transactions,height+1)
+	economicRoot,economicChanges,err:=p.Ledger.EconomicExecutionForTransactions(transactions,height+1)
 	if err!=nil{return Block{},err}
 	if p.Limits.MaxTransactions>0 && len(transactions)>p.Limits.MaxTransactions { return Block{},ErrBlockProductionLimit }
 	accounts:=make(map[string]Account)
@@ -106,35 +106,13 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 		receipts=append(receipts,receipt)
 		accounts[senderID]=sender
 	}
-	bondDebits:=make(map[string]uint64)
-	withdrawCredits:=make(map[string]uint64)
-	for _,tx:=range transactions {
-		owner:=AccountID(tx.Sender)
-		switch tx.Action {
-		case ActionBond:
-			if math.MaxUint64-bondDebits[owner]<tx.Amount{return Block{},ErrFeeOverflow}
-			bondDebits[owner]+=tx.Amount
-		case ActionWithdraw:
-			if math.MaxUint64-withdrawCredits[owner]<tx.Amount{return Block{},ErrFeeOverflow}
-			withdrawCredits[owner]+=tx.Amount
-		}
-	}
-	for owner,amount:=range bondDebits {
-		account:=accounts[owner]
-		if account.Balance<amount{return Block{},ErrInsufficientFunds}
-		account.Balance-=amount
-		accounts[owner]=account
-	}
-	for owner,amount:=range withdrawCredits {
-		account:=accounts[owner]
-		if math.MaxUint64-account.Balance<amount{return Block{},ErrFeeOverflow}
-		account.Balance+=amount
-		accounts[owner]=account
-	}
+	for owner:=range economicChanges.Debits { if !loaded[owner] { accounts[owner]=p.Ledger.Account(owner);loaded[owner]=true } }
+	for owner:=range economicChanges.Credits { if !loaded[owner] { accounts[owner]=p.Ledger.Account(owner);loaded[owner]=true } }
+	if err:=applyEconomicBalanceChanges(accounts,economicChanges);err!=nil{return Block{},err}
 	for index,tx:=range transactions {
-		if tx.Action==ActionTransfer { continue }
 		receipt:=receipts[index]
-		receipt.SenderBalanceAfter=accounts[receipt.Sender].Balance
+		if tx.Action!=ActionTransfer||economicChangesAffect(economicChanges,receipt.Sender){receipt.SenderBalanceAfter=accounts[receipt.Sender].Balance}
+		if tx.Action==ActionTransfer&&economicChangesAffect(economicChanges,receipt.Recipient){receipt.RecipientBalanceAfter=accounts[receipt.Recipient].Balance}
 		receipts[index]=receipt
 	}
 	if p.Limits.MaxResourceUnits>0 && totalUnits>p.Limits.MaxResourceUnits{return Block{},ErrBlockProductionLimit}
