@@ -30,10 +30,10 @@ type consensusVoteEvidenceJSON struct {
 type consensusValidatorJSON struct { PublicKey []byte; Power uint64 }
 
 type consensusEquivocationEvidenceJSON struct {
-	First consensusVoteEvidenceJSON
-	Second consensusVoteEvidenceJSON
-	ValidatorSet []consensusValidatorJSON
-	ValidatorSetFingerprint string
+	First consensusVoteEvidenceJSON `json:"first"`
+	Second consensusVoteEvidenceJSON `json:"second"`
+	ValidatorSet []consensusValidatorJSON `json:"validator_set"`
+	ValidatorSetFingerprint string `json:"validator_set_fingerprint"`
 }
 
 func decodeDoubleSignEvidence(data []byte)(economics.DoubleSignEvidence,error){
