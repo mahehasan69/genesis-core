@@ -56,4 +56,9 @@ func TestCanonicalBlockExecutionAppliesDoubleSignSlashing(t *testing.T){
 	recovered,err:=ledger.EconomicStateSnapshot();if err!=nil{t.Fatal(err)}
 	if ledger.EconomicStateRoot()!=root||len(recovered.SlashRecords)!=1||recovered.BurnedSupply!=10||recovered.CommunityPool!=40{t.Fatalf("slashing state did not recover: %+v",recovered)}
 	recoveredSupply,err:=ledger.SupplySummary();if err!=nil||!recoveredSupply.InvariantValid{t.Fatalf("recovered supply invariant invalid: %+v err=%v",recoveredSupply,err)}
+	producer.Ledger=ledger
+	duplicate:=Transaction{Nonce:2}
+	if err:=duplicate.SignDoubleSignReportForChain(reporterPriv,chainID,evidence,1000,0);err!=nil{t.Fatal(err)}
+	if _,err:=producer.Produce([]Transaction{duplicate},3);err!=economics.ErrEvidenceAlreadyProcessed{t.Fatalf("duplicate report candidate error = %v",err)}
+	if ledger.Height()!=2||ledger.EconomicStateRoot()!=root{t.Fatal("duplicate evidence changed canonical ledger state")}
 }
