@@ -41,6 +41,7 @@ type LedgerStore interface {
 	Account(string) Account
 	Blocks() []Block
 	ApplyBlock(Block) error
+	ValidateBlock(Block) error
 	ApplyBlocks([]Block) error
 	Height() uint64
 	StateRoot() string
@@ -217,6 +218,13 @@ func (p *BoltLedger) available() error {
 	if p.closed{return ErrBoltLedgerClosed}
 	if p.poisoned{return ErrBoltLedgerUnavailable}
 	return nil
+}
+
+func (p *BoltLedger) ValidateBlock(block Block) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err:=p.available();err!=nil{return err}
+	return cloneLedger(p.ledger).ApplyBlock(block)
 }
 
 func (p *BoltLedger) ApplyBlock(block Block) error {return p.ApplyBlocks([]Block{block})}
