@@ -70,3 +70,45 @@ func TestSignerGuardPersistsNilVoteDecisionAcrossRestart(t *testing.T) {
 		t.Fatalf("expected conflicting non-nil vote rejection, got %v", err)
 	}
 }
+
+
+func TestSignerGuardPreventsProposalDoubleSignAcrossRestart(t *testing.T) {
+	keys,set:=proposalFixture(t)
+	proposer:=set.Proposer(7,0)
+	var proposerKey ed25519.PrivateKey
+	for _,key:=range keys{if string(key.Public().(ed25519.PublicKey))==string(proposer.PublicKey){proposerKey=key;break}}
+	if proposerKey==nil{t.Fatal("proposer key not found")}
+	path:=filepath.Join(t.TempDir(),"proposal-signer.wal")
+	guard,err:=OpenSignerGuard(path,"proposal-signature-test",proposerKey)
+	if err!=nil{t.Fatal(err)}
+	first:=proposalForRoundZero(t,keys,set,"block-A")
+	// Re-sign through the guard; the returned signature is exposed only after fsync.
+	first.Signature=nil
+	if err:=guard.SignProposalDecision(&first);err!=nil{t.Fatal(err)}
+	firstSignature:=append([]byte(nil),first.Signature...)
+	if err:=guard.Close();err!=nil{t.Fatal(err)}
+	guard,err=OpenSignerGuard(path,"proposal-signature-test",proposerKey)
+	if err!=nil{t.Fatal(err)}
+	defer guard.Close()
+	retry:=proposalForRoundZero(t,keys,set,"block-A")
+	if err:=guard.SignProposalDecision(&retry);err!=nil{t.Fatal(err)}
+	if string(firstSignature)!=string(retry.Signature){t.Fatal("exact proposal retry changed signature")}
+	conflict:=proposalForRoundZero(t,keys,set,"block-B")
+	if err:=guard.SignProposalDecision(&conflict);!errors.Is(err,ErrDoubleSign){
+		t.Fatalf("proposer signed a conflicting block in the same round: %v",err)
+	}
+}
+
+func TestSignerGuardDoesNotReserveInvalidProposalDecision(t *testing.T) {
+	keys,set:=proposalFixture(t)
+	proposer:=set.Proposer(7,0)
+	var proposerKey ed25519.PrivateKey
+	for _,key:=range keys{if string(key.Public().(ed25519.PublicKey))==string(proposer.PublicKey){proposerKey=key;break}}
+	guard,err:=OpenSignerGuard(filepath.Join(t.TempDir(),"invalid-proposal.wal"),"proposal-signature-test",proposerKey)
+	if err!=nil{t.Fatal(err)}
+	defer guard.Close()
+	invalid:=Proposal{ChainID:"proposal-signature-test",Height:7,Round:0,ValidRound:-1}
+	if err:=guard.SignProposalDecision(&invalid);err==nil{t.Fatal("invalid proposal was signed")}
+	valid:=proposalForRoundZero(t,keys,set,"block-A")
+	if err:=guard.SignProposalDecision(&valid);err!=nil{t.Fatalf("invalid proposal reserved signing slot: %v",err)}
+}
