@@ -16,6 +16,21 @@ type GenesisValidator struct {
 	Power uint64
 }
 
+// CalculateValidatorSetFingerprint matches consensus.ValidatorSet.Fingerprint.
+func CalculateValidatorSetFingerprint(validators []GenesisValidator)(string,error){
+	if len(validators)==0||uint64(len(validators))>math.MaxUint32{return "",ErrInvalidGenesisConfig}
+	items:=make([]GenesisValidator,len(validators));seen:=make(map[string]struct{},len(validators));var total uint64
+	for i,v:=range validators{
+		if len(v.PublicKey)!=32||v.Power==0||math.MaxUint64-total<v.Power{return "",ErrInvalidGenesisConfig}
+		key:=string(v.PublicKey);if _,ok:=seen[key];ok{return "",ErrInvalidGenesisConfig};seen[key]=struct{}{}
+		total+=v.Power;items[i]=GenesisValidator{PublicKey:append([]byte(nil),v.PublicKey...),Power:v.Power}
+	}
+	sort.Slice(items,func(i,j int)bool{return string(items[i].PublicKey)<string(items[j].PublicKey)})
+	h:=sha256.New();var power [8]byte
+	for _,v:=range items{_,_=h.Write(v.PublicKey);binary.BigEndian.PutUint64(power[:],v.Power);_,_=h.Write(power[:])}
+	return hex.EncodeToString(h.Sum(nil)),nil
+}
+
 // CalculateGenesisHash returns a canonical, domain-separated commitment to a
 // chain identifier and its initial account allocations.
 func CalculateGenesisHash(chainID string, allocations map[string]uint64) (string, error) {
