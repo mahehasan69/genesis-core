@@ -1,0 +1,29 @@
+# Economic Framework — v6.0
+
+## Implemented policy primitives
+
+Genesis now has a parameterized economics package. It deliberately does not hard-code a public token ticker, initial supply, inflation schedule, reward rate, staking minimum, unbonding period, slash rate, or governance threshold. Those values are network configuration and must be finalized before a public genesis.
+
+The package currently provides:
+- policy validation, including maximum supply and safe no-issuance development defaults;
+- deterministic stake-weighted validator selection with minimum self-bond, maximum validator count, power caps, and public-key tie-breaking;
+- bond, unbond and matured-withdrawal state transitions;
+- deterministic slashing across active and unbonding positions, with configurable burn/community split;
+- block reward distribution by voting power, validator commission and delegator stake, with all integer rounding remainders assigned to the community pool;
+- weighted governance tallying, quorum, passage thresholds, deposit and activation-window calculations;
+- overflow-safe arithmetic and supply-invariant checks.
+
+## Important integration boundary
+
+This is the first economics engine batch, not a complete on-chain tokenomics implementation. The current core transaction and block formats do not yet encode bond/unbond/withdraw/governance operations or reward/slash commitments. The new state machine therefore is not yet authoritative canonical ledger state, and it must not be used to mint, transfer, or slash real tokens.
+
+Remaining work in this package:
+1. Add signed, chain-bound staking and governance transaction types.
+2. Commit staking, unbonding, reward and slash state roots in block headers.
+3. Integrate economic transitions into memory, JSON-persistent and bbolt ledger execution and recovery.
+4. Make block rewards and slashing evidence protocol-authorized and replay-verifiable.
+5. Add governance proposal payloads, voting records, execution delays and parameter-upgrade validation.
+6. Reconcile the monetary invariant across liquid balances, bonded stake, unbonding stake, community pool, minted supply and burned supply.
+7. Add full network and persistence integration tests.
+
+Until those steps are complete and verified, the economics package is experimental and not launch-ready.
