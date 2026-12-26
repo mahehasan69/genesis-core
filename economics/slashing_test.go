@@ -66,11 +66,11 @@ func TestDurableStoreAppliesSlashingOnceAcrossRestart(t *testing.T){
 	if _,err=reopened.ApplyDoubleSignEvidence(evidence,"genesis-test",12);err!=ErrEvidenceAlreadyProcessed{t.Fatalf("replayed evidence error = %v",err)}
 }
 
-func TestSlashRejectsEvidenceForNonValidatorKey(t *testing.T){
-	state:=NewState();state.Height=10
-	policy:=NoIssuancePolicy();policy.SlashDoubleSignPPM=500000
+func TestDoubleSignEvidenceRejectsSignerOutsideCommittedValidatorSet(t *testing.T){
 	pub,private,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	otherPub,_,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
 	evidence:=testDoubleSignEvidence(t,"genesis-test",10,pub,private)
-	advanced,err:=state.AdvanceHeight(11);if err!=nil{t.Fatal(err)}
-	if _,_,err=advanced.SlashDoubleSigner(evidence,policy,"genesis-test",11);err!=ErrInvalidDoubleSignEvidence{t.Fatalf("non-validator evidence error = %v",err)}
+	evidence.ValidatorSet=[]ValidatorSetEntry{{PublicKey:otherPub,Power:1}}
+	evidence.ValidatorSetFingerprint,err=CalculateValidatorSetFingerprint(evidence.ValidatorSet);if err!=nil{t.Fatal(err)}
+	if err=VerifyDoubleSignEvidence(evidence,"genesis-test",11);err!=ErrInvalidDoubleSignEvidence{t.Fatalf("non-member signer evidence error = %v",err)}
 }
