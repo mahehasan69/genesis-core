@@ -15,3 +15,8 @@ The P2P service accepts only independently verifiable proposal evidence and rela
 ## Limits
 
 This implementation records conflicts after a proposal has been accepted locally. It does not yet guarantee every rejected or unseen proposal is globally collected, nor does it define slashing economics or governance. Consensus remains experimental and requires broader Byzantine simulations, formal review, and external audit before public launch.
+
+
+## Durable format note
+
+The durable consensus state schema is now version 6 because it stores proposal equivocation evidence. Version 5 files are rejected by strict recovery; this change does not provide an in-place migration. Back up experimental consensus state before upgrading and do not treat these files as production-grade validator storage.
