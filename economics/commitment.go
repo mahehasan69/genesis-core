@@ -48,7 +48,9 @@ func (s State) Validate()error{
 // unbonding, community-pool and issuance state.
 func (s State) Root()(string,error){
 	if err:=s.Validate();err!=nil{return "",err}
-	data:=[]byte("GENESIS-ECONOMIC-STATE-v1")
+	governanceRoot,err:=s.Governance.Root();if err!=nil{return "",err}
+	data:=[]byte("GENESIS-ECONOMIC-STATE-v2")
+	data=appendBytes(data,[]byte(governanceRoot))
 	data=appendUint64(data,s.Height)
 	data=appendUint64(data,s.CommunityPool)
 	data=appendUint64(data,s.MintedSupply)
