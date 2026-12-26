@@ -328,6 +328,15 @@ func (p *BoltLedger) EconomicExecutionForTransactions(transactions []Transaction
 	if err:=p.available();err!=nil{return "",economics.BalanceChanges{},err}
 	return p.ledger.EconomicExecutionForTransactions(transactions,height)
 }
+
+// ValidatorSetForTransactions returns the deterministic validator set derived
+// from the candidate post-block economic state. Keep this method under the same
+// lock and availability checks as the other read-only ledger previews.
+func (p *BoltLedger) ValidatorSetForTransactions(transactions []Transaction,height uint64)([]GenesisValidator,string,error){
+	p.mu.Lock();defer p.mu.Unlock()
+	if err:=p.available();err!=nil{return nil,"",err}
+	return p.ledger.ValidatorSetForTransactions(transactions,height)
+}
 func (p *BoltLedger) EconomicStateSnapshot()(economics.State,error){
 	p.mu.Lock();defer p.mu.Unlock()
 	if err:=p.available();err!=nil{return economics.State{},err}
