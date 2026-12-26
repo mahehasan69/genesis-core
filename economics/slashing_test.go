@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
+	"math"
 	"testing"
 )
 
@@ -73,4 +74,19 @@ func TestDoubleSignEvidenceRejectsSignerOutsideCommittedValidatorSet(t *testing.
 	evidence.ValidatorSet=[]ValidatorSetEntry{{PublicKey:otherPub,Power:1}}
 	evidence.ValidatorSetFingerprint,err=CalculateValidatorSetFingerprint(evidence.ValidatorSet);if err!=nil{t.Fatal(err)}
 	if err=VerifyDoubleSignEvidence(evidence,"genesis-test",11);err!=ErrInvalidDoubleSignEvidence{t.Fatalf("non-member signer evidence error = %v",err)}
+}
+
+func TestValidatorSetEvidenceFingerprintRejectsMalformedSnapshots(t *testing.T){
+	pub,private,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	evidence:=testDoubleSignEvidence(t,"genesis-test",10,pub,private)
+	wrongFingerprint:=evidence
+	wrongFingerprint.ValidatorSetFingerprint=hex.EncodeToString(make([]byte,32))
+	if err:=VerifyDoubleSignEvidence(wrongFingerprint,"genesis-test",11);err==nil{t.Fatal("tampered validator-set fingerprint accepted")}
+	duplicate:=[]ValidatorSetEntry{{PublicKey:pub,Power:1},{PublicKey:pub,Power:2}}
+	if _,err:=CalculateValidatorSetFingerprint(duplicate);err==nil{t.Fatal("duplicate validator key accepted")}
+	overflow:=[]ValidatorSetEntry{{PublicKey:pub,Power:math.MaxUint64}}
+	otherPub,_,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	overflow=append(overflow,ValidatorSetEntry{PublicKey:otherPub,Power:1})
+	if _,err:=CalculateValidatorSetFingerprint(overflow);err!=ErrArithmeticOverflow{t.Fatalf("validator power overflow error = %v",err)}
+	if _,err:=CalculateValidatorSetFingerprint([]ValidatorSetEntry{{PublicKey:pub,Power:0}});err==nil{t.Fatal("zero-power validator accepted")}
 }
