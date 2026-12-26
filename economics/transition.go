@@ -11,6 +11,7 @@ const (
 	StakingUnbond
 	StakingWithdraw
 	StakingSetCommission
+	StakingUnjail
 )
 
 // ApplyStakingAction applies one deterministic staking operation. The caller
@@ -21,7 +22,8 @@ func ApplyStakingAction(state State,policy Policy,owner string,validator ed25519
 	if err:=policy.Validate(0);err!=nil{return State{},BalanceChanges{},err}
 	if state.Height==^uint64(0)||height!=state.Height+1{return State{},BalanceChanges{},ErrInvalidStake}
 	if owner==""||len(validator)!=ed25519.PublicKeySize{return State{},BalanceChanges{},ErrInvalidStake}
-	if action!=StakingSetCommission&&amount==0{return State{},BalanceChanges{},ErrInvalidStake}
+	if action!=StakingSetCommission&&action!=StakingUnjail&&amount==0{return State{},BalanceChanges{},ErrInvalidStake}
+	if action==StakingUnjail&&amount!=0{return State{},BalanceChanges{},ErrInvalidStake}
 	switch action{
 	case StakingBond:
 		next,changes,err:=state.Bond(owner,validator,amount)
@@ -35,6 +37,10 @@ func ApplyStakingAction(state State,policy Policy,owner string,validator ed25519
 		next,changes,err:=state.WithdrawAmount(owner,validator,amount,height)
 		if err!=nil{return State{},BalanceChanges{},err}
 		return next,changes,nil
+	case StakingUnjail:
+		next,err:=state.UnjailValidator(owner,validator,height,policy)
+		if err!=nil{return State{},BalanceChanges{},err}
+		return next,BalanceChanges{Debits:map[string]uint64{},Credits:map[string]uint64{}},nil
 	case StakingSetCommission:
 		if amount>uint64(policy.MaxCommissionPPM)||amount>uint64(^uint32(0)){return State{},BalanceChanges{},ErrInvalidStake}
 		next,err:=state.SetValidatorCommission(owner,validator,uint32(amount),policy)
