@@ -85,6 +85,7 @@ func (tx *Transaction) Sign(privateKey ed25519.PrivateKey) error {
 	tx.ChainID = ""
 	tx.FeeCapPerUnit = 0
 	tx.TipPerUnit = 0
+	tx.Payload = nil
 	if len(privateKey) != ed25519.PrivateKeySize {
 		return ErrInvalidSignature
 	}
@@ -130,6 +131,7 @@ func (tx *Transaction) SignFeeAware(privateKey ed25519.PrivateKey, feeCapPerUnit
 	tx.Action=ActionTransfer
 	tx.FeeCapPerUnit=feeCapPerUnit
 	tx.TipPerUnit=tipPerUnit
+	tx.Payload=nil
 	tx.Sender=append([]byte(nil),privateKey.Public().(ed25519.PublicKey)...)
 	tx.Signature=ed25519.Sign(privateKey,tx.signingBytes())
 	return nil
@@ -146,6 +148,7 @@ func (tx *Transaction) SignForChain(privateKey ed25519.PrivateKey, chainID strin
 	tx.ChainID = chainID
 	tx.FeeCapPerUnit = feeCapPerUnit
 	tx.TipPerUnit = tipPerUnit
+	tx.Payload = nil
 	tx.Sender = append([]byte(nil), privateKey.Public().(ed25519.PublicKey)...)
 	tx.Signature = ed25519.Sign(privateKey, tx.signingBytes())
 	return nil
