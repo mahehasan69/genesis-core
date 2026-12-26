@@ -259,3 +259,31 @@ func TestEquivalentLockProofRetryIsNotTimeoutEquivocation(t *testing.T) {
 	}
 	if len(engine.TimeoutEvidence()) != 0 { t.Fatal("equivalent lock proofs created false equivocation evidence") }
 }
+
+
+func TestDurableTimeoutCertificateRecoversLockProof(t *testing.T) {
+	keys, set := timeoutFixture(t,4)
+	path := filepath.Join(t.TempDir(),"locked-timeout.json")
+	engine, err := OpenDurableRoundEngine(path,"timeout-test",7,set)
+	if err != nil { t.Fatal(err) }
+	proof := signedLockProof(t,keys[:3],0,"block-A")
+	var cert TimeoutCertificate
+	for i:=0;i<3;i++ {
+		message := signedTimeoutWithLockProof(t,keys[i],0,"block-A",0,proof)
+		got,advanced,err := engine.AddTimeout(message)
+		if err != nil { t.Fatalf("add locked timeout %d: %v",i,err) }
+		if i==2 {
+			if !advanced { t.Fatal("locked timeout quorum did not advance") }
+			cert=got
+		}
+	}
+	if err:=cert.Verify(set,"timeout-test",7);err!=nil{t.Fatal(err)}
+	reopened,err:=OpenDurableRoundEngine(path,"timeout-test",7,set)
+	if err!=nil{t.Fatal(err)}
+	recovered,ok:=reopened.TimeoutCertificate(0)
+	if !ok { t.Fatal("recovered timeout certificate missing") }
+	if err:=recovered.Verify(set,"timeout-test",7);err!=nil{t.Fatalf("recovered lock proof invalid: %v",err)}
+	if hash,round,err:=recovered.HighestLock();err!=nil||hash!="block-A"||round!=0 {
+		t.Fatalf("recovered highest lock=%q/%d err=%v",hash,round,err)
+	}
+}
