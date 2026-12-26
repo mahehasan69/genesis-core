@@ -30,7 +30,7 @@ type SlashResult struct {
 }
 
 func NewState() State {
-	return State{Delegations:make(map[string]map[string]uint64),Commissions:make(map[string]uint32),Unbondings:[]UnbondingEntry{}}
+	return State{Governance:NewGovernanceState(),Delegations:make(map[string]map[string]uint64),Commissions:make(map[string]uint32),Unbondings:[]UnbondingEntry{}}
 }
 
 func (s State) clone() State {
