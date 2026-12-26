@@ -39,3 +39,5 @@ The staking state also has a deterministic economic root covering active delegat
 The supply checker now reconciles liquid balances, active bonded stake, unbonding stake, community pool and burned supply against initial plus minted supply, and enforces an optional maximum-supply ceiling.
 
 The staking package also exposes a single action transition entry point for bond, unbond and exact-amount matured withdrawal. Withdrawals consume eligible entries in deterministic earliest-release order; partial withdrawals are supported, and insufficient matured stake leaves the original state untouched. The caller receives explicit liquid-balance debits/credits and must commit them atomically with the staking state.
+
+Economic state exposes strict one-block height advancement. A caller advances the economic state exactly once after the complete block's economic operations succeed; repeated or skipped heights are rejected. This gives the state commitment an explicit block-height anchor when canonical ledger integration is added.
