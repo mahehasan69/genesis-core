@@ -130,12 +130,9 @@ func recoverPersistentLedger(path string, expectedChainID string, expectedGenesi
 	if genesis.Height != 0 || genesis.PreviousHash != "" || len(genesis.Transactions) != 0 || !genesis.VerifyHash() {
 		return nil, ErrPersistentLedger
 	}
-	ledger := NewLedger(state.GenesisAllocations)
-	if expectedChainID != "" {
-		ledger, err = NewLedgerForChain(expectedChainID, state.GenesisAllocations)
-		if err != nil { return nil, err }
-	}
-	ledger.economicPolicy=expectedPolicy
+	var ledger *Ledger
+	if expectedChainID=="" { ledger,err=NewLedgerWithEconomicPolicy(state.GenesisAllocations,expectedPolicy) } else { ledger,err=NewLedgerForChainWithEconomicPolicy(expectedChainID,state.GenesisAllocations,expectedPolicy) }
+	if err!=nil{return nil,err}
 	// The canonical ledger genesis must commit to the configured initial
 	// account state, not merely be any valid height-zero block.
 	if genesis.Hash != ledger.blocks[0].Hash { return nil, ErrPersistentLedger }
@@ -174,8 +171,7 @@ func OpenPersistentLedgerForGenesisWithPolicy(path,chainID,genesisHash string,ge
 		ledger, err = recoverPersistentLedger(path, chainID, genesisHash, genesis, policy)
 	} else if errors.Is(err, os.ErrNotExist) {
 		err = nil
-		if chainID == "" { ledger = NewLedger(genesis) } else { ledger, err = NewLedgerForChain(chainID, genesis) }
-		if ledger!=nil { ledger.economicPolicy=policy }
+		if chainID == "" { ledger,err = NewLedgerWithEconomicPolicy(genesis,policy) } else { ledger,err = NewLedgerForChainWithEconomicPolicy(chainID,genesis,policy) }
 		if err == nil { err = persistLedgerState(path, persistentState(genesis, ledger,genesisHash)) }
 	}
 	if err != nil { return nil, err }
