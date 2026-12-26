@@ -32,8 +32,10 @@ type Action struct {
 }
 
 type EquivocationEvidence struct {
-	First Vote
-	Second Vote
+	First Vote `json:"first"`
+	Second Vote `json:"second"`
+	ValidatorSet []Validator `json:"validator_set,omitempty"`
+	ValidatorSetFingerprint string `json:"validator_set_fingerprint,omitempty"`
 }
 
 type ProposalEquivocationEvidence struct {
