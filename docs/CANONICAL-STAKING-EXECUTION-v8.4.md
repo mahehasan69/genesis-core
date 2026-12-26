@@ -52,9 +52,8 @@ node transaction endpoint. Set `GENESIS_WALLET_PASSWORD` before running it.
 
 ## Explicit remaining limitations
 
-- Block reward issuance and validator reward distribution are not yet part of
-  canonical execution. Configurations enabling block rewards are rejected
-  rather than silently running with incorrect supply accounting.
+- Validator reward issuance was integrated in Genesis 8.5; see [Canonical
+  Validator Rewards v8.5](CANONICAL-VALIDATOR-REWARDS-v8.5.md).
 - Governance proposals and votes remain in the application-side durable
   governance store. They are not yet atomic with canonical account/staking
   execution and are not activated by consensus.
