@@ -25,7 +25,7 @@ Jailed validators are excluded from the stake-derived validator and reward candi
 
 ## Unjailing
 
-The validator must wait until the committed deadline, restore at least the genesis minimum self-bond, and submit a signed self-authorized action:
+The validator must wait until a block height strictly greater than the committed jail deadline, restore at least the genesis minimum self-bond, and submit a signed self-authorized action:
 
 ```sh
 genesis unjail --key-file wallet.key
