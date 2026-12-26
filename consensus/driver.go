@@ -207,8 +207,8 @@ func (d *Driver) ProposalEvidence() []ProposalEquivocationEvidence { return d.en
 func (d *Driver) VoteEvidence() []EquivocationEvidence {
 	out:=d.engine.Evidence()
 	if d.cfg.Validators==nil{return out}
-	validators:=d.cfg.Validators.Validators();fingerprint:=d.cfg.Validators.Fingerprint()
-	for i:=range out{out[i].ValidatorSet=validators;out[i].ValidatorSetFingerprint=fingerprint}
+	fingerprint:=d.cfg.Validators.Fingerprint()
+	for i:=range out{out[i].ValidatorSet=d.cfg.Validators.Validators();out[i].ValidatorSetFingerprint=fingerprint}
 	return out
 }
 
