@@ -30,13 +30,13 @@ func TestCanonicalLedgerExecutesBondUnbondAndWithdraw(t *testing.T){
 	if err:=bond.SignEconomicForChain(ownerPriv,chainID,ActionBond,1000,0);err!=nil{t.Fatal(err)}
 	produceEconomicTestBlock(t,ledger,chainID,ownerPub,bond)
 	if got:=ledger.Account(AccountID(ownerPub)).Balance;got!=9_820{t.Fatalf("bond liquid balance=%d",got)}
-	state:=ledger.(*Ledger).economicState
+	state:=ledger.economicState
 	if state.Delegations[AccountID(ownerPub)][AccountID(validatorPub)]!=100{t.Fatal("bond not recorded in canonical economic state")}
 
 	unbond:=Transaction{Recipient:validatorPub,Amount:40,Nonce:2}
 	if err:=unbond.SignEconomicForChain(ownerPriv,chainID,ActionUnbond,1000,0);err!=nil{t.Fatal(err)}
 	produceEconomicTestBlock(t,ledger,chainID,ownerPub,unbond)
-	state=ledger.(*Ledger).economicState
+	state=ledger.economicState
 	if state.Delegations[AccountID(ownerPub)][AccountID(validatorPub)]!=60||len(state.Unbondings)!=1||state.Unbondings[0].Amount!=40{t.Fatal("unbond transition not applied")}
 
 	for ledger.Height()<101{produceEconomicTestBlock(t,ledger,chainID,ownerPub)}
@@ -44,9 +44,9 @@ func TestCanonicalLedgerExecutesBondUnbondAndWithdraw(t *testing.T){
 	if err:=withdraw.SignEconomicForChain(ownerPriv,chainID,ActionWithdraw,1000,0);err!=nil{t.Fatal(err)}
 	produceEconomicTestBlock(t,ledger,chainID,ownerPub,withdraw)
 	if got:=ledger.Account(AccountID(ownerPub)).Balance;got!=9_700{t.Fatalf("withdraw liquid balance=%d",got)}
-	state=ledger.(*Ledger).economicState
+	state=ledger.economicState
 	if len(state.Unbondings)!=0{t.Fatal("matured unbonding entry was not removed")}
-	summary,err:=ledger.(*Ledger).SupplySummary();if err!=nil{t.Fatal(err)}
+	summary,err:=ledger.SupplySummary();if err!=nil{t.Fatal(err)}
 	if !summary.InvariantValid||summary.BondedSupply!=60||summary.UnbondingSupply!=0||summary.BurnedSupply!=240{t.Fatalf("economic supply invariant failed: %+v",summary)}
 }
 
