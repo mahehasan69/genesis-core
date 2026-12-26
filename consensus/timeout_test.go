@@ -299,6 +299,8 @@ func TestTimeoutLockProofCopiesAreDefensive(t *testing.T) {
 	cert,err:=BuildTimeoutCertificate([]TimeoutMessage{cloned,signedTimeout(t,keys[0],1),signedTimeout(t,keys[1],1)},set,"timeout-test",7,1)
 	if err!=nil{t.Fatal(err)}
 	clonedCert:=cloneTimeoutCertificate(cert)
-	for i:=range cert.Messages { if len(cert.Messages[i].LockProof)>0 { cert.Messages[i].LockProof[0].BlockHash="tampered"; break } }
+	mutated:=false
+	for i:=range cert.Messages { if len(cert.Messages[i].LockProof)>0 { cert.Messages[i].LockProof[0].BlockHash="tampered"; mutated=true; break } }
+	if !mutated { t.Fatal("built timeout certificate lost its lock proof") }
 	if err:=clonedCert.Verify(set,"timeout-test",7);err!=nil{t.Fatalf("certificate clone was affected by source mutation: %v",err)}
 }
