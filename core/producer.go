@@ -97,6 +97,7 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 		sender.Balance-=totalDebit
 		sender.Nonce=tx.Nonce
 		if tx.Action==ActionTransfer&&!self { recipient.Balance+=tx.Amount }
+		if tx.Action==ActionWithdraw { if math.MaxUint64-sender.Balance<tx.Amount{return Block{},ErrFeeOverflow};sender.Balance+=tx.Amount }
 		if quote.PriorityFee>0 {
 			if producerID==senderID { sender.Balance+=quote.PriorityFee } else if tx.Action==ActionTransfer&&producerID==recipientID&&!self { recipient.Balance+=quote.PriorityFee } else { producer.Balance+=quote.PriorityFee;accounts[producerID]=producer }
 		}
