@@ -62,6 +62,7 @@ func run(args []string) error {
 	case "withdraw": return stakingAction(args[1:],core.ActionWithdraw)
 	case "commission": return stakingAction(args[1:],core.ActionSetCommission)
 	case "unjail": return stakingAction(args[1:],core.ActionUnjail)
+	case "unjail": return stakingAction(args[1:],core.ActionUnjail)
 	case "proposal": return governanceAction(args[1:],core.ActionSubmitProposal)
 	case "vote": return governanceAction(args[1:],core.ActionVote)
 	case "report-double-sign": return reportDoubleSign(args[1:])
@@ -72,7 +73,7 @@ func run(args []string) error {
 
 func usage() {
 	fmt.Println("Genesis Core — experimental local node")
-	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, economics, slash-records, slash-record, account, proof, tx-proof, receipt-proof, verify-headers, verify-finality, block, block-header, blocks, transaction, receipt, block-summary, wallet, transfer, bond, unbond, withdraw, commission, proposal, vote, report-double-sign")
+	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, economics, slash-records, slash-record, account, proof, tx-proof, receipt-proof, verify-headers, verify-finality, block, block-header, blocks, transaction, receipt, block-summary, wallet, transfer, bond, unbond, withdraw, commission, proposal, vote, report-double-sign, unjail")
 	fmt.Println("Use 'genesis <command> -h' for command flags.")
 }
 
@@ -94,6 +95,7 @@ func initNode(args []string) error {
 	maxPower:=fs.Uint64("max-validator-power",0,"maximum validator voting power; zero is uncapped")
 	unbondingBlocks:=fs.Uint64("unbonding-blocks",100,"stake unbonding delay in blocks")
 	slashDoubleSign:=fs.Uint("slash-double-sign-ppm",0,"double-sign penalty in parts per million")
+	doubleSignJailBlocks:=fs.Uint64("double-sign-jail-blocks",0,"minimum blocks a double-sign offender must remain jailed; zero disables jailing")
 	slashDowntime:=fs.Uint("slash-downtime-ppm",0,"downtime penalty in parts per million")
 	slashBurn:=fs.Uint("slash-burn-ppm",500000,"fraction of slashed stake burned in parts per million")
 	blockReward:=fs.Uint64("block-reward",0,"new tokens issued per block; zero disables issuance")
@@ -131,6 +133,7 @@ func initNode(args []string) error {
 	economicPolicy.MaxPowerPerValidator=*maxPower
 	economicPolicy.UnbondingBlocks=*unbondingBlocks
 	economicPolicy.SlashDoubleSignPPM=uint32(*slashDoubleSign)
+	economicPolicy.DoubleSignJailBlocks=*doubleSignJailBlocks
 	economicPolicy.SlashDowntimePPM=uint32(*slashDowntime)
 	economicPolicy.SlashBurnPPM=uint32(*slashBurn)
 	economicPolicy.BlockReward=*blockReward
