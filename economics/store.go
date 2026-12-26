@@ -19,6 +19,7 @@ var (
 )
 
 const economicStoreVersion = 1
+const maxEconomicStoreBytes = 64 << 20
 
 type persistedEconomicState struct {
 	Version int
@@ -44,6 +45,7 @@ func persistEconomicState(path string,state persistedEconomicState)error{
 	payload,err:=json.Marshal(state);if err!=nil{return err}
 	sum:=sha256.Sum256(payload)
 	envelope,err:=json.Marshal(economicStoreEnvelope{Payload:payload,SHA256:hex.EncodeToString(sum[:])});if err!=nil{return err}
+	if len(envelope)>maxEconomicStoreBytes{return ErrStoreCorrupt}
 	dir:=filepath.Dir(path)
 	if err=os.MkdirAll(dir,0700);err!=nil{return err}
 	tmp,err:=os.CreateTemp(dir,".genesis-economic-*");if err!=nil{return err}
@@ -60,6 +62,7 @@ func persistEconomicState(path string,state persistedEconomicState)error{
 }
 
 func readEconomicState(path string)(persistedEconomicState,error){
+	info,err:=os.Stat(path);if err!=nil{return persistedEconomicState{},err};if info.Size()<0||info.Size()>maxEconomicStoreBytes{return persistedEconomicState{},ErrStoreCorrupt}
 	data,err:=os.ReadFile(path);if err!=nil{return persistedEconomicState{},err}
 	var envelope economicStoreEnvelope
 	decoder:=json.NewDecoder(bytes.NewReader(data));decoder.DisallowUnknownFields()
