@@ -222,7 +222,7 @@ func (d *Driver) Timeout() (TimeoutMessage, TimeoutCertificate, bool, error) {
 		lockProof, proofErr = d.engine.PrevoteProof(snapshot.LockedRound, snapshot.LockedHash)
 		if proofErr != nil { return TimeoutMessage{}, TimeoutCertificate{}, false, proofErr }
 	}
-	m, err := d.signer.SignTimeoutWithProof(d.height, snapshot.Round, snapshot.LockedHash, lockedRound, lockProof)
+	m, err := d.signer.SignTimeoutWithProof(d.height, snapshot.Round, snapshot.LockedHash, lockedRound, lockProof, d.set)
 	if err != nil { return TimeoutMessage{}, TimeoutCertificate{}, false, err }
 	cert, advanced, err := d.engine.AddTimeout(m)
 	if err != nil && !errors.Is(err, ErrDuplicateVote) { return TimeoutMessage{}, TimeoutCertificate{}, false, err }
