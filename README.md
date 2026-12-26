@@ -179,3 +179,8 @@ Timeout message aggregation and certificate application now stage changes before
 ### Durable proposal equivocation evidence (v5.3)
 
 The round engine detects conflicting signed block proposals from the deterministic proposer, distinguishes same-block retries, and preserves verifiable evidence across durable-engine restarts. The P2P service verifies and relays evidence across authenticated peers. See [Proposal Equivocation v5.3](docs/PROPOSAL-EQUIVOCATION-v5.3.md). This is evidence collection, not an automatic slashing decision or proof of complete BFT safety.
+
+
+### Durable proposer signing guard (v5.4)
+
+The validator signer journal now fsyncs a canonical proposal decision before exposing its signature. Exact retries survive restart; a different proposal payload for the same height and round is rejected. `Driver.Propose` uses this guard. See [Proposer Signing Guard v5.4](docs/PROPOSER-SIGNING-GUARD-v5.4.md). This protects honest local signer usage, not malicious use of a raw key outside the guard.
