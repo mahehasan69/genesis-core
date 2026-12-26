@@ -97,6 +97,8 @@ func (g GovernanceState) ActivateProposal(proposalID string,height uint64)(Gover
 func (g GovernanceState) Validate()error{
 	for id,proposal:=range g.Proposals{
 		sum:=sha256.Sum256(proposal.Payload)
+		snapshot,hasSnapshot:=g.VotingPowerSnapshots[id]
+		if !hasSnapshot||len(snapshot)==0{return ErrInvalidGovernanceTally}
 		if id==""||id!=proposal.ID||id!=proposal.PayloadHash||hex.EncodeToString(sum[:])!=id||proposal.Proposer==""||len(proposal.Payload)==0||
 			proposal.Deposit==0||proposal.TotalBondedSnapshot==0||proposal.Window.StartHeight==0||proposal.Window.EndHeight<proposal.Window.StartHeight||
 			proposal.Window.ActivationHeight<proposal.Window.EndHeight||proposal.Status<ProposalVoting||proposal.Status>ProposalActivated{return ErrInvalidGovernanceTally}
