@@ -199,7 +199,6 @@ func (d *Driver) Snapshot() RoundSnapshot { return d.engine.Snapshot() }
 
 func (d *Driver) ProposalEvidence() []ProposalEquivocationEvidence { return d.engine.ProposalEvidence() }
 func (d *Driver) VoteEvidence() []EquivocationEvidence { return d.engine.Evidence() }
-func (d *Driver) TimeoutEvidence() []TimeoutEquivocationEvidence { return d.engine.TimeoutEvidence() }
 
 
 func (d *Driver) Close() error {
