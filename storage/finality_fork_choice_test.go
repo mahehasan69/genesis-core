@@ -97,6 +97,7 @@ func TestSelectFinalizedForkNeverUsesUncertifiedHeight(t *testing.T) {
 	local := certifiedForkFixture(t, []core.Block{genesis, common, localTip}, "fork-unfinalized-chain", set, keys)
 	remote := certifiedForkFixture(t, []core.Block{genesis, common, remoteTip}, "fork-unfinalized-chain", set, keys)
 	for height := range remote.Certificates { if height > 1 { delete(remote.Certificates, height); delete(remote.ValidatorSets, height) } }
+	for height := range local.Certificates { if height > 1 { delete(local.Certificates, height); delete(local.ValidatorSets, height) } }
 	decision, err := SelectFinalizedFork("fork-unfinalized-chain", local, remote)
 	if err != nil { t.Fatal(err) }
 	if decision.SelectedSource != "local" || decision.FinalizedHeight != 1 || decision.FinalizedHash != common.Hash {
