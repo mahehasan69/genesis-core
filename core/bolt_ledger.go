@@ -46,6 +46,7 @@ type LedgerStore interface {
 	ValidateBlock(Block) error
 	ApplyBlocks([]Block) error
 	Height() uint64
+	EconomicStateRoot() string
 	StateRoot() string
 	BlockByHeight(uint64) (Block,error)
 	BlocksRange(uint64,uint64) ([]Block,error)
@@ -284,6 +285,11 @@ func (p *BoltLedger) Blocks() []Block {
 	p.mu.Lock();defer p.mu.Unlock()
 	if p.ledger==nil{return nil}
 	return p.ledger.Blocks()
+}
+func (p *BoltLedger) EconomicStateRoot()string{
+	p.mu.Lock();defer p.mu.Unlock()
+	if p.ledger==nil{return emptyEconomicStateRoot()}
+	return p.ledger.EconomicStateRoot()
 }
 func (p *BoltLedger) Height() uint64 {
 	p.mu.Lock();defer p.mu.Unlock()
