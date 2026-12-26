@@ -16,6 +16,7 @@ type WeightedVote struct {
 	Voter string `json:"voter"`
 	Power uint64 `json:"power"`
 	Option VoteOption `json:"option"`
+	Height uint64 `json:"height"`
 }
 
 type GovernanceTally struct {
