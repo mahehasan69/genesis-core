@@ -3,6 +3,7 @@ package consensus
 import (
  "bufio"
  "crypto/ed25519"
+ "crypto/sha256"
  "encoding/hex"
  "encoding/json"
  "errors"
@@ -59,7 +60,7 @@ func (g *SignerGuard) recover() error {
  for scanner.Scan(){
   line++;var d signerDecision
   if err:=json.Unmarshal(scanner.Bytes(),&d);err!=nil{return fmt.Errorf("signer journal line %d corrupt: %w",line,err)}
-  if d.ChainID!=g.chainID || d.PublicKey!=hex.EncodeToString(g.publicKey) || d.Height==0 || (d.Step!=Prevote && d.Step!=Precommit && d.Step!=TimeoutStep) || (d.Step==TimeoutStep && (d.Version!=2 || d.BlockHash!="__GENESIS_TIMEOUT__" || d.LockedRound < -1 || (d.LockedRound==-1 && d.LockedHash!="") || (d.LockedRound>=0 && (d.LockedHash=="" || uint64(d.LockedRound)>d.Round)))) {return fmt.Errorf("signer journal line %d has incompatible context",line)}
+  if d.ChainID!=g.chainID || d.PublicKey!=hex.EncodeToString(g.publicKey) || d.Height==0 || (d.Step!=Prevote && d.Step!=Precommit && d.Step!=TimeoutStep && d.Step!=ProposalStep) || (d.Step==TimeoutStep && (d.Version!=2 || d.BlockHash!="__GENESIS_TIMEOUT__" || d.LockedRound < -1 || (d.LockedRound==-1 && d.LockedHash!="") || (d.LockedRound>=0 && (d.LockedHash=="" || uint64(d.LockedRound)>d.Round)))) {return fmt.Errorf("signer journal line %d has incompatible context",line)}
   k:=signerDecisionKey(d.Height,d.Round,d.Step)
   value := d.BlockHash
   if d.Step == TimeoutStep { value = timeoutDecisionValue(d.LockedRound, d.LockedHash) }
@@ -68,6 +69,34 @@ func (g *SignerGuard) recover() error {
  }
  if err:=scanner.Err();err!=nil{return fmt.Errorf("read signer journal: %w",err)}
  _,err:=g.file.Seek(0,2);return err
+}
+
+// SignProposalDecision persists the exact proposal payload before exposing its signature.
+// A validator therefore cannot sign two different proposals for one height and round,
+ // including after a process restart.
+func (g *SignerGuard) SignProposalDecision(proposal *Proposal) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed { return ErrSignerClosed }
+	if proposal == nil || proposal.ChainID != g.chainID || proposal.Height == 0 { return ErrInvalidProposal }
+	candidate := cloneProposalValue(*proposal)
+	if err := SignProposal(&candidate, g.privateKey); err != nil { return err }
+	digest := sha256.Sum256(candidate.signingBytes())
+	decision := "GENESIS-PROPOSAL/" + hex.EncodeToString(digest[:])
+	key := signerDecisionKey(candidate.Height, candidate.Round, ProposalStep)
+	if old, ok := g.decisions[key]; ok && old != decision { return ErrDoubleSign }
+	if _, ok := g.decisions[key]; !ok {
+		record := signerDecision{ChainID:g.chainID, PublicKey:hex.EncodeToString(g.publicKey),
+			Height:candidate.Height, Round:candidate.Round, Step:ProposalStep, BlockHash:decision}
+		data, err := json.Marshal(record); if err != nil { return err }
+		data = append(data, byte('\n'))
+		n, err := g.file.Write(data); if err != nil { return err }
+		if n != len(data) { return errors.New("short signer journal write") }
+		if err = g.file.Sync(); err != nil { return err }
+		g.decisions[key] = decision
+	}
+	*proposal = candidate
+	return nil
 }
 
 // SignVote permits exact retries but refuses a conflicting block at the same height/round/step.
