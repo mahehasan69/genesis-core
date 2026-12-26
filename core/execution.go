@@ -20,6 +20,7 @@ const (
 	ReceiptCodeUnbond = "STAKE_UNBOND"
 	ReceiptCodeWithdraw = "STAKE_WITHDRAW"
 	ReceiptCodeSetCommission = "STAKE_SET_COMMISSION"
+	ReceiptCodeUnjail = "STAKE_UNJAIL"
 	ReceiptCodeProposal = "GOVERNANCE_PROPOSAL"
 	ReceiptCodeVote = "GOVERNANCE_VOTE"
 	ReceiptCodeDoubleSignEvidence = "DOUBLE_SIGN_EVIDENCE"
