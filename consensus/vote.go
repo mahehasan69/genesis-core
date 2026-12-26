@@ -99,3 +99,16 @@ func (s *ValidatorSet) HasQuorum(votes []Vote, chainID string, height, round uin
 	}
 	return power >= s.QuorumPower(), nil
 }
+
+func (e EquivocationEvidence) Verify(set *ValidatorSet, chainID string, height uint64) error {
+	a, b := e.First, e.Second
+	if set == nil || a.Verify(set) != nil || b.Verify(set) != nil ||
+		a.ChainID != chainID || b.ChainID != chainID ||
+		a.Height != height || b.Height != height ||
+		a.Round != b.Round || a.Step != b.Step ||
+		string(a.ValidatorPublicKey) != string(b.ValidatorPublicKey) ||
+		a.BlockHash == b.BlockHash {
+		return ErrInvalidVote
+	}
+	return nil
+}
