@@ -130,9 +130,14 @@ func OpenBoltLedgerForGenesis(path,chainID,genesisHash string,genesisAllocations
 // OpenBoltLedgerForGenesisWithEconomicPolicy binds the persistent ledger to
 // the exact economic policy committed by its genesis fingerprint.
 func OpenBoltLedgerForGenesisWithEconomicPolicy(path,chainID,genesisHash string,genesisAllocations map[string]uint64,policy economics.Policy)(*BoltLedger,error){
+	return OpenBoltLedgerForGenesisWithEconomicPolicyAndValidators(path,chainID,genesisHash,genesisAllocations,policy,nil)
+}
+
+// OpenBoltLedgerForGenesisWithEconomicPolicyAndValidators commits the initial validator-set fingerprint into the genesis block.
+func OpenBoltLedgerForGenesisWithEconomicPolicyAndValidators(path,chainID,genesisHash string,genesisAllocations map[string]uint64,policy economics.Policy,validators []GenesisValidator)(*BoltLedger,error){
 	var initialLedger *Ledger
 	var policyErr error
-	if chainID==""{initialLedger,policyErr=NewLedgerWithEconomicPolicy(genesisAllocations,policy)}else{initialLedger,policyErr=NewLedgerForChainWithEconomicPolicy(chainID,genesisAllocations,policy)}
+	if chainID==""{if len(validators)>0{return nil,ErrInvalidGenesisConfig};initialLedger,policyErr=NewLedgerWithEconomicPolicy(genesisAllocations,policy)}else{initialLedger,policyErr=NewLedgerForChainWithEconomicPolicyAndValidators(chainID,genesisAllocations,policy,validators)}
 	if policyErr!=nil{return nil,policyErr}
 	if path=="" || len(chainID)>256 || (genesisHash!=""&&!validHashString(genesisHash)) { return nil,ErrPersistentLedger }
 	dir:=filepath.Dir(path)
