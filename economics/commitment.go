@@ -32,6 +32,10 @@ func (s State) Validate()error{
 			total+=amount
 		}
 	}
+	for validator,commission:=range s.Commissions{
+		raw,err:=hex.DecodeString(validator)
+		if err!=nil||len(raw)!=32||hex.EncodeToString(raw)!=validator||uint64(commission)>PartsPerMillion{return ErrInvalidStake}
+	}
 	for _,entry:=range s.Unbondings{
 		if entry.Owner==""||len(entry.ValidatorPublicKey)!=32||entry.Amount==0||entry.ReleaseHeight<=entry.CreatedHeight{return ErrInvalidStake}
 		if math.MaxUint64-total<entry.Amount{return ErrArithmeticOverflow}
@@ -61,6 +65,11 @@ func (s State) Root()(string,error){
 		data=appendUint64(data,uint64(len(validators)))
 		for _,validator:=range validators{data=appendBytes(data,[]byte(validator));data=appendUint64(data,s.Delegations[owner][validator])}
 	}
+	commissionKeys:=make([]string,0,len(s.Commissions))
+	for validator:=range s.Commissions{commissionKeys=append(commissionKeys,validator)}
+	sort.Strings(commissionKeys)
+	data=appendUint64(data,uint64(len(commissionKeys)))
+	for _,validator:=range commissionKeys{data=appendBytes(data,[]byte(validator));data=appendUint64(data,uint64(s.Commissions[validator]))}
 	unbondings:=append([]UnbondingEntry(nil),s.Unbondings...)
 	sort.Slice(unbondings,func(i,j int)bool{
 		a,b:=unbondings[i],unbondings[j]
