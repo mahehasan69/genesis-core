@@ -74,3 +74,17 @@ func TestPersistentLedgerBindsDatabaseToGenesisFingerprint(t *testing.T){
 	if _,err=OpenPersistentLedgerForGenesis(path2,"chain",hashA,nil);err!=nil{t.Fatal(err)}
 	if _,err=OpenPersistentLedgerForGenesis(path2,"chain",hashB,nil);!errors.Is(err,ErrLedgerGenesisHashMismatch){t.Fatalf("persistent ledger accepted changed genesis fingerprint: %v",err)}
 }
+
+
+func TestPersistentSnapshotPreservesGenesisFingerprint(t *testing.T){
+	dir:=t.TempDir()
+	hashA:="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	hashB:="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	ledger,err:=OpenPersistentLedgerForGenesis(filepath.Join(dir,"source.json"),"chain",hashA,nil);if err!=nil{t.Fatal(err)}
+	snapshot:=filepath.Join(dir,"snapshot.json")
+	if err=ledger.ExportSnapshot(snapshot);err!=nil{t.Fatal(err)}
+	_ = ledger
+	if _,err=ImportSnapshotForGenesis(snapshot,filepath.Join(dir,"imported.json"),"chain",hashB,nil);!errors.Is(err,ErrLedgerGenesisHashMismatch){t.Fatalf("snapshot accepted different genesis fingerprint: %v",err)}
+	imported,err:=ImportSnapshotForGenesis(snapshot,filepath.Join(dir,"imported-good.json"),"chain",hashA,nil);if err!=nil{t.Fatal(err)}
+	if imported.Height()!=0{t.Fatal("imported genesis snapshot has wrong height")}
+}
