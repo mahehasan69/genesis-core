@@ -14,6 +14,7 @@ import (
 	"github.com/mahehasan69/genesis-core/consensus"
 	"github.com/mahehasan69/genesis-core/mempool"
 	"github.com/mahehasan69/genesis-core/p2p"
+	"github.com/mahehasan69/genesis-core/economics"
 )
 
 type Runtime struct {
@@ -23,6 +24,7 @@ type Runtime struct {
 	Ledger *core.BoltLedger
 	ValidatorSet *consensus.ValidatorSet
 	Pool *mempool.Pool
+	Economics *economics.Store
 	ProducerPublicKey []byte
 	API *APIServer
 	closeOnce sync.Once
@@ -45,6 +47,7 @@ func Open(cfg Config) (*Runtime,error) {
 	if validatorErr != nil { return nil,ErrInvalidConfig }
 	key,err:=readNodeKey(filepath.Join(cfg.DataDir,"node.key"));if err!=nil{return nil,err}
 	ledger,err:=core.OpenBoltLedgerForChain(filepath.Join(cfg.DataDir,"ledger.db"),cfg.ChainID,cfg.GenesisAllocations);if err!=nil{return nil,err}
+	economicStore,err:=economics.OpenStore(filepath.Join(cfg.DataDir,"economics.json"));if err!=nil{_ = ledger.Close();return nil,err}
 	feePolicy := core.DefaultFeePolicy()
 	pool,err:=mempool.Open(filepath.Join(cfg.DataDir,"mempool.json"),cfg.PoolCapacity,func(tx core.Transaction) error {
 		if tx.Version != core.TransactionVersionChainBound || tx.ChainID != cfg.ChainID { return core.ErrTransactionChainMismatch }
@@ -56,7 +59,7 @@ func Open(cfg Config) (*Runtime,error) {
 		return pool.RemoveIncluded(block)
 	}})
 	if err!=nil{_ = node.Close();_ = ledger.Close();return nil,err}
-	return &Runtime{Config:cfg,Node:node,Service:service,Ledger:ledger,Pool:pool,ValidatorSet:validatorSet,ProducerPublicKey:append([]byte(nil),key.Public().(ed25519.PublicKey)...)},nil
+	return &Runtime{Config:cfg,Node:node,Service:service,Ledger:ledger,Pool:pool,Economics:economicStore,ValidatorSet:validatorSet,ProducerPublicKey:append([]byte(nil),key.Public().(ed25519.PublicKey)...)},nil
 }
 
 func (r *Runtime) Start(ctx context.Context) error {
