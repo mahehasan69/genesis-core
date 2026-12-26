@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"strings"
 	"testing"
 	"github.com/mahehasan69/genesis-core/core"
 	"github.com/mahehasan69/genesis-core/economics"
