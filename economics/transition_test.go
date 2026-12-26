@@ -43,3 +43,13 @@ func TestApplyStakingActionRejectsUnknownActionAndInvalidPolicy(t *testing.T){
 	policy:=NoIssuancePolicy();policy.UnbondingBlocks=0
 	if _,_,err:=ApplyStakingAction(state,policy,"owner",validator,StakingBond,1,1);err==nil{t.Fatal("invalid staking policy accepted")}
 }
+
+
+func TestEconomicStateHeightAdvancesExactlyOneBlock(t *testing.T){
+	state:=NewState()
+	next,err:=state.AdvanceHeight(1);if err!=nil{t.Fatal(err)}
+	if next.Height!=1{t.Fatalf("height=%d",next.Height)}
+	if _,err=next.AdvanceHeight(3);err==nil{t.Fatal("skipped economic height accepted")}
+	if _,err=next.AdvanceHeight(1);err==nil{t.Fatal("repeated economic height accepted")}
+	if _,err=state.AdvanceHeight(0);err==nil{t.Fatal("genesis height re-advance accepted")}
+}
