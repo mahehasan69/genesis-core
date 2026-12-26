@@ -50,7 +50,9 @@ func Open(cfg Config) (*Runtime,error) {
 	key,err:=readNodeKey(filepath.Join(cfg.DataDir,"node.key"));if err!=nil{return nil,err}
 	economicPolicy:=cfg.EconomicPolicy
 	if economicPolicy.MaxValidators==0{economicPolicy=economics.NoIssuancePolicy()}
-	ledger,err:=core.OpenBoltLedgerForGenesisWithEconomicPolicy(filepath.Join(cfg.DataDir,"ledger.db"),cfg.ChainID,cfg.GenesisHash,cfg.GenesisAllocations,economicPolicy);if err!=nil{return nil,err}
+	initialValidators:=make([]core.GenesisValidator,0)
+	if validatorSet!=nil{for _,validator:=range validatorSet.Validators(){initialValidators=append(initialValidators,core.GenesisValidator{PublicKey:append([]byte(nil),validator.PublicKey...),Power:validator.Power})}}
+	ledger,err:=core.OpenBoltLedgerForGenesisWithEconomicPolicyAndValidators(filepath.Join(cfg.DataDir,"ledger.db"),cfg.ChainID,cfg.GenesisHash,cfg.GenesisAllocations,economicPolicy,initialValidators);if err!=nil{return nil,err}
 	economicStore,err:=economics.OpenStoreWithPolicy(filepath.Join(cfg.DataDir,"economics.json"),economicPolicy);if err!=nil{_ = ledger.Close();return nil,err}
 	feePolicy := core.DefaultFeePolicy()
 	pool,err:=mempool.Open(filepath.Join(cfg.DataDir,"mempool.json"),cfg.PoolCapacity,func(tx core.Transaction) error {
