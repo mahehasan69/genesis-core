@@ -40,6 +40,7 @@ const (
 	ActionSubmitProposal
 	ActionVote
 	ActionReportDoubleSign
+	ActionUnjail
 )
 
 type Transaction struct {
@@ -106,7 +107,7 @@ func (tx Transaction) Verify() error {
 	if tx.Version == TransactionVersionLegacy && (tx.ChainID != "" || tx.FeeCapPerUnit != 0 || tx.TipPerUnit != 0) { return ErrInvalidFeeFields }
 	if tx.Version == TransactionVersionFeeAware && (tx.ChainID != "" || tx.TipPerUnit > tx.FeeCapPerUnit) { return ErrInvalidFeeFields }
 	if tx.Version == TransactionVersionChainBound && (tx.ChainID == "" || len(tx.ChainID) > 256 || tx.TipPerUnit > tx.FeeCapPerUnit) { return ErrInvalidFeeFields }
-	if tx.Version == TransactionVersionEconomic && (tx.ChainID == "" || len(tx.ChainID) > 256 || tx.TipPerUnit > tx.FeeCapPerUnit || tx.Action > ActionSetCommission) { return ErrInvalidFeeFields }
+	if tx.Version == TransactionVersionEconomic && (tx.ChainID == "" || len(tx.ChainID) > 256 || tx.TipPerUnit > tx.FeeCapPerUnit || tx.Action > ActionUnjail) { return ErrInvalidFeeFields }
 	if tx.Version == TransactionVersionGovernance && (tx.ChainID==""||len(tx.ChainID)>256||tx.TipPerUnit>tx.FeeCapPerUnit||tx.Action<ActionSubmitProposal||tx.Action>ActionVote){return ErrInvalidFeeFields}
 	if tx.Version == TransactionVersionEvidence && (tx.ChainID==""||len(tx.ChainID)>256||tx.TipPerUnit>tx.FeeCapPerUnit||tx.Action!=ActionReportDoubleSign||len(tx.Payload)==0||len(tx.Payload)>65536||tx.Amount!=1){return ErrInvalidFeeFields}
 	if tx.Version != TransactionVersionEconomic && tx.Version != TransactionVersionGovernance && tx.Version != TransactionVersionEvidence && tx.Action != ActionTransfer { return ErrInvalidFeeFields }
@@ -183,7 +184,7 @@ func (tx *Transaction) SignForChain(privateKey ed25519.PrivateKey, chainID strin
 // validator public key; commission Amount is parts per million.
 func (tx *Transaction) SignEconomicForChain(privateKey ed25519.PrivateKey,chainID string,action TransactionAction,feeCapPerUnit,tipPerUnit uint64)error{
 	if len(privateKey)!=ed25519.PrivateKeySize{return ErrInvalidSignature}
-	if chainID==""||len(chainID)>256||tipPerUnit>feeCapPerUnit||action>ActionSetCommission{return ErrInvalidFeeFields}
+	if chainID==""||len(chainID)>256||tipPerUnit>feeCapPerUnit||action>ActionUnjail{return ErrInvalidFeeFields}
 	tx.Version=TransactionVersionEconomic
 	tx.Action=action
 	tx.ChainID=chainID
