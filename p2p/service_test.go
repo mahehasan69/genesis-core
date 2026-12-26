@@ -976,14 +976,18 @@ func TestPeerMaintenanceReconnectsWhenSeedBecomesAvailable(t *testing.T) {
 	unavailableAddress := unavailableListener.Addr().String()
 	if err := unavailableListener.Close(); err != nil { t.Fatal(err) }
 
+	seedListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil { t.Fatal(err) }
+	seedAddress := seedListener.Addr().String()
+	if err := seedListener.Close(); err != nil { t.Fatal(err) }
 	seedNode := testNode(t, chainID, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- requester.RunPeerMaintenance(ctx, []string{unavailableAddress, seedNode.Addr()}, 20*time.Millisecond, 500*time.Millisecond) }()
+	go func() { done <- requester.RunPeerMaintenance(ctx, []string{unavailableAddress, seedAddress}, 20*time.Millisecond, 500*time.Millisecond) }()
 
 	time.Sleep(120 * time.Millisecond)
-	if err := seedNode.Start("127.0.0.1:0"); err != nil { t.Fatal(err) }
+	if err := seedNode.Start(seedAddress); err != nil { t.Fatal(err) }
 	defer seedNode.Close()
 
 	deadline := time.Now().Add(3 * time.Second)
@@ -991,7 +995,7 @@ func TestPeerMaintenanceReconnectsWhenSeedBecomesAvailable(t *testing.T) {
 	if requesterNode.PeerCount() != 1 {
 		t.Fatal("maintenance did not connect to a seed that became available")
 	}
-	if !requesterNode.HasPeerAddress(seedNode.Addr()) {
+	if !requesterNode.HasPeerAddress(seedAddress) {
 		t.Fatal("connected peer was not associated with its configured seed")
 	}
 	cancel()
