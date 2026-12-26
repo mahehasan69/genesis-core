@@ -107,6 +107,12 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 		receipts=append(receipts,receipt)
 		accounts[senderID]=sender
 	}
+	for index,tx:=range transactions {
+		if tx.Action==ActionTransfer { continue }
+		receipt:=receipts[index]
+		receipt.SenderBalanceAfter=accounts[receipt.Sender].Balance
+		receipts[index]=receipt
+	}
 	if p.Limits.MaxResourceUnits>0 && totalUnits>p.Limits.MaxResourceUnits{return Block{},ErrBlockProductionLimit}
 	if p.Limits.MaxEncodedBytes>0 && totalBytes>p.Limits.MaxEncodedBytes{return Block{},ErrBlockProductionLimit}
 	block:=Block{Height:height+1,PreviousHash:previous.Hash,Timestamp:timestamp,Transactions:make([]Transaction,len(transactions)),ProducerPublicKey:append([]byte(nil),p.ProducerPublicKey...),BaseFeePerUnit:p.FeePolicy.BaseFeePerUnit,NextValidatorSetFingerprint:p.NextValidatorSetFingerprint,EconomicStateRoot:economicRoot,Receipts:receipts}
