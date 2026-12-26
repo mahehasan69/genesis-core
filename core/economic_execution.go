@@ -2,10 +2,7 @@ package core
 
 import (
 	"encoding/hex"
-	"bytes"
-	"encoding/json"
-	"io"
-	"math"
+		"math"
 
 	"github.com/mahehasan69/genesis-core/economics"
 )
@@ -59,12 +56,8 @@ func doubleSignEvidenceFromTransactions(transactions []Transaction,chainID strin
 	for _,tx:=range transactions{
 		if tx.Action!=ActionReportDoubleSign{continue}
 		if tx.Version!=TransactionVersionEvidence||tx.ChainID!=chainID{return nil,ErrUnsupportedTransactionAction}
-		var item economics.DoubleSignEvidence
-		decoder:=json.NewDecoder(bytes.NewReader(tx.Payload));decoder.DisallowUnknownFields()
-		if err:=decoder.Decode(&item);err!=nil{return nil,economics.ErrInvalidDoubleSignEvidence}
-		if err:=decoder.Decode(&struct{}{});err!=io.EOF{return nil,economics.ErrInvalidDoubleSignEvidence}
-		if err:=economics.VerifyDoubleSignEvidence(item,chainID,height);err!=nil{return nil,err}
-		if string(tx.Recipient)!=string(item.First.ValidatorPublicKey){return nil,ErrInvalidFeeFields}
+		item,err:=tx.DoubleSignEvidencePayload();if err!=nil{return nil,err}
+		if err=economics.VerifyDoubleSignEvidence(item,chainID,height);err!=nil{return nil,err}
 		evidence=append(evidence,item)
 	}
 	return evidence,nil
