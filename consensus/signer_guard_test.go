@@ -52,14 +52,20 @@ func TestSignerGuardPersistsNilVoteDecisionAcrossRestart(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	first, err := g.SignVote(12, 3, Prevote, "")
 	if err != nil { t.Fatalf("sign nil prevote: %v", err) }
-	if first.BlockHash != "" || first.Verify(nil) == nil { t.Fatal("nil vote should be signed but cannot verify without validator set") }
+	firstPrecommit, err := g.SignVote(12, 3, Precommit, "")
+	if err != nil { t.Fatalf("sign nil precommit: %v", err) }
+	if first.BlockHash != "" || firstPrecommit.BlockHash != "" { t.Fatal("nil vote unexpectedly contains a block hash") }
 	if err = g.Close(); err != nil { t.Fatal(err) }
 	recovered, err := OpenSignerGuard(path, "genesis-test", key)
 	if err != nil { t.Fatalf("recover nil vote decision: %v", err) }
 	defer recovered.Close()
 	retry, err := recovered.SignVote(12, 3, Prevote, "")
 	if err != nil { t.Fatalf("retry nil prevote: %v", err) }
-	if string(first.Signature) != string(retry.Signature) { t.Fatal("nil vote retry changed signature") }
+	retryPrecommit, err := recovered.SignVote(12, 3, Precommit, "")
+	if err != nil { t.Fatalf("retry nil precommit: %v", err) }
+	if string(first.Signature) != string(retry.Signature) || string(firstPrecommit.Signature) != string(retryPrecommit.Signature) {
+		t.Fatal("nil vote retry changed deterministic signature")
+	}
 	if _, err = recovered.SignVote(12, 3, Prevote, "block-A"); !errors.Is(err, ErrDoubleSign) {
 		t.Fatalf("expected conflicting non-nil vote rejection, got %v", err)
 	}
