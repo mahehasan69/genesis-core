@@ -1006,3 +1006,63 @@ func TestPeerMaintenanceReconnectsWhenSeedBecomesAvailable(t *testing.T) {
 		t.Fatal("peer maintenance did not stop after cancellation")
 	}
 }
+
+
+func TestPeerMaintenanceReconnectsAfterSeedRestart(t *testing.T) {
+	const chainID = "seed-restart-reconnect"
+	requesterNode := testNode(t, chainID, nil)
+	requester, err := NewService(ServiceConfig{Node: requesterNode})
+	if err != nil { t.Fatal(err) }
+	defer requesterNode.Close()
+
+	_, seedKey := keyPair(t)
+	reservation, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil { t.Fatal(err) }
+	seedAddress := reservation.Addr().String()
+	if err := reservation.Close(); err != nil { t.Fatal(err) }
+
+	seedOne, err := NewNode(chainID, seedKey, nil)
+	if err != nil { t.Fatal(err) }
+	if err := seedOne.Start(seedAddress); err != nil { t.Fatal(err) }
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- requester.RunPeerMaintenance(ctx, []string{seedAddress}, 20*time.Millisecond, 500*time.Millisecond) }()
+
+	waitForPeers := func(want int) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for requesterNode.PeerCount() != want && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if got := requesterNode.PeerCount(); got != want {
+			t.Fatalf("connected peer count = %d, want %d", got, want)
+		}
+	}
+	waitForPeers(1)
+	if !requesterNode.HasPeerAddress(seedAddress) {
+		t.Fatal("initial seed connection was not tracked")
+	}
+
+	if err := seedOne.Close(); err != nil { t.Fatal(err) }
+	waitForPeers(0)
+
+	seedTwo, err := NewNode(chainID, seedKey, nil)
+	if err != nil { t.Fatal(err) }
+	if err := seedTwo.Start(seedAddress); err != nil { t.Fatal(err) }
+	defer seedTwo.Close()
+
+	waitForPeers(1)
+	if !requesterNode.HasPeerAddress(seedAddress) {
+		t.Fatal("maintenance did not reconnect to the restarted seed")
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil { t.Fatalf("peer maintenance returned an error: %v", err) }
+	case <-time.After(time.Second):
+		t.Fatal("peer maintenance did not stop after cancellation")
+	}
+}
