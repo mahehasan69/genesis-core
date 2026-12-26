@@ -124,3 +124,18 @@ func TestApplyFinalizedBlockRejectsUncertifiedOrConflictingCanonicalBlocks(t *te
 	if err:=store.ApplyFinalizedBlock(ledger,block,validEntry.Certificate,nil);!errors.Is(err,ErrFinalityConflict){t.Fatalf("conflicting canonical ledger accepted: %v",err)}
 	if height,_:=store.Latest();height!=0{t.Fatal("conflicting ledger state polluted finality archive")}
 }
+
+
+func TestApplyFinalizedBlockDoesNotArchiveExecutionInvalidBlock(t *testing.T){
+	cfg,keys,_:=finalityFixture(t)
+	ledger:=core.NewLedger(nil)
+	genesis,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
+	invalid:=core.NewBlock(1,genesis.Hash,[]core.Transaction{{}})
+	invalid.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit
+	invalid.Hash=invalid.CalculateHash()
+	entry:=makeFinalizedEntry(t,invalid.Header(),cfg.InitialValidatorSet,keys)
+	store,err:=Open(cfg);if err!=nil{t.Fatal(err)}
+	if err:=store.ApplyFinalizedBlock(ledger,invalid,entry.Certificate,nil);err==nil{t.Fatal("execution-invalid block was finalized")}
+	if ledger.Height()!=0{t.Fatal("execution-invalid block mutated ledger")}
+	if height,_:=store.Latest();height!=0{t.Fatal("execution-invalid block polluted finality archive")}
+}
