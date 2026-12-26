@@ -371,6 +371,7 @@ func TestGovernanceCLICommandsBuildSignedProposalAndVoteTransactions(t *testing.
 	}{
 		t.Run(test.name,func(t *testing.T){
 			var submitted core.Transaction
+			submittedToNode:=false
 			server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
 				w.Header().Set("Content-Type","application/json")
 				switch r.URL.Path{
