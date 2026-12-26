@@ -26,7 +26,7 @@ func NewBlock(height uint64, previousHash string, txs []Transaction) Block {
 		Height:       height,
 		PreviousHash: previousHash,
 		Timestamp:    time.Now().UTC().Unix(),
-		EconomicStateRoot: emptyEconomicStateRoot(),
+		EconomicStateRoot: economicRootAtHeight(height),
 		Transactions: make([]Transaction, len(txs)),
 	}
 	for i, tx := range txs { block.Transactions[i] = cloneTransactionData(tx) }
@@ -52,6 +52,7 @@ type BlockHeader struct {
 }
 
 func emptyEconomicStateRoot()string{root,_:=economics.NewState().Root();return root}
+func economicRootAtHeight(height uint64)string{state:=economics.NewState();state.Height=height;root,_:=state.Root();return root}
 
 func (b Block) Header() BlockHeader {
 	economicRoot:=b.EconomicStateRoot
