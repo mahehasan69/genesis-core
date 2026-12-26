@@ -214,3 +214,5 @@ New node configs fingerprint the full economic policy, and `genesis init` expose
 Block headers now commit an economic state root. Until staking/reward execution is integrated into the canonical ledger, the root remains the deterministic empty-state commitment and any unexecuted root change is rejected.
 
 - Genesis 8.1 adds a durable economic block-transition entry point for ordered staking and reward updates, with restart tests and explicit application-level balance reconciliation requirements. See [Durable Economic Block Transitions](docs/DURABLE-ECONOMIC-BLOCK-TRANSITIONS-v8.1.md).
+
+- Genesis 8.2 adds durable governance proposal, voting, finalization, and timelocked activation methods to the economic store. See [Durable Governance Store API](docs/DURABLE-GOVERNANCE-STORE-v8.2.md).
