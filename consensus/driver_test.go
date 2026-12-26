@@ -258,21 +258,20 @@ func TestDriverVoteEvidenceIncludesExactValidatorSetSnapshot(t *testing.T){
 	keys:=make([]ed25519.PrivateKey,4);validators:=make([]Validator,4)
 	for i:=range keys{pub,priv,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)};keys[i]=priv;validators[i]=Validator{PublicKey:pub,Power:uint64(i+1)}}
 	set,err:=NewValidatorSet(validators);if err!=nil{t.Fatal(err)}
+	proposer:=set.Proposer(1,0);proposerIndex:=-1
+	for i,key:=range keys{if string(key.Public().(ed25519.PublicKey))==string(proposer.PublicKey){proposerIndex=i;break}}
+	if proposerIndex<0{t.Fatal("deterministic proposer key not found")}
 	dir:=t.TempDir()
-	driver,err:=OpenDriver(DriverConfig{ChainID:chainID,Height:1,ValidatorSet:set,PrivateKey:keys[0],EnginePath:filepath.Join(dir,"engine.json"),SignerJournalPath:filepath.Join(dir,"signer.log"),ValidateBlock:func(string)error{return nil}})
+	driver,err:=OpenDriver(DriverConfig{ChainID:chainID,Height:1,ValidatorSet:set,PrivateKey:keys[proposerIndex],EnginePath:filepath.Join(dir,"engine.json"),SignerJournalPath:filepath.Join(dir,"signer.log"),ValidateBlock:func(string)error{return nil}})
 	if err!=nil{t.Fatal(err)};defer driver.Close()
-	proposer:=set.Proposer(1,0)
-	var proposerKey ed25519.PrivateKey
-	for _,key:=range keys{if string(key.Public().(ed25519.PublicKey))==string(proposer.PublicKey){proposerKey=key;break}}
-	if len(proposerKey)!=ed25519.PrivateKeySize{t.Fatal("proposer private key not found")}
-	proposal:=Proposal{ChainID:chainID,Height:1,Round:0,BlockHash:strings.Repeat("a",64),ValidRound:-1,ProposerPublicKey:proposer.PublicKey}
-	if err:=SignProposal(&proposal,proposerKey);err!=nil{t.Fatal(err)}
-	if _,err:=driver.HandleProposal(proposal);err!=nil{t.Fatalf("accept proposal before vote evidence: %v",err)}
-	first:=Vote{ChainID:chainID,Height:1,Round:0,Step:Prevote,BlockHash:strings.Repeat("a",64)}
+	blockHash:=strings.Repeat("a",64)
+	if _,_,err:=driver.Propose(blockHash);err!=nil{t.Fatalf("create accepted proposal: %v",err)}
+	equivocator:=(proposerIndex+1)%len(keys)
+	first:=Vote{ChainID:chainID,Height:1,Round:0,Step:Prevote,BlockHash:blockHash}
 	second:=Vote{ChainID:chainID,Height:1,Round:0,Step:Prevote,BlockHash:strings.Repeat("b",64)}
-	if err:=SignVote(&first,keys[1]);err!=nil{t.Fatal(err)}
-	if err:=SignVote(&second,keys[1]);err!=nil{t.Fatal(err)}
-	if _,_,err=driver.HandleVote(first);err!=nil{t.Fatal(err)}
+	if err:=SignVote(&first,keys[equivocator]);err!=nil{t.Fatal(err)}
+	if err:=SignVote(&second,keys[equivocator]);err!=nil{t.Fatal(err)}
+	if _,_,err=driver.HandleVote(first);err!=nil{t.Fatalf("record first vote: %v",err)}
 	if _,_,err=driver.HandleVote(second);err!=ErrEquivocation{t.Fatalf("conflicting vote error = %v",err)}
 	evidence:=driver.VoteEvidence()
 	if len(evidence)!=1||len(evidence[0].ValidatorSet)!=set.Len()||evidence[0].ValidatorSetFingerprint!=set.Fingerprint(){t.Fatalf("missing validator-set snapshot: %+v",evidence)}
