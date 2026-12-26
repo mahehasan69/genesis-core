@@ -212,3 +212,5 @@ The experimental economics package now has an atomic, checksummed staking/govern
 New node configs fingerprint the full economic policy, and `genesis init` exposes its tokenomics parameters. Nodes open a checksummed `economics.json` sidecar and expose `GET /economics/status`; the endpoint labels this state as non-canonical until block execution and P2P synchronization are integrated. See [Economic Framework v6.0](docs/ECONOMIC-FRAMEWORK-v6.0.md).
 
 Block headers now commit an economic state root. Until staking/reward execution is integrated into the canonical ledger, the root remains the deterministic empty-state commitment and any unexecuted root change is rejected.
+
+- Genesis 8.1 adds a durable economic block-transition entry point for ordered staking and reward updates, with restart tests and explicit application-level balance reconciliation requirements. See [Durable Economic Block Transitions](docs/DURABLE-ECONOMIC-BLOCK-TRANSITIONS-v8.1.md).
