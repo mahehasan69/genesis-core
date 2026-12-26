@@ -208,3 +208,47 @@ func TestDriverCastsNilPrevoteAndEmitsNilPrecommit(t *testing.T) {
 		t.Fatalf("nil votes changed safety state: %+v", snapshot)
 	}
 }
+
+
+func TestDriverTimeoutIncludesPersistedLockQuorumProof(t *testing.T) {
+	const chainID = "driver-lock-proof-test"
+	keys := make([]ed25519.PrivateKey, 4)
+	validators := make([]Validator, 4)
+	for i := range validators {
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil { t.Fatal(err) }
+		keys[i] = priv
+		validators[i] = Validator{PublicKey:pub, Power:1}
+	}
+	set, err := NewValidatorSet(validators)
+	if err != nil { t.Fatal(err) }
+	proposer := set.Proposer(1,0)
+	var localKey ed25519.PrivateKey
+	for _, key := range keys { if string(key.Public().(ed25519.PublicKey)) == string(proposer.PublicKey) { localKey = key; break } }
+	dir := t.TempDir()
+	driver, err := OpenDriver(DriverConfig{ChainID:chainID, Height:1, ValidatorSet:set, PrivateKey:localKey,
+		EnginePath:filepath.Join(dir,"engine.json"), SignerJournalPath:filepath.Join(dir,"signer.jsonl"),
+		ValidateBlock:func(string)error{return nil}})
+	if err != nil { t.Fatal(err) }
+	defer driver.Close()
+	proposal, _, err := driver.Propose("block-proof")
+	if err != nil { t.Fatal(err) }
+	delivered := 0
+	for _, key := range keys {
+		if string(key.Public().(ed25519.PublicKey)) == string(localKey.Public().(ed25519.PublicKey)) { continue }
+		v := Vote{ChainID:chainID, Height:1, Round:0, Step:Prevote, BlockHash:"block-proof"}
+		if err := SignVote(&v,key); err != nil { t.Fatal(err) }
+		if _, _, err := driver.HandleVote(v); err != nil { t.Fatalf("handle prevote: %v",err) }
+		delivered++
+		if delivered == 2 { break }
+	}
+	if got := driver.Snapshot(); got.LockedHash != "block-proof" || got.LockedRound != 0 {
+		t.Fatalf("driver did not establish expected lock: %+v",got)
+	}
+	timeout, _, advanced, err := driver.Timeout()
+	if err != nil { t.Fatal(err) }
+	if advanced { t.Fatal("one timeout unexpectedly advanced round") }
+	if err := timeout.Verify(set,chainID,1); err != nil { t.Fatalf("driver timeout lacks valid lock proof: %v",err) }
+	if len(timeout.LockProof) < 3 { t.Fatalf("timeout proof too small: %d",len(timeout.LockProof)) }
+	_ = proposal
+}
