@@ -52,6 +52,10 @@ func TestCanonicalDoubleSignJailAndUnjailSurviveLedgerRecovery(t *testing.T){
 	for height:=int64(3);height<=4;height++{empty,err:=producer.Produce(nil,height);if err!=nil{t.Fatal(err)};if err=ledger.ApplyBlock(empty);err!=nil{t.Fatal(err)}}
 	unjail:=Transaction{Recipient:validatorPub,Nonce:2}
 	if err:=unjail.SignEconomicForChain(validatorPriv,chainID,ActionUnjail,1000,0);err!=nil{t.Fatal(err)}
+	if err:=unjail.Verify();err!=nil{t.Fatalf("unjail transaction verify: %v",err)}
+	if err:=DefaultFeePolicy().Validate(unjail);err!=nil{t.Fatalf("unjail fee validation: %v",err)}
+	if _,err:=economicOperationsFromTransactions([]Transaction{unjail});err!=nil{t.Fatalf("unjail operation mapping: %v",err)}
+	if _,_,err:=ledger.EconomicExecutionForTransactions([]Transaction{unjail},5);err!=nil{t.Fatalf("unjail economic preview: %v",err)}
 	block,err=producer.Produce([]Transaction{unjail},5);if err!=nil{t.Fatal(err)}
 	if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
 	state,err=ledger.EconomicStateSnapshot();if err!=nil{t.Fatal(err)}
