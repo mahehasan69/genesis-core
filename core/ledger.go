@@ -49,6 +49,11 @@ func NewLedgerForChain(chainID string, genesisAllocations map[string]uint64) (*L
 }
 
 // Height returns the current canonical block height. A fresh ledger is at genesis height 0.
+func (l *Ledger) EconomicStateRoot()string{
+	if l==nil||len(l.blocks)==0{return emptyEconomicStateRoot()}
+	return l.blocks[len(l.blocks)-1].Header().EconomicStateRoot
+}
+
 func (l *Ledger) Height() uint64 {
 	if l == nil || len(l.blocks) == 0 {
 		return 0
