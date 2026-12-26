@@ -81,3 +81,31 @@ func TestEconomicStoreSerializesConcurrentTransitionsAndReturnsCopies(t *testing
 	again,_,err:=store.Snapshot();if err!=nil{t.Fatal(err)}
 	if _,ok:=again.Delegations["attacker"];ok{t.Fatal("snapshot exposed mutable internal maps")}
 }
+
+
+func TestEconomicStoreRejectsPolicyMismatchOnRestart(t *testing.T){
+	path:=filepath.Join(t.TempDir(),"economic.json")
+	policy:=NoIssuancePolicy()
+	if _,err:=OpenStoreWithPolicy(path,policy);err!=nil{t.Fatal(err)}
+	changed:=policy;changed.UnbondingBlocks++
+	if _,err:=OpenStoreWithPolicy(path,changed);err!=ErrStorePolicyMismatch{t.Fatalf("store accepted changed genesis policy: %v",err)}
+}
+
+func TestEconomicStoreEnforcesCommissionAndGovernancePolicy(t *testing.T){
+	path:=filepath.Join(t.TempDir(),"economic.json")
+	policy:=NoIssuancePolicy();policy.MaxCommissionPPM=100_000;policy.GovernanceDeposit=10;policy.GovernanceVotingBlocks=5;policy.GovernanceQuorumPPM=500_000;policy.GovernancePassPPM=600_000
+	store,err:=OpenStoreWithPolicy(path,policy);if err!=nil{t.Fatal(err)}
+	pub:=make([]byte,32);pub[0]=1
+	err=store.Apply(func(staking State,governance GovernanceState)(State,GovernanceState,error){
+		next,_,err:=staking.Bond(hex.EncodeToString(pub),pub,10);if err!=nil{return State{},GovernanceState{},err}
+		next.Commissions[hex.EncodeToString(pub)]=100_001
+		return next,governance,nil
+	})
+	if err==nil{t.Fatal("commission above genesis policy was persisted")}
+	otherPolicy:=policy;otherPolicy.GovernanceVotingBlocks=10
+	err=store.Apply(func(staking State,governance GovernanceState)(State,GovernanceState,error){
+		nextGov,_,_,err:=governance.SubmitProposal(staking,otherPolicy,1,"proposer",[]byte("policy-mismatch"),10)
+		return staking,nextGov,err
+	})
+	if err==nil{t.Fatal("governance proposal with non-genesis voting window was persisted")}
+}
