@@ -2,7 +2,7 @@
 
 ## Automatic catch-up discovery
 
-`RunPeerMaintenance` now invokes `RetryValidatorTransitionCatchUp` while maintaining authenticated peers. The retry helper broadcasts a bounded transition-history request to connected peers and enforces a ten-second cooldown. The serving peer returns at most 100 contiguous proof-carrying records. Each record is verified sequentially and persisted by the receiving application's transition callback before activation.
+`RunPeerMaintenance` now invokes `RetryValidatorTransitionCatchUp` while maintaining authenticated peers. The retry helper broadcasts a bounded transition-history request to connected peers and enforces a ten-second cooldown. The serving peer returns at most 100 proof-carrying transition records in strictly increasing header-height order. Transition records are sparse by design: unchanged validator sets do not require a record for every block. Catch-up accepts gaps between transition heights, but rejects records below the requested start, duplicate heights, and out-of-order records. Each record is verified sequentially against the validator set produced by the previous accepted transition and persisted by the receiving application's transition callback before activation.
 
 ## Durable acknowledgement hook
 
