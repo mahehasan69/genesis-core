@@ -6,7 +6,8 @@ func (s *Store) ApplyDoubleSignEvidence(evidence DoubleSignEvidence,chainID stri
 	var result SlashResult
 	err:=s.Apply(func(staking State,governance GovernanceState)(State,GovernanceState,error){
 		staking.Governance=governance
-		next,slash,err:=staking.SlashDoubleSigner(evidence,s.policy,chainID,height)
+		advanced,advanceErr:=staking.AdvanceHeight(height);if advanceErr!=nil{return State{},GovernanceState{},advanceErr}
+		next,slash,err:=advanced.SlashDoubleSigner(evidence,s.policy,chainID,height)
 		if err!=nil{return State{},GovernanceState{},err}
 		next.Governance=governance
 		result=slash
