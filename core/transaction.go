@@ -2,8 +2,10 @@ package core
 
 import (
 	"crypto/ed25519"
+	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 
 	"github.com/mahehasan69/genesis-core/economics"
 	"errors"
@@ -118,7 +120,22 @@ func (tx Transaction) Verify() error {
 	if len(tx.Signature) != ed25519.SignatureSize || !ed25519.Verify(ed25519.PublicKey(tx.Sender), tx.signingBytes(), tx.Signature) {
 		return ErrInvalidSignature
 	}
+	if tx.Version==TransactionVersionEvidence { if _,err:=tx.DoubleSignEvidencePayload();err!=nil{return err} }
 	return nil
+}
+
+// DoubleSignEvidencePayload strictly decodes and verifies the signed
+// consensus votes carried by an evidence transaction. It performs signature,
+// chain, context and offender-key checks without requiring the current block height.
+func (tx Transaction) DoubleSignEvidencePayload()(economics.DoubleSignEvidence,error){
+	if tx.Version!=TransactionVersionEvidence||tx.Action!=ActionReportDoubleSign||tx.ChainID==""||len(tx.Payload)==0||len(tx.Payload)>65536{return economics.DoubleSignEvidence{},economics.ErrInvalidDoubleSignEvidence}
+	var evidence economics.DoubleSignEvidence
+	decoder:=json.NewDecoder(bytes.NewReader(tx.Payload));decoder.DisallowUnknownFields()
+	if err:=decoder.Decode(&evidence);err!=nil{return economics.DoubleSignEvidence{},economics.ErrInvalidDoubleSignEvidence}
+	if err:=decoder.Decode(new(any));err!=io.EOF{return economics.DoubleSignEvidence{},economics.ErrInvalidDoubleSignEvidence}
+	if evidence.First.Height==^uint64(0)||economics.VerifyDoubleSignEvidence(evidence,tx.ChainID,evidence.First.Height+1)!=nil||
+		string(tx.Recipient)!=string(evidence.First.ValidatorPublicKey){return economics.DoubleSignEvidence{},economics.ErrInvalidDoubleSignEvidence}
+	return evidence,nil
 }
 
 func (tx Transaction) ID() string {
