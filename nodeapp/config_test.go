@@ -86,3 +86,28 @@ func TestNonDevelopmentConfigRequiresInitialValidators(t *testing.T) {
 		t.Fatalf("non-development config without validators was accepted: %v", err)
 	}
 }
+
+
+func TestConfigGenesisFingerprintCommitsEconomicPolicy(t *testing.T){
+	address:="0300000000000000000000000000000000000000000000000000000000000000"
+	cfg:=Config{ChainID:"economic-policy-config",DataDir:filepath.Join(t.TempDir(),"data"),GenesisAllocations:map[string]uint64{address:1000},PoolCapacity:10,DevMode:true}
+	path:=filepath.Join(t.TempDir(),"genesis.json")
+	if err:=Init(path,cfg);err!=nil{t.Fatal(err)}
+	loaded,err:=Load(path);if err!=nil{t.Fatal(err)}
+	if loaded.EconomicPolicy.MaxValidators==0{t.Fatal("economic policy missing from initialized config")}
+	loaded.EconomicPolicy.UnbondingBlocks++
+	data,err:=json.Marshal(loaded);if err!=nil{t.Fatal(err)}
+	if err=os.WriteFile(path,data,0600);err!=nil{t.Fatal(err)}
+	if _,err=Load(path);err!=ErrInvalidConfig{t.Fatalf("config with altered economic policy accepted: %v",err)}
+}
+
+func TestLegacyConfigWithoutEconomicPolicyRemainsReadable(t *testing.T){
+	cfg:=Config{ChainID:"legacy-config-test",GenesisHash:"",DataDir:filepath.Join(t.TempDir(),"data"),ListenAddress:"127.0.0.1:26656",APIAddress:"127.0.0.1:8545",PoolCapacity:10,DevMode:true,GenesisAllocations:map[string]uint64{}}
+	hash,err:=calculateConfigGenesisHash(cfg);if err!=nil{t.Fatal(err)}
+	cfg.GenesisHash=hash
+	data,err:=json.Marshal(cfg);if err!=nil{t.Fatal(err)}
+	path:=filepath.Join(t.TempDir(),"legacy.json")
+	if err=os.WriteFile(path,data,0600);err!=nil{t.Fatal(err)}
+	loaded,err:=Load(path);if err!=nil{t.Fatalf("legacy config rejected: %v",err)}
+	if loaded.EconomicPolicy.MaxValidators!=0{t.Fatal("legacy config unexpectedly acquired policy without a migration")}
+}
