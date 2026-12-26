@@ -49,17 +49,17 @@ func TestCanonicalDoubleSignJailAndUnjailSurviveLedgerRecovery(t *testing.T){
 	early:=Transaction{Recipient:validatorPub,Nonce:2}
 	if err:=early.SignEconomicForChain(validatorPriv,chainID,ActionUnjail,1000,0);err!=nil{t.Fatal(err)}
 	if _,err=producer.Produce([]Transaction{early},3);!errors.Is(err,economics.ErrJailPeriodActive){t.Fatalf("early unjail candidate error = %v",err)}
-	for height:=int64(3);height<=4;height++{empty,err:=producer.Produce(nil,height);if err!=nil{t.Fatal(err)};if err=ledger.ApplyBlock(empty);err!=nil{t.Fatal(err)}}
+	for height:=int64(3);height<=5;height++{empty,err:=producer.Produce(nil,height);if err!=nil{t.Fatal(err)};if err=ledger.ApplyBlock(empty);err!=nil{t.Fatal(err)}}
 	unjail:=Transaction{Recipient:validatorPub,Nonce:2}
 	if err:=unjail.SignEconomicForChain(validatorPriv,chainID,ActionUnjail,1000,0);err!=nil{t.Fatal(err)}
 	if err:=unjail.Verify();err!=nil{t.Fatalf("unjail transaction verify: %v",err)}
 	if err:=DefaultFeePolicy().Validate(unjail);err!=nil{t.Fatalf("unjail fee validation: %v",err)}
 	if _,err:=economicOperationsFromTransactions([]Transaction{unjail});err!=nil{t.Fatalf("unjail operation mapping: %v",err)}
 	if _,_,err:=ledger.EconomicExecutionForTransactions([]Transaction{unjail},5);err!=nil{t.Fatalf("unjail economic preview: %v",err)}
-	block,err=producer.Produce([]Transaction{unjail},5);if err!=nil{t.Fatal(err)}
+	block,err=producer.Produce([]Transaction{unjail},6);if err!=nil{t.Fatal(err)}
 	if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
 	state,err=ledger.EconomicStateSnapshot();if err!=nil{t.Fatal(err)}
-	if state.JailedValidators[validatorID].UnjailedAtHeight!=5{t.Fatalf("unjail not committed: %+v",state.JailedValidators[validatorID])}
+	if state.JailedValidators[validatorID].UnjailedAtHeight!=6{t.Fatalf("unjail not committed: %+v",state.JailedValidators[validatorID])}
 	stakes,err=state.ValidatorStakes();if err!=nil{t.Fatal(err)}
 	if len(stakes)!=1||string(stakes[0].PublicKey)!=string(validatorPub){t.Fatalf("validator did not regain eligibility: %+v",stakes)}
 	root:=ledger.EconomicStateRoot();if err=ledger.Close();err!=nil{t.Fatal(err)};ledger=nil
