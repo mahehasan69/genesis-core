@@ -298,6 +298,7 @@ func TestStakingCLICommandsBuildChainBoundTransactions(t *testing.T) {
 	} {
 		t.Run(test.name,func(t *testing.T){
 			var submitted core.Transaction
+			submittedToNode:=false
 			server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
 				w.Header().Set("Content-Type","application/json")
 				switch r.URL.Path {
@@ -384,6 +385,7 @@ func TestGovernanceCLICommandsBuildSignedProposalAndVoteTransactions(t *testing.
 					if tx.Version!=core.TransactionVersionGovernance||tx.Action!=test.action||tx.ChainID!="governance-cli-test"||tx.Nonce!=5{t.Errorf("wrong governance transaction: %+v",tx)}
 					_=json.NewEncoder(w).Encode(core.FeeQuote{ResourceUnits:100,EstimatedFee:80})
 				case "/tx":
+					submittedToNode=true
 					if err:=json.NewDecoder(r.Body).Decode(&submitted);err!=nil{t.Error(err);return}
 					_=json.NewEncoder(w).Encode(map[string]string{"status":"accepted"})
 				default:http.NotFound(w,r)
@@ -391,7 +393,7 @@ func TestGovernanceCLICommandsBuildSignedProposalAndVoteTransactions(t *testing.
 			}))
 			defer server.Close()
 			args:=append([]string{"--key-file",keyPath,"--api",server.URL},test.args...)
-			if err:=governanceAction(args,test.action);test.wantError{if err==nil{t.Fatal("below-minimum proposal deposit was accepted")};if submitted.ID()!=""{t.Fatal("below-minimum proposal was submitted")};return}else if err!=nil{t.Fatal(err)}
+			if err:=governanceAction(args,test.action);test.wantError{if err==nil{t.Fatal("below-minimum proposal deposit was accepted")};if submittedToNode{t.Fatal("below-minimum proposal was submitted")};return}else if err!=nil{t.Fatal(err)}
 			if submitted.Action!=test.action||submitted.Nonce!=5||submitted.Version!=core.TransactionVersionGovernance{t.Fatalf("wrong submitted governance transaction: %+v",submitted)}
 			if test.action==core.ActionSubmitProposal&&(string(submitted.Payload)!=test.wantPayload||submitted.Amount!=test.wantAmount){t.Fatalf("proposal payload/deposit mismatch: %+v",submitted)}
 			if test.action==core.ActionVote&&submitted.Amount!=test.wantOption{t.Fatalf("vote option mismatch: %d",submitted.Amount)}
