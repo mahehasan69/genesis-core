@@ -19,6 +19,10 @@ type FinalizedHistory struct {
 	Blocks []core.Block
 	Certificates map[uint64]consensus.CommitCertificate
 	ValidatorSets map[uint64]*consensus.ValidatorSet
+	// ValidateBlock must execute the block against a disposable/candidate
+	// parent state and reject any invalid state transition. Structural hash
+	// checks alone are not sufficient for canonical fork selection.
+	ValidateBlock func(parent, block core.Block) error
 }
 
 // ForkChoiceDecision identifies a certified prefix. It deliberately does not
@@ -31,11 +35,16 @@ type ForkChoiceDecision struct {
 }
 
 func finalizedPrefix(chainID string, history FinalizedHistory) (uint64, string, error) {
-	if chainID == "" || len(history.Blocks) == 0 || len(history.Certificates) != len(history.ValidatorSets) {
+	if chainID == "" || len(history.Blocks) == 0 || history.ValidateBlock == nil || len(history.Certificates) != len(history.ValidatorSets) {
 		return 0, "", ErrInvalidFinalityHistory
 	}
 	if err := validateHistory(history.Blocks); err != nil {
 		return 0, "", err
+	}
+	for index := 1; index < len(history.Blocks); index++ {
+		if err := history.ValidateBlock(history.Blocks[index-1], history.Blocks[index]); err != nil {
+			return 0, "", ErrInvalidFinalityHistory
+		}
 	}
 	var height uint64
 	for index := 1; index < len(history.Blocks); index++ {
