@@ -47,6 +47,8 @@ func SignTimeout(m *TimeoutMessage, privateKey ed25519.PrivateKey) error {
 		uint64(len(m.ChainID)) > math.MaxUint32 || m.LockedRound < -1 ||
 		(m.LockedRound == -1 && (m.LockedHash != "" || len(m.LockProof) != 0)) ||
 		(m.LockedRound >= 0 && (m.LockedHash == "" || len(m.LockProof) == 0 || uint64(m.LockedRound) > m.Round)) { return ErrInvalidTimeout }
+	m.LockProof = append([]Vote(nil), m.LockProof...)
+	for i := range m.LockProof { m.LockProof[i] = cloneVote(m.LockProof[i]) }
 	sort.Slice(m.LockProof, func(i, j int) bool { return string(m.LockProof[i].ValidatorPublicKey) < string(m.LockProof[j].ValidatorPublicKey) })
 	m.Signature = ed25519.Sign(privateKey, m.signingBytes())
 	return nil
