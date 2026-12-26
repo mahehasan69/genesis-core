@@ -130,7 +130,7 @@ func TestApplyFinalizedBlockRejectsUncertifiedOrConflictingCanonicalBlocks(t *te
 
 func TestApplyFinalizedBlockDoesNotArchiveExecutionInvalidBlock(t *testing.T){
 	cfg,keys,_:=finalityFixture(t)
-	ledger:=core.NewLedger(nil)
+	ledger,err:=core.NewLedgerForChain("finality-test",nil);if err!=nil{t.Fatal(err)}
 	genesis,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
 	invalid:=core.NewBlock(1,genesis.Hash,[]core.Transaction{{}})
 	invalid.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit
