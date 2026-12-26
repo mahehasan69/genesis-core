@@ -44,13 +44,44 @@ func NewLedger(genesisAllocations map[string]uint64) *Ledger {
 
 // NewLedgerForChain creates a ledger that rejects transactions not signed for
 // the configured chain identifier.
+var ErrEconomicRewardsNotIntegrated = errors.New("canonical block rewards are not integrated yet")
+
+func initialGenesisSupply(allocations map[string]uint64) (uint64,error) {
+	var total uint64
+	for _,balance:=range allocations {
+		if math.MaxUint64-total<balance{return 0,ErrSupplyOverflow}
+		total+=balance
+	}
+	return total,nil
+}
+
+// NewLedgerWithEconomicPolicy creates a ledger whose canonical staking rules
+// are fixed by the supplied network policy.
+func NewLedgerWithEconomicPolicy(genesisAllocations map[string]uint64, policy economics.Policy) (*Ledger,error) {
+	return newLedgerWithEconomicPolicy("",genesisAllocations,policy)
+}
+
+// NewLedgerForChainWithEconomicPolicy creates a chain-bound ledger with the
+// exact economic policy committed by the network genesis fingerprint.
+func NewLedgerForChainWithEconomicPolicy(chainID string,genesisAllocations map[string]uint64,policy economics.Policy) (*Ledger,error) {
+	if chainID==""||len(chainID)>256{return nil,ErrInvalidGenesisConfig}
+	return newLedgerWithEconomicPolicy(chainID,genesisAllocations,policy)
+}
+
+func newLedgerWithEconomicPolicy(chainID string,genesisAllocations map[string]uint64,policy economics.Policy)(*Ledger,error) {
+	initial,err:=initialGenesisSupply(genesisAllocations)
+	if err!=nil{return nil,err}
+	if err=policy.Validate(initial);err!=nil{return nil,err}
+	if policy.BlockReward>0{return nil,ErrEconomicRewardsNotIntegrated}
+	ledger:=NewLedger(genesisAllocations)
+	ledger.chainID=chainID
+	ledger.economicPolicy=policy
+	if chainID!=""{ledger.feePolicy=DefaultFeePolicy()}
+	return ledger,nil
+}
+
 func NewLedgerForChain(chainID string, genesisAllocations map[string]uint64) (*Ledger, error) {
-	if chainID == "" || len(chainID) > 256 { return nil, ErrInvalidGenesisConfig }
-	ledger := NewLedger(genesisAllocations)
-	ledger.chainID = chainID
-	ledger.feePolicy = DefaultFeePolicy()
-	ledger.economicPolicy = economics.NoIssuancePolicy()
-	return ledger, nil
+	return NewLedgerForChainWithEconomicPolicy(chainID,genesisAllocations,economics.NoIssuancePolicy())
 }
 
 // Height returns the current canonical block height. A fresh ledger is at genesis height 0.
