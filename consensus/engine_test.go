@@ -3,6 +3,7 @@ package consensus
 import (
 	"crypto/ed25519"
 	"errors"
+	"path/filepath"
 	"testing"
 )
 
