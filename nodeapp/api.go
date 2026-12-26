@@ -42,6 +42,16 @@ func (a *APIServer) handler() http.Handler {
 		height:=a.runtime.Ledger.Height();tip,err:=a.runtime.Ledger.BlockByHeight(height);if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
 		writeJSON(w,Status{ChainID:a.runtime.Config.ChainID,NodeID:a.runtime.Node.ID(),Height:height,TipHash:tip.Hash,StateRoot:a.runtime.Ledger.StateRoot(),Peers:a.runtime.Node.PeerCount(),PendingTransactions:a.runtime.Pool.Len(),DevMode:a.runtime.Config.DevMode})
 	})
+	mux.HandleFunc("/economics/status",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		if a.runtime.Economics==nil{http.Error(w,"economic state store unavailable",http.StatusServiceUnavailable);return}
+		staking,governance,err:=a.runtime.Economics.Snapshot();if err!=nil{http.Error(w,err.Error(),http.StatusServiceUnavailable);return}
+		stakingRoot,err:=staking.Root();if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
+		governanceRoot,err:=governance.Root();if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
+		bonded,err:=staking.TotalBonded();if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
+		unbonding,err:=staking.TotalUnbonding();if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
+		writeJSON(w,map[string]any{"canonical":false,"integration_status":"experimental-sidecar","height":staking.Height,"staking_root":stakingRoot,"governance_root":governanceRoot,"bonded_stake":bonded,"unbonding_stake":unbonding,"community_pool":staking.CommunityPool,"minted_supply":staking.MintedSupply,"burned_supply":staking.BurnedSupply,"proposals":len(governance.Proposals)})
+	})
 	mux.HandleFunc("/account-proof",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
 		address:=r.URL.Query().Get("address")
