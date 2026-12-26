@@ -41,7 +41,9 @@ func signedLockProof(t *testing.T, keys []ed25519.PrivateKey, round uint64, hash
 }
 
 func signedTimeout(t *testing.T, key ed25519.PrivateKey, round uint64) TimeoutMessage {
-	m := TimeoutMessage{ChainID:"timeout-test", Height:7, Round:round, LockedRound:-1}\n\tif err := SignTimeout(&m,key); err != nil { t.Fatal(err) }; return m
+	m := TimeoutMessage{ChainID:"timeout-test", Height:7, Round:round, LockedRound:-1}
+	if err := SignTimeout(&m,key); err != nil { t.Fatal(err) }
+	return m
 }
 
 func TestTimeoutCertificateRequiresStrictlyMoreThanTwoThirds(t *testing.T) {
