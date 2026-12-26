@@ -46,6 +46,7 @@ type Transaction struct {
 	Amount    uint64
 	Nonce     uint64
 	Signature []byte
+	Payload []byte
 }
 
 func (tx Transaction) signingBytes() []byte {
