@@ -369,13 +369,13 @@ func stakingAction(args []string, action core.TransactionAction) error {
 	defer wipeBytes(privateKey)
 	baseURL:=strings.TrimRight(*api,"/")
 	if *chainID=="" {
-		var status struct{ChainID string \x60json:"chain_id"\x60}
+		var status struct{ChainID string `json:"chain_id"`}
 		if err=apiJSON(baseURL+"/status",http.MethodGet,nil,&status);err!=nil{return err}
 		if status.ChainID==""{return errors.New("node returned an empty chain ID")}
 		*chainID=status.ChainID
 	}
 	publicKey:=privateKey.Public().(ed25519.PublicKey)
-	var accountResponse struct{Account struct{Balance uint64 \x60json:"balance"\x60;Nonce uint64 \x60json:"nonce"\x60} \x60json:"account"\x60}
+	var accountResponse struct{Account struct{Balance uint64 `json:"balance"`;Nonce uint64 `json:"nonce"`} `json:"account"`}
 	if err=apiJSON(baseURL+"/account?address="+hex.EncodeToString(publicKey),http.MethodGet,nil,&accountResponse);err!=nil{return err}
 	if accountResponse.Account.Nonce==^uint64(0){return errors.New("account nonce is exhausted")}
 	expectedNonce:=accountResponse.Account.Nonce+1
