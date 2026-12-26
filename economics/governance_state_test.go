@@ -73,3 +73,10 @@ func TestGovernanceStateRequiresVotingPowerSnapshot(t *testing.T){
 	delete(gov.VotingPowerSnapshots,id)
 	if err:=gov.Validate();err==nil{t.Fatal("proposal without a voting-power snapshot accepted")}
 }
+
+
+func TestGovernanceRejectsInvalidNetworkPolicy(t *testing.T){
+	staking,policy:=governanceFixture(t)
+	policy.GovernancePassPPM=100_000
+	if _,_,_,err:=NewGovernanceState().SubmitProposal(staking,policy,10,"alice",[]byte("invalid-policy"),10);err==nil{t.Fatal("proposal accepted under invalid governance policy")}
+}
