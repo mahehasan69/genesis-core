@@ -72,7 +72,15 @@ func (l *AdmissionLimiter) AllowAt(remoteAddress string, now time.Time) bool {
 	newKeys := 0
 	if _, ok := l.counters[ipKey]; !ok { newKeys++ }
 	if _, ok := l.counters[subnetKey]; !ok { newKeys++ }
-	if len(l.counters)+newKeys > l.limits.MaxTrackedSources { return false }
+	if len(l.counters)+newKeys > l.limits.MaxTrackedSources {
+		for key, counter := range l.counters {
+			if now.Sub(counter.windowStart) >= l.limits.Window { delete(l.counters, key) }
+		}
+		newKeys = 0
+		if _, ok := l.counters[ipKey]; !ok { newKeys++ }
+		if _, ok := l.counters[subnetKey]; !ok { newKeys++ }
+		if len(l.counters)+newKeys > l.limits.MaxTrackedSources { return false }
+	}
 	ip.count++
 	subnet.count++
 	l.counters[ipKey] = ip
