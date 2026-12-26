@@ -43,6 +43,7 @@ func TestReportDoubleSignCLIUsesEncryptedWalletAndSubmitsVerifiedEvidence(t *tes
 	wire:=consensus.EquivocationEvidence{
 		First:consensus.Vote{ChainID:evidence.First.ChainID,Height:evidence.First.Height,Round:evidence.First.Round,Step:consensus.Step(evidence.First.Step),BlockHash:evidence.First.BlockHash,ValidatorPublicKey:evidence.First.ValidatorPublicKey,Signature:evidence.First.Signature},
 		Second:consensus.Vote{ChainID:evidence.Second.ChainID,Height:evidence.Second.Height,Round:evidence.Second.Round,Step:consensus.Step(evidence.Second.Step),BlockHash:evidence.Second.BlockHash,ValidatorPublicKey:evidence.Second.ValidatorPublicKey,Signature:evidence.Second.Signature},
+		ValidatorSet:[]consensus.Validator{{PublicKey:evidence.ValidatorSet[0].PublicKey,Power:evidence.ValidatorSet[0].Power}},ValidatorSetFingerprint:evidence.ValidatorSetFingerprint,
 	}
 	evidenceBytes,err:=json.Marshal(wire);if err!=nil{t.Fatal(err)}
 	evidencePath:=filepath.Join(dir,"evidence.json");if err=os.WriteFile(evidencePath,evidenceBytes,0600);err!=nil{t.Fatal(err)}
