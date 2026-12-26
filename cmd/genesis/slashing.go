@@ -17,6 +17,38 @@ import (
 	"github.com/mahehasan69/genesis-core/economics"
 )
 
+type consensusVoteEvidenceJSON struct {
+	ChainID string
+	Height uint64
+	Round uint64
+	Step uint8
+	BlockHash string
+	ValidatorPublicKey []byte
+	Signature []byte
+}
+
+type consensusEquivocationEvidenceJSON struct {
+	First consensusVoteEvidenceJSON
+	Second consensusVoteEvidenceJSON
+}
+
+func decodeDoubleSignEvidence(data []byte)(economics.DoubleSignEvidence,error){
+	decodeStrict:=func(target any)error{
+		decoder:=json.NewDecoder(bytes.NewReader(data));decoder.DisallowUnknownFields()
+		if err:=decoder.Decode(target);err!=nil{return err}
+		if err:=decoder.Decode(new(any));err!=io.EOF{return errors.New("evidence file contains trailing data")}
+		return nil
+	}
+	var evidence economics.DoubleSignEvidence
+	if err:=decodeStrict(&evidence);err==nil{return evidence,nil}
+	var wire consensusEquivocationEvidenceJSON
+	if err:=decodeStrict(&wire);err!=nil{return economics.DoubleSignEvidence{},fmt.Errorf("invalid evidence JSON: %w",err)}
+	convert:=func(v consensusVoteEvidenceJSON)economics.SignedVoteEvidence{
+		return economics.SignedVoteEvidence{ChainID:v.ChainID,Height:v.Height,Round:v.Round,Step:v.Step,BlockHash:v.BlockHash,ValidatorPublicKey:append([]byte(nil),v.ValidatorPublicKey...),Signature:append([]byte(nil),v.Signature...)}
+	}
+	return economics.DoubleSignEvidence{First:convert(wire.First),Second:convert(wire.Second)},nil
+}
+
 func reportDoubleSign(args []string)error{
 	fs:=flag.NewFlagSet("report-double-sign",flag.ContinueOnError)
 	keyPath:=fs.String("key-file","wallet.key","encrypted reporter wallet file")
@@ -31,10 +63,7 @@ func reportDoubleSign(args []string)error{
 	if *evidencePath==""{return errors.New("--evidence-file is required")}
 	evidenceBytes,err:=os.ReadFile(*evidencePath);if err!=nil{return err}
 	if len(evidenceBytes)==0||len(evidenceBytes)>65536{return errors.New("evidence file must contain 1–65536 bytes")}
-	var evidence economics.DoubleSignEvidence
-	decoder:=json.NewDecoder(bytes.NewReader(evidenceBytes));decoder.DisallowUnknownFields()
-	if err=decoder.Decode(&evidence);err!=nil{return fmt.Errorf("invalid evidence JSON: %w",err)}
-	if err=decoder.Decode(new(any));err!=io.EOF{return errors.New("evidence file contains trailing data")}
+	evidence,err:=decodeDoubleSignEvidence(evidenceBytes);if err!=nil{return err}
 	keyText,err:=os.ReadFile(*keyPath);if err!=nil{return err}
 	password,err:=passwordFromEnv(*passwordEnv);if err!=nil{return err}
 	privateKey,err:=decryptWallet(keyText,password);if err!=nil{return err};defer wipeBytes(privateKey)
