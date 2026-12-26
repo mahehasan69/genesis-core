@@ -106,6 +106,13 @@ func (a *APIServer) handler() http.Handler {
 		record,ok:=state.JailedValidators[validator];if !ok{http.Error(w,"jail record not found",http.StatusNotFound);return}
 		writeJSON(w,map[string]any{"height":state.Height,"record":record})
 	})
+	mux.HandleFunc("/validator-set/preview",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		height:=a.runtime.Ledger.Height();if height==^uint64(0){http.Error(w,"chain height exhausted",http.StatusConflict);return};height++
+		validators,fingerprint,err:=a.runtime.Ledger.ValidatorSetForTransactions(nil,height);if err!=nil{http.Error(w,err.Error(),http.StatusServiceUnavailable);return}
+		items:=make([]map[string]any,0,len(validators));for _,validator:=range validators{items=append(items,map[string]any{"public_key":hex.EncodeToString(validator.PublicKey),"power":validator.Power})}
+		writeJSON(w,map[string]any{"activation_height":height,"fingerprint":fingerprint,"eligible_count":len(items),"validators":items})
+	})
 	mux.HandleFunc("/governance/proposals",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
 		limit:=50
