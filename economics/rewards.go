@@ -58,3 +58,14 @@ func CalculateBlockRewards(reward uint64,communityTaxPPM uint32,shares []RewardS
 	return out,nil
 }
 
+
+
+// CheckSupply enforces initial + minted = circulating + burned and an
+// optional maximum-supply ceiling.
+func CheckSupply(initial,minted,burned,circulating,maxSupply uint64)error{
+	if math.MaxUint64-initial<minted || math.MaxUint64-circulating<burned{return ErrArithmeticOverflow}
+	total:=initial+minted
+	if maxSupply>0 && total>maxSupply{return ErrMaximumSupplyExceeded}
+	if circulating+burned!=total{return ErrSupplyInvariant}
+	return nil
+}
