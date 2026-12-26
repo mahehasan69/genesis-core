@@ -80,6 +80,14 @@ func newLedgerWithEconomicPolicy(chainID string,genesisAllocations map[string]ui
 	return ledger,nil
 }
 
+func NewLedgerForChainWithEconomicPolicy(chainID string,genesisAllocations map[string]uint64,policy economics.Policy)(*Ledger,error){
+	if err:=validateEconomicPolicyForGenesis(genesisAllocations,policy);err!=nil{return nil,err}
+	ledger,err:=NewLedgerForChain(chainID,genesisAllocations)
+	if err!=nil{return nil,err}
+	ledger.economicPolicy=policy
+	return ledger,nil
+}
+
 func NewLedgerForChain(chainID string, genesisAllocations map[string]uint64) (*Ledger, error) {
 	return NewLedgerForChainWithEconomicPolicy(chainID,genesisAllocations,economics.NoIssuancePolicy())
 }
