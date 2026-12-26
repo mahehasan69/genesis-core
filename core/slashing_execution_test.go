@@ -3,9 +3,9 @@ package core
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/binary"
 	"testing"
 
-	"github.com/mahehasan69/genesis-core/consensus"
 	"github.com/mahehasan69/genesis-core/economics"
 )
 
@@ -21,17 +21,18 @@ func TestCanonicalBlockExecutionAppliesDoubleSignSlashing(t *testing.T){
 	producer:=BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:validatorPub,FeePolicy:DefaultFeePolicy()}
 	block,err:=producer.Produce([]Transaction{bond},1);if err!=nil{t.Fatal(err)}
 	if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
-	makeVote:=func(hash string)consensus.Vote{
-		vote:=consensus.Vote{ChainID:chainID,Height:1,Round:0,Step:consensus.Precommit,BlockHash:hash}
-		if err:=consensus.SignVote(&vote,validatorPriv);err!=nil{t.Fatal(err)}
+	signVote:=func(hash string)economics.SignedVoteEvidence{
+		vote:=economics.SignedVoteEvidence{ChainID:chainID,Height:1,Round:0,Step:2,BlockHash:hash,ValidatorPublicKey:append([]byte(nil),validatorPub...)}
+		data:=[]byte("GENESIS-CONSENSUS-VOTE-v0.3")
+		appendField:=func(value []byte){var size [4]byte;binary.BigEndian.PutUint32(size[:],uint32(len(value)));data=append(data,size[:]...);data=append(data,value...)}
+		appendField([]byte(vote.ChainID))
+		var n [8]byte;binary.BigEndian.PutUint64(n[:],vote.Height);data=append(data,n[:]...);binary.BigEndian.PutUint64(n[:],vote.Round);data=append(data,n[:]...)
+		data=append(data,vote.Step);appendField([]byte(vote.BlockHash));appendField(vote.ValidatorPublicKey)
+		vote.Signature=ed25519.Sign(validatorPriv,data)
 		return vote
 	}
-	first,second:=makeVote("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),makeVote("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
-	evidence:=economics.DoubleSignEvidence{
-		First:economics.SignedVoteEvidence{ChainID:first.ChainID,Height:first.Height,Round:first.Round,Step:uint8(first.Step),BlockHash:first.BlockHash,ValidatorPublicKey:first.ValidatorPublicKey,Signature:first.Signature},
-		Second:economics.SignedVoteEvidence{ChainID:second.ChainID,Height:second.Height,Round:second.Round,Step:uint8(second.Step),BlockHash:second.BlockHash,ValidatorPublicKey:second.ValidatorPublicKey,Signature:second.Signature},
-	}
-	balanceBeforeReport:=ledger.Account(AccountID(validatorPub)).Balance
+	evidence:=economics.DoubleSignEvidence{First:signVote("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),Second:signVote("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")}
+
 	report:=Transaction{}
 	if err:=report.SignDoubleSignReportForChain(reporterPriv,chainID,evidence,1000,0);err!=nil{t.Fatal(err)}
 	block,err=producer.Produce([]Transaction{report},2);if err!=nil{t.Fatal(err)}
