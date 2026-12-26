@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mahehasan69/genesis-core/core"
+	"github.com/mahehasan69/genesis-core/economics"
 )
 
 func TestTwoRuntimeNodesExchangeTransactionAndCommitBlock(t *testing.T) {
@@ -71,4 +72,18 @@ func waitUntil(t *testing.T,description string,check func()bool) {
 	deadline:=time.Now().Add(15*time.Second)
 	for time.Now().Before(deadline){if check(){return};time.Sleep(10*time.Millisecond)}
 	t.Fatalf("timed out waiting for %s",description)
+}
+
+
+func TestRuntimeRejectsEconomicPolicyDriftAgainstExistingSidecar(t *testing.T){
+	dir:=t.TempDir()
+	cfg:=Config{ChainID:"runtime-policy-lock",DataDir:filepath.Join(dir,"node"),ListenAddress:"127.0.0.1:0",APIAddress:"127.0.0.1:0",PoolCapacity:10,GenesisAllocations:map[string]uint64{},DevMode:true}
+	path:=filepath.Join(dir,"genesis.json")
+	if err:=Init(path,cfg);err!=nil{t.Fatal(err)}
+	cfg,err:=Load(path);if err!=nil{t.Fatal(err)}
+	runtime,err:=Open(cfg);if err!=nil{t.Fatal(err)}
+	if err:=runtime.Close();err!=nil{t.Fatal(err)}
+	cfg.EconomicPolicy.UnbondingBlocks++
+	cfg.GenesisHash,err=calculateConfigGenesisHash(cfg);if err!=nil{t.Fatal(err)}
+	if _,err=Open(cfg);err!=economics.ErrStorePolicyMismatch{t.Fatalf("runtime accepted changed economic policy with existing state: %v",err)}
 }
