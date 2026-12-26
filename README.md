@@ -221,3 +221,7 @@ Block headers now commit an economic state root. Until staking/reward execution 
 
 
 Canonical ledger execution now supports signed chain-bound bond, unbond and matured-withdraw transactions. The post-block staking state root is committed in each block header and replayed by memory, JSON and bbolt ledgers. Supply accounting includes bonded and unbonding stake. Governance and reward/slash execution remain incomplete; see [Economic Framework v6.0](docs/ECONOMIC-FRAMEWORK-v6.0.md).
+
+## Canonical staking transactions (v8.4)
+
+Chain-bound wallets can submit signed `bond`, `unbond`, and `withdraw` actions. The ledger independently executes each staking transition, commits the resulting economic state root in the block header, accounts for fees and liquid-balance changes, and reconstructs staking state from canonical block history on restart. See [Canonical Staking Execution v8.4](docs/CANONICAL-STAKING-EXECUTION-v8.4.md). Block reward issuance, canonical slashing, and consensus-integrated governance remain unfinished; block-reward configurations are rejected until reward execution is implemented.
