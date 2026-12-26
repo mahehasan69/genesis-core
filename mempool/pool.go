@@ -201,7 +201,7 @@ func (p *Pool) SelectCandidates(accountLookup func(string) core.Account, feePoli
 			recipient:=accounts[recipientID]
 			self:=tx.Action==core.ActionTransfer&&senderID==recipientID
 			required:=quote.EstimatedFee
-			if (tx.Action==core.ActionTransfer&&!self)||tx.Action==core.ActionBond { if ^uint64(0)-required<tx.Amount{blocked[senderID]=true;continue};required+=tx.Amount }
+			if (tx.Action==core.ActionTransfer&&!self)||tx.Action==core.ActionBond||tx.Action==core.ActionSubmitProposal { if ^uint64(0)-required<tx.Amount{blocked[senderID]=true;continue};required+=tx.Amount }
 			if sender.Balance<required || (tx.Action==core.ActionTransfer&&!self && ^uint64(0)-recipient.Balance<tx.Amount) { blocked[senderID]=true; continue }
 			sender.Nonce=tx.Nonce
 			sender.Balance-=required
