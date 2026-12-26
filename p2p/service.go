@@ -182,7 +182,7 @@ func (s *Service) handle(m Message) {
 	case MessageTimeoutEvidence:
 		var evidence consensus.TimeoutEquivocationEvidence
 		if json.Unmarshal(m.Payload, &evidence) != nil ||
-			evidence.Verify(s.cfg.Validators, s.cfg.Node.chainID, evidence.First.Height) != nil { return }
+			evidence.Verify(s.validatorSet(), s.cfg.Node.chainID, evidence.First.Height) != nil { return }
 		// Evidence is independently verifiable; the reporter need not be the
 		// accused validator. Relay valid evidence asynchronously and hand it
 		// to the application for durable archival or governance processing.
@@ -190,7 +190,7 @@ func (s *Service) handle(m Message) {
 		if s.cfg.ProcessTimeoutEvidence != nil { _ = s.cfg.ProcessTimeoutEvidence(evidence) }
 	case MessageTimeout:
 		var timeout consensus.TimeoutMessage
-		if json.Unmarshal(m.Payload, &timeout) != nil || timeout.Verify(s.cfg.Validators, s.cfg.Node.chainID, timeout.Height) != nil { return }
+		if json.Unmarshal(m.Payload, &timeout) != nil || timeout.Verify(s.validatorSet(), s.cfg.Node.chainID, timeout.Height) != nil { return }
  		// The envelope's From is the immediate relay peer. The signed
 		// consensus payload independently authenticates its original author.
 		// Process and relay outside the peer's read loop. Concurrent full-mesh
@@ -202,7 +202,7 @@ func (s *Service) handle(m Message) {
 		}()
 	case MessageVote:
 		var vote consensus.Vote
-		if json.Unmarshal(m.Payload,&vote)!=nil || vote.Verify(s.cfg.Validators)!=nil { return }
+		if json.Unmarshal(m.Payload,&vote)!=nil || vote.Verify(s.validatorSet())!=nil { return }
  		// The envelope's From is the immediate relay peer. The signed
 		// consensus payload independently authenticates its original author.
 		if s.cfg.ProcessVote != nil {
@@ -301,7 +301,7 @@ func (s *Service) BroadcastBlock(block core.Block) error {
 }
 
 func (s *Service) BroadcastProposal(proposal consensus.Proposal) error {
-	if err:=proposal.Verify(s.cfg.Validators,s.cfg.Node.chainID,proposal.Height);err!=nil{return err}
+	if err:=proposal.Verify(s.validatorSet(),s.cfg.Node.chainID,proposal.Height);err!=nil{return err}
 	if hex.EncodeToString(proposal.ProposerPublicKey)!=s.cfg.Node.ID(){return consensus.ErrInvalidProposal}
 	id:=payloadID(MessageProposal,mustJSON(proposal))
 	if !s.remember(id){return ErrDuplicateMessage}
@@ -309,7 +309,7 @@ func (s *Service) BroadcastProposal(proposal consensus.Proposal) error {
 }
 
 func (s *Service) BroadcastVote(vote consensus.Vote) error {
-	if err:=vote.Verify(s.cfg.Validators);err!=nil{return err}
+	if err:=vote.Verify(s.validatorSet());err!=nil{return err}
 	if hex.EncodeToString(vote.ValidatorPublicKey)!=s.cfg.Node.ID(){return consensus.ErrUnknownValidator}
 	id:=payloadID(MessageVote,mustJSON(vote))
 	if !s.remember(id){return ErrDuplicateMessage}
@@ -365,7 +365,7 @@ func (s *Service) SyncWithPeers() error {
 
 // BroadcastTimeout relays a signed timeout from the local validator identity.
 func (s *Service) BroadcastTimeout(timeout consensus.TimeoutMessage) error {
-	if err := timeout.Verify(s.cfg.Validators, s.cfg.Node.chainID, timeout.Height); err != nil { return err }
+	if err := timeout.Verify(s.validatorSet(), s.cfg.Node.chainID, timeout.Height); err != nil { return err }
 	if hex.EncodeToString(timeout.ValidatorPublicKey) != s.cfg.Node.ID() { return consensus.ErrUnknownValidator }
 	id := payloadID(MessageTimeout, mustJSON(timeout))
 	if !s.remember(id) { return ErrDuplicateMessage }
@@ -376,7 +376,7 @@ func (s *Service) BroadcastTimeout(timeout consensus.TimeoutMessage) error {
 // BroadcastTimeoutEvidence relays cryptographically verifiable timeout
 // equivocation evidence. Any authenticated peer may report evidence.
 func (s *Service) BroadcastTimeoutEvidence(evidence consensus.TimeoutEquivocationEvidence) error {
-	if err := evidence.Verify(s.cfg.Validators, s.cfg.Node.chainID, evidence.First.Height); err != nil { return err }
+	if err := evidence.Verify(s.validatorSet(), s.cfg.Node.chainID, evidence.First.Height); err != nil { return err }
 	id := payloadID(MessageTimeoutEvidence, mustJSON(evidence))
 	if !s.remember(id) { return ErrDuplicateMessage }
 	return s.cfg.Node.Broadcast(MessageTimeoutEvidence, evidence)
