@@ -24,7 +24,7 @@ err := report.SignDoubleSignReportForChain(
 )
 ```
 
-`historicalSetEntries` must contain every validator public key and its exact voting power from the offence height. Its fingerprint must match the canonical chain commitment. Set the reporter transaction's account nonce before signing. Submit the signed transaction through the ordinary node transaction endpoint. The operator CLI can do this with an encrypted reporter wallet: `genesis report-double-sign --evidence-file evidence.json --key-file wallet.key --api http://127.0.0.1:8545`. It reads the chain ID and next nonce from the node, obtains a fee quote, verifies the reporter balance, signs the evidence transaction, and submits it. Set `GENESIS_WALLET_PASSWORD` (or `--password-env`) for the wallet password.
+`historicalSetEntries` must contain every validator public key and its exact voting power from the offence height. Its fingerprint must match the canonical chain commitment. Set the reporter transaction's account nonce before signing. Submit the signed transaction through the ordinary node transaction endpoint. A validator application can obtain evidence in the exact JSON schema accepted by the CLI with `driver.DoubleSignReportEvidence()` and `json.Marshal`; this includes the offence-height validator-set snapshot and fingerprint. The operator CLI can then submit it with an encrypted reporter wallet: `genesis report-double-sign --evidence-file evidence.json --key-file wallet.key --api http://127.0.0.1:8545`. It reads the chain ID and next nonce from the node, obtains a fee quote, verifies the reporter balance, signs the evidence transaction, and submits it. Set `GENESIS_WALLET_PASSWORD` (or `--password-env`) for the wallet password.
 
 ## Deterministic penalty
 
