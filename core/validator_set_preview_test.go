@@ -118,3 +118,31 @@ func TestCanonicalLedgerRejectsForgedStakeDerivedValidatorSetCommitment(t *testi
 	}
 	if ledger.Height() != 1 { t.Fatal("valid block was not committed") }
 }
+
+
+func TestPersistentLedgerExposesStakeDerivedValidatorSetPreview(t *testing.T) {
+	validator, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil { t.Fatal(err) }
+	chainID := "json-stake-derived-preview"
+	ledger, err := OpenPersistentLedgerForChain(filepath.Join(t.TempDir(), "ledger.json"), chainID, map[string]uint64{AccountID(validator): 2_000})
+	if err != nil { t.Fatal(err) }
+
+	bond := Transaction{Recipient: validator, Amount: 1_000, Nonce: 1}
+	if err := bond.SignEconomicForChain(privateKey, chainID, ActionBond, 1_000, 0); err != nil { t.Fatal(err) }
+	producer := BlockProducer{Ledger: ledger, ChainID: chainID, ProducerPublicKey: validator, FeePolicy: DefaultFeePolicy()}
+	block, err := producer.Produce([]Transaction{bond}, 1)
+	if err != nil { t.Fatalf("JSON-backed block production failed: %v", err) }
+
+	validators, fingerprint, err := ledger.ValidatorSetForTransactions([]Transaction{bond}, 1)
+	if err != nil { t.Fatalf("JSON validator-set preview failed: %v", err) }
+	if len(validators) != 1 || fingerprint == "" || block.NextValidatorSetFingerprint != fingerprint {
+		t.Fatalf("JSON preview did not match candidate commitment: validators=%+v fingerprint=%q block=%q", validators, fingerprint, block.NextValidatorSetFingerprint)
+	}
+	if err := ledger.ApplyBlock(block); err != nil { t.Fatalf("apply JSON candidate: %v", err) }
+
+	activePreview, activeFingerprint, err := ledger.ValidatorSetForTransactions(nil, 2)
+	if err != nil { t.Fatalf("JSON post-commit preview failed: %v", err) }
+	if len(activePreview) != 1 || activeFingerprint != fingerprint {
+		t.Fatalf("JSON preview changed after commit: validators=%+v fingerprint=%q", activePreview, activeFingerprint)
+	}
+}
