@@ -40,3 +40,6 @@ go vet ./...
 ## Security boundary
 
 The HTTP API intentionally binds only to loopback. Do not expose it through a reverse proxy or public interface until authentication, authorization, request quotas, API versioning and operational security controls are implemented.
+
+
+Genesis 8.6 adds read-only governance queries: `GET /governance/proposals` lists block-committed proposals, and `GET /governance/proposal?id=<proposal-id>` returns the proposal, its weighted votes, current canonical height, and governance root. The `/economics/status` response now reports `canonical_governance: true` and the canonical governance root; any legacy application-side governance store is reported separately.
