@@ -70,3 +70,17 @@ func (s State) AdvanceHeight(height uint64)(State,error){
 	next.Height=height
 	return next,nil
 }
+
+
+// SetValidatorCommission is self-authorized: only the validator's own
+// account may change its committed commission, and it must meet self-bond.
+func (s State) SetValidatorCommission(owner string,validator ed25519.PublicKey,commissionPPM uint32,policy Policy)(State,error){
+	if err:=s.Validate();err!=nil{return State{},err}
+	if err:=policy.Validate(0);err!=nil{return State{},err}
+	if owner==""||len(validator)!=ed25519.PublicKeySize||owner!=hex.EncodeToString(validator)||commissionPPM>policy.MaxCommissionPPM{return State{},ErrInvalidStake}
+	if s.Delegations[owner][owner]<policy.MinSelfBond{return State{},ErrInvalidStake}
+	next:=s.clone()
+	key:=hex.EncodeToString(validator)
+	if commissionPPM==0{delete(next.Commissions,key)}else{next.Commissions[key]=commissionPPM}
+	return next,nil
+}
