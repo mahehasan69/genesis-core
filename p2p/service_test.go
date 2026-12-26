@@ -418,3 +418,31 @@ func TestValidatorSetTransitionActivatesAcrossAuthenticatedNetwork(t *testing.T)
 	}
 	t.Fatalf("not all nodes activated next validator set: callbacks=%d/%d/%d/%d",activated[0].Load(),activated[1].Load(),activated[2].Load(),activated[3].Load())
 }
+
+
+func TestServiceRestoresPersistedValidatorActivationOnRestart(t *testing.T) {
+	pubA, keyA := keyPair(t)
+	pubB, _ := keyPair(t)
+	initial, err := consensus.NewValidatorSet([]consensus.Validator{{PublicKey: pubA, Power: 1}})
+	if err != nil { t.Fatal(err) }
+	persisted, err := consensus.NewValidatorSet([]consensus.Validator{{PublicKey: pubB, Power: 3}})
+	if err != nil { t.Fatal(err) }
+	// Model the application-owned durable record written by the activation callback.
+	storedSet, storedHeight := persisted, uint64(12)
+	node, err := NewNode("validator-restart-chain", keyA, nil)
+	if err != nil { t.Fatal(err) }
+	service, err := NewService(ServiceConfig{
+		Node: node,
+		Validators: initial,
+		LoadValidatorSetState: func() (*consensus.ValidatorSet, uint64, error) {
+			return storedSet, storedHeight, nil
+		},
+	})
+	if err != nil { t.Fatal(err) }
+	if service.ActiveValidatorSet().Fingerprint() != persisted.Fingerprint() {
+		t.Fatal("service did not restore persisted active validator set")
+	}
+	if got := service.LastValidatorTransitionHeight(); got != storedHeight {
+		t.Fatalf("restored transition height = %d, want %d", got, storedHeight)
+	}
+}
