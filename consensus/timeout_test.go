@@ -41,7 +41,7 @@ func signedLockProof(t *testing.T, keys []ed25519.PrivateKey, round uint64, hash
 }
 
 func signedTimeout(t *testing.T, key ed25519.PrivateKey, round uint64) TimeoutMessage {
-	return signedTimeoutWithLock(t,key,round,"",-1)
+	m := TimeoutMessage{ChainID:"timeout-test", Height:7, Round:round, LockedRound:-1}\n\tif err := SignTimeout(&m,key); err != nil { t.Fatal(err) }; return m
 }
 
 func TestTimeoutCertificateRequiresStrictlyMoreThanTwoThirds(t *testing.T) {
@@ -120,9 +120,9 @@ func TestSignerGuardPersistsTimeoutDecision(t *testing.T) {
 func TestTimeoutCertificateReportsHighestLockAndRejectsConflicts(t *testing.T) {
 	keys, set := timeoutFixture(t, 4)
 	messages := []TimeoutMessage{
-		signedTimeoutWithLock(t,keys[0],2,"block-A",0),
-		signedTimeoutWithLock(t,keys[1],2,"block-B",1),
-		signedTimeoutWithLock(t,keys[2],2,"block-B",1),
+		signedTimeoutWithLockProof(t,keys[0],2,"block-A",0,signedLockProof(t,keys,0,"block-A")),
+		signedTimeoutWithLockProof(t,keys[1],2,"block-B",1,signedLockProof(t,keys,1,"block-B")),
+		signedTimeoutWithLockProof(t,keys[2],2,"block-B",1,signedLockProof(t,keys,1,"block-B")),
 	}
 	cert, err := BuildTimeoutCertificate(messages,set,"timeout-test",7,2)
 	if err != nil { t.Fatal(err) }
@@ -130,7 +130,7 @@ func TestTimeoutCertificateReportsHighestLockAndRejectsConflicts(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if hash != "block-B" || round != 1 { t.Fatalf("highest lock=%s/%d, want block-B/1",hash,round) }
 
-	messages = append(messages,signedTimeoutWithLock(t,keys[3],2,"block-C",1))
+	messages = append(messages,signedTimeoutWithLockProof(t,keys[3],2,"block-C",1,signedLockProof(t,keys,1,"block-C")))
 	if _, err := BuildTimeoutCertificate(messages,set,"timeout-test",7,2); err == nil {
 		t.Fatal("conflicting highest locks accepted")
 	}
@@ -212,7 +212,7 @@ func TestDurableTimeoutEquivocationEvidenceSurvivesRestart(t *testing.T) {
 	engine, err := OpenDurableRoundEngine(path, "timeout-test", 7, set)
 	if err != nil { t.Fatal(err) }
 	first := signedTimeoutWithLock(t, keys[0], 0, "", -1)
-	second := signedTimeoutWithLock(t, keys[0], 0, "block-A", 0)
+	second := signedTimeoutWithLockProof(t, keys[0], 0, "block-A", 0, signedLockProof(t, keys[1:], 0, "block-A"))
 	if _, _, err := engine.AddTimeout(first); err != nil { t.Fatal(err) }
 	if _, _, err := engine.AddTimeout(second); err != ErrEquivocation {
 		t.Fatalf("expected timeout equivocation, got %v", err)
