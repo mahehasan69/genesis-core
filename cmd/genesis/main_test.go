@@ -276,3 +276,71 @@ func TestEconomicsCLIQueriesExperimentalStatusEndpoint(t *testing.T){
 	if err:=run([]string{"economics","--api",server.URL});err!=nil{t.Fatal(err)}
 	if !called{t.Fatal("economics CLI did not query status endpoint")}
 }
+
+
+func TestStakingCLICommandsBuildChainBoundTransactions(t *testing.T) {
+	password:="correct horse battery staple"
+	t.Setenv("GENESIS_WALLET_PASSWORD",password)
+	walletPublic,walletPrivate,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	validator,_,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	walletData,_,err:=encryptWallet(walletPrivate,password);if err!=nil{t.Fatal(err)}
+	keyPath:=filepath.Join(t.TempDir(),"wallet.json")
+	if err=os.WriteFile(keyPath,walletData,0600);err!=nil{t.Fatal(err)}
+	for _,test:=range []struct{name string;action core.TransactionAction;amount uint64;balance uint64;wantRequired uint64}{
+		{name:"bond",action:core.ActionBond,amount:100,balance:200,wantRequired:180},
+		{name:"unbond",action:core.ActionUnbond,amount:1000,balance:100,wantRequired:80},
+		{name:"withdraw",action:core.ActionWithdraw,amount:1000,balance:100,wantRequired:80},
+	} {
+		t.Run(test.name,func(t *testing.T){
+			var submitted core.Transaction
+			server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+				w.Header().Set("Content-Type","application/json")
+				switch r.URL.Path {
+				case "/status":
+					_ = json.NewEncoder(w).Encode(map[string]string{"chain_id":"staking-cli-test"})
+				case "/account":
+					if r.URL.Query().Get("address")!=hex.EncodeToString(walletPublic){t.Errorf("wrong wallet account queried")}
+					_ = json.NewEncoder(w).Encode(map[string]any{"account":map[string]uint64{"balance":test.balance,"nonce":7}})
+				case "/fee-quote":
+					var tx core.Transaction
+					if err:=json.NewDecoder(r.Body).Decode(&tx);err!=nil{t.Error(err);http.Error(w,"bad tx",400);return}
+					if err:=tx.Verify();err!=nil{t.Error(err);http.Error(w,"invalid tx",400);return}
+					if tx.Version!=core.TransactionVersionEconomic||tx.Action!=test.action||tx.ChainID!="staking-cli-test"||tx.Nonce!=8{t.Errorf("incorrect staking transaction: %+v",tx)}
+					_ = json.NewEncoder(w).Encode(core.FeeQuote{ResourceUnits:80,BaseFeePerUnit:1,EstimatedFee:80})
+				case "/tx":
+					if err:=json.NewDecoder(r.Body).Decode(&submitted);err!=nil{t.Error(err);http.Error(w,"bad tx",400);return}
+					_ = json.NewEncoder(w).Encode(map[string]string{"status":"accepted"})
+				default:http.NotFound(w,r)
+				}
+			}))
+			defer server.Close()
+			args:=[]string{"--key-file",keyPath,"--validator",hex.EncodeToString(validator),"--amount",strconv.FormatUint(test.amount,10),"--api",server.URL}
+			if err:=stakingAction(args,test.action);err!=nil{t.Fatal(err)}
+			if submitted.Action!=test.action||submitted.Nonce!=8||submitted.Amount!=test.amount{t.Fatalf("wrong submitted staking transaction: %+v",submitted)}
+			if test.balance<test.wantRequired{t.Fatal("test fixture does not cover balance requirement")}
+		})
+	}
+}
+
+func TestBondCLIRejectsInsufficientLiquidBalance(t *testing.T) {
+	password:="correct horse battery staple"
+	t.Setenv("GENESIS_WALLET_PASSWORD",password)
+	_,walletPrivate,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	validator,_,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	walletData,_,err:=encryptWallet(walletPrivate,password);if err!=nil{t.Fatal(err)}
+	keyPath:=filepath.Join(t.TempDir(),"wallet.json")
+	if err=os.WriteFile(keyPath,walletData,0600);err!=nil{t.Fatal(err)}
+	server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		w.Header().Set("Content-Type","application/json")
+		switch r.URL.Path {
+		case "/status": _=json.NewEncoder(w).Encode(map[string]string{"chain_id":"staking-cli-test"})
+		case "/account": _=json.NewEncoder(w).Encode(map[string]any{"account":map[string]uint64{"balance":100,"nonce":0}})
+		case "/fee-quote": _=json.NewEncoder(w).Encode(core.FeeQuote{EstimatedFee:80})
+		case "/tx": t.Error("insufficient bond unexpectedly submitted");http.Error(w,"unexpected",500)
+		default:http.NotFound(w,r)
+		}
+	}))
+	defer server.Close()
+	err=stakingAction([]string{"--key-file",keyPath,"--validator",hex.EncodeToString(validator),"--amount","50","--api",server.URL},core.ActionBond)
+	if err==nil{t.Fatal("bond requiring more than available balance was accepted")}
+}
