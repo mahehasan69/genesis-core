@@ -1,0 +1,64 @@
+package economics
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
+	"testing"
+)
+
+func testDoubleSignEvidence(t *testing.T,chain string,height uint64)DoubleSignEvidence{
+	t.Helper()
+	pub,private,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	makeVote:=func(hash string)SignedVoteEvidence{
+		vote:=SignedVoteEvidence{ChainID:chain,Height:height,Round:2,Step:2,BlockHash:hash,ValidatorPublicKey:append([]byte(nil),pub...)}
+		vote.Signature=ed25519.Sign(private,vote.signingBytes())
+		return vote
+	}
+	return DoubleSignEvidence{First:makeVote("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),Second:makeVote("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")}
+}
+
+func slashingFixture(t *testing.T)(State,Policy,DoubleSignEvidence,string){
+	t.Helper()
+	pub,_,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	owner:=hex.EncodeToString(pub)
+	state:=NewState();state.Height=10
+	state.Delegations[owner]=map[string]uint64{owner:100}
+	state.Delegations["delegator"]=map[string]uint64{owner:50}
+	state.Unbondings=[]UnbondingEntry{{Owner:owner,ValidatorPublicKey:pub,Amount:50,CreatedHeight:5,ReleaseHeight:25}}
+	policy:=NoIssuancePolicy();policy.SlashDoubleSignPPM=500000;policy.SlashBurnPPM=200000
+	return state,policy,testDoubleSignEvidence(t,"genesis-test",10),owner
+}
+
+func TestSlashDoubleSignerVerifiesAndAccountsAllStake(t *testing.T){
+	state,policy,evidence,owner:=slashingFixture(t)
+	before,err:=state.Root();if err!=nil{t.Fatal(err)}
+	next,result,err:=state.SlashDoubleSigner(evidence,policy,"genesis-test",11);if err!=nil{t.Fatal(err)}
+	if result.TotalSlashed!=100||result.Burned!=20||result.Community!=80{t.Fatalf("unexpected slash result: %+v",result)}
+	if next.Delegations[owner][owner]!=50||next.Delegations["delegator"][owner]!=25||len(next.Unbondings)!=1||next.Unbondings[0].Amount!=25{t.Fatalf("unexpected remaining stake: %+v %+v",next.Delegations,next.Unbondings)}
+	if next.BurnedSupply!=20||next.CommunityPool!=80||len(next.SlashRecords)!=1{t.Fatalf("slash accounting not committed: %+v",next)}
+	after,err:=next.Root();if err!=nil{t.Fatal(err)};if before==after{t.Fatal("slash did not change economic root")}
+	if _,_,err=next.SlashDoubleSigner(evidence,policy,"genesis-test",12);err!=ErrEvidenceAlreadyProcessed{t.Fatalf("duplicate evidence error = %v",err)}
+}
+
+func TestDoubleSignEvidenceRejectsTamperingAndWrongContext(t *testing.T){
+	evidence:=testDoubleSignEvidence(t,"genesis-test",10)
+	if err:=VerifyDoubleSignEvidence(evidence,"genesis-test",11);err!=nil{t.Fatal(err)}
+	tampered:=evidence;tampered.Second.BlockHash="cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	if err:=VerifyDoubleSignEvidence(tampered,"genesis-test",11);err==nil{t.Fatal("tampered signed vote accepted")}
+	if err:=VerifyDoubleSignEvidence(evidence,"wrong-chain",11);err==nil{t.Fatal("wrong chain accepted")}
+	if err:=VerifyDoubleSignEvidence(evidence,"genesis-test",10);err==nil{t.Fatal("same-height evidence accepted")}
+}
+
+func TestDurableStoreAppliesSlashingOnceAcrossRestart(t *testing.T){
+	state,policy,evidence,_:=slashingFixture(t)
+	store,err:=OpenStoreWithPolicy(t.TempDir()+"/economic.json",policy);if err!=nil{t.Fatal(err)}
+	if err=store.Apply(func(_ State,governance GovernanceState)(State,GovernanceState,error){state.Governance=governance;return state,governance,nil});err!=nil{t.Fatal(err)}
+	result,err:=store.ApplyDoubleSignEvidence(evidence,"genesis-test",11);if err!=nil{t.Fatal(err)}
+	if result.TotalSlashed!=100{t.Fatalf("unexpected result: %+v",result)}
+	path:=store.path
+	reopened,err:=OpenStoreWithPolicy(path,policy);if err!=nil{t.Fatal(err)}
+	staking,_,err:=reopened.Snapshot();if err!=nil{t.Fatal(err)}
+	if len(staking.SlashRecords)!=1||staking.BurnedSupply!=20||staking.CommunityPool!=80{t.Fatalf("slashing not recovered: %+v",staking)}
+	if _,err=reopened.ApplyDoubleSignEvidence(evidence,"genesis-test",12);err!=ErrEvidenceAlreadyProcessed{t.Fatalf("replayed evidence error = %v",err)}
+}
