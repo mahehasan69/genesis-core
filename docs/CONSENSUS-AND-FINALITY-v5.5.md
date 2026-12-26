@@ -45,3 +45,5 @@ Timeout, vote, and proposal equivocation evidence can be loaded directly from th
 ## Finality-first ledger application
 
 `Store.ApplyFinalizedBlock` verifies the block and certificate, checks that the local ledger is at the expected parent (or already contains the exact block), persists the finality record first, and only then applies the block. If ledger persistence fails or the process stops after the finality archive write, the same call can be retried to finish application. An uncertified block or a conflicting local canonical block is rejected. This ordering makes finality the source of truth; applications must recover a ledger that lags the archive before resuming validator duties.
+
+The ledger storage interface now exposes a non-mutating `ValidateBlock` operation. Memory, JSON-persistent, and bbolt ledgers run the canonical execution checks on a private copy, allowing the finality path to reject invalid transactions/state transitions before writing a certificate to the finality archive.
