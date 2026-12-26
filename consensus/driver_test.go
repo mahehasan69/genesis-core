@@ -165,3 +165,46 @@ func TestDurableRecoveryRetainsEarlyPrecommits(t *testing.T) {
 		}
 	}
 }
+
+
+func TestDriverCastsNilPrevoteAndEmitsNilPrecommit(t *testing.T) {
+	keys := make([]ed25519.PrivateKey, 4)
+	validators := make([]Validator, 4)
+	for i := range validators {
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil { t.Fatal(err) }
+		keys[i], validators[i] = priv, Validator{PublicKey:pub, Power:1}
+	}
+	set, err := NewValidatorSet(validators)
+	if err != nil { t.Fatal(err) }
+	local := 0
+	dir := t.TempDir()
+	driver, err := OpenDriver(DriverConfig{ChainID:"nil-driver-test", Height:1, ValidatorSet:set,
+		PrivateKey:keys[local], EnginePath:filepath.Join(dir,"engine.json"),
+		SignerJournalPath:filepath.Join(dir,"signer.jsonl"), ValidateBlock:func(string)error{return nil}})
+	if err != nil { t.Fatal(err) }
+	defer driver.Close()
+	localPrevote, localPrecommit, err := driver.PrevoteNil()
+	if err != nil { t.Fatal(err) }
+	if !localPrevote.IsNil() || localPrevote.Step != Prevote || localPrecommit != nil {
+		t.Fatalf("unexpected local nil-vote response: %+v / %+v", localPrevote, localPrecommit)
+	}
+	var generated *Vote
+	for i := 1; i < 3; i++ {
+		remote := Vote{ChainID:"nil-driver-test", Height:1, Round:0, Step:Prevote}
+		if err := SignVote(&remote, keys[i]); err != nil { t.Fatal(err) }
+		out, action, err := driver.HandleVote(remote)
+		if err != nil { t.Fatalf("handle remote nil prevote: %v", err) }
+		if i == 2 {
+			if action.Kind != ActionNone || out == nil || !out.IsNil() || out.Step != Precommit {
+				t.Fatalf("nil prevote quorum did not emit nil precommit: out=%+v action=%+v", out, action)
+			}
+			generated = out
+		}
+	}
+	if generated == nil { t.Fatal("nil precommit was not generated") }
+	if err := generated.Verify(set); err != nil { t.Fatalf("generated nil precommit signature invalid: %v", err) }
+	if snapshot := driver.Snapshot(); snapshot.CommittedHash != "" || snapshot.LockedHash != "" {
+		t.Fatalf("nil votes changed safety state: %+v", snapshot)
+	}
+}
