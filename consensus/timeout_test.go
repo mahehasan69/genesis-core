@@ -22,11 +22,22 @@ func timeoutFixture(t *testing.T, n int) ([]ed25519.PrivateKey, *ValidatorSet) {
 	return keys, set
 }
 
-func signedTimeoutWithLock(t *testing.T, key ed25519.PrivateKey, round uint64, hash string, lockedRound int64) TimeoutMessage {
+func signedTimeoutWithLockProof(t *testing.T, key ed25519.PrivateKey, round uint64, hash string, lockedRound int64, proof []Vote) TimeoutMessage {
 	t.Helper()
-	m := TimeoutMessage{ChainID:"timeout-test", Height:7, Round:round, LockedHash:hash, LockedRound:lockedRound}
+	m := TimeoutMessage{ChainID:"timeout-test", Height:7, Round:round, LockedHash:hash, LockedRound:lockedRound, LockProof:proof}
 	if err := SignTimeout(&m, key); err != nil { t.Fatal(err) }
 	return m
+}
+
+func signedLockProof(t *testing.T, keys []ed25519.PrivateKey, round uint64, hash string) []Vote {
+	t.Helper()
+	votes := make([]Vote, 0, 3)
+	for i := 0; i < 3; i++ {
+		v := Vote{ChainID:"timeout-test", Height:7, Round:round, Step:Prevote, BlockHash:hash}
+		if err := SignVote(&v, keys[i]); err != nil { t.Fatal(err) }
+		votes = append(votes, v)
+	}
+	return votes
 }
 
 func signedTimeout(t *testing.T, key ed25519.PrivateKey, round uint64) TimeoutMessage {
