@@ -75,7 +75,7 @@ func TestFourValidatorDriversReachCommitOverAuthenticatedTCP(t *testing.T) {
 				commits[idx].Add(1)
 				return nil
 			},
-			LoadCommitCertificate: func(height uint64, blockHash string) (consensus.CommitCertificate,error) { certificate,err:=driver.CommitCertificate(); if err!=nil{return consensus.CommitCertificate{},err}; if certificate.Height!=height || certificate.BlockHash!=blockHash{return consensus.CommitCertificate{},consensus.ErrInvalidCommitCertificate}; return certificate,nil },
+			LoadCommitCertificate: func(height uint64, blockHash string) (consensus.CommitCertificate,error) { certificate,err:=driver.CommitCertificate(); if err!=nil{t.Errorf("load commit certificate at validator %d: %v",idx,err);return consensus.CommitCertificate{},err}; if certificate.Height!=height || certificate.BlockHash!=blockHash{t.Errorf("validator %d returned mismatched certificate height/hash %d/%s for %d/%s",idx,certificate.Height,certificate.BlockHash,height,blockHash);return consensus.CommitCertificate{},consensus.ErrInvalidCommitCertificate}; return certificate,nil },
 			ProcessCommitCertificate: func(certificate consensus.CommitCertificate) error {
 				if err := certificate.Verify(set); err != nil { return err }
 				if certificate.BlockHash != "network-block-1" || certificate.Height != 1 { return consensus.ErrInvalidCommitCertificate }
