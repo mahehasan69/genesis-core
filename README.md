@@ -189,3 +189,5 @@ The validator signer journal now fsyncs a canonical proposal decision before exp
 ### Consensus evidence and persistent finality archive (v5.5)
 
 The validator driver exposes durable vote evidence and commit certificates. The P2P service verifies and relays vote/proposal/timeout evidence and commit certificates, including delayed proofs checked against height-specific validator sets. The new `finality` package persists certified headers, validates trusted-anchor continuity and validator transitions, and refuses conflicting finalized blocks at an existing height. See [Consensus and Finality v5.5](docs/CONSENSUS-AND-FINALITY-v5.5.md). This is a local experimental archive, not a production fork-choice or a formal BFT proof.
+
+The `p2p.NewValidatorService` adapter wires the durable driver into the authenticated network and automatically exposes its vote, proposal, and timeout evidence plus commit-certificate loader. The application remains responsible for canonical ledger application and atomic finality archival.
