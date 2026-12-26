@@ -118,3 +118,24 @@ func TestTransactionFuzzSeeds(t *testing.T) {
 	f(1, math.MaxUint64, math.MaxUint64, math.MaxUint64, 0, make([]byte, ed25519.SignatureSize))
 	f(255, 0, 0, 1, 2, []byte{1, 2, 3})
 }
+
+
+func TestValidateBlockIsNonMutatingAcrossLedgerBackends(t *testing.T) {
+	const chainID="validate-block-parity"
+	genesis:=map[string]uint64{}
+	memory,err:=NewLedgerForChain(chainID,genesis);if err!=nil{t.Fatal(err)}
+	persistent,err:=OpenPersistentLedgerForChain(filepath.Join(t.TempDir(),"ledger.json"),chainID,genesis);if err!=nil{t.Fatal(err)}
+	bolt,err:=OpenBoltLedgerForChain(filepath.Join(t.TempDir(),"ledger.db"),chainID,genesis);if err!=nil{t.Fatal(err)}
+	defer bolt.Close()
+	backends:=[]LedgerStore{memory,persistent,bolt}
+	genesisBlock,err:=memory.BlockByHeight(0);if err!=nil{t.Fatal(err)}
+	valid:=NewBlock(1,genesisBlock.Hash,nil);valid.BaseFeePerUnit=DefaultFeePolicy().BaseFeePerUnit;valid.Hash=valid.CalculateHash()
+	invalid:=NewBlock(1,genesisBlock.Hash,[]Transaction{{}});invalid.BaseFeePerUnit=DefaultFeePolicy().BaseFeePerUnit;invalid.Hash=invalid.CalculateHash()
+	for i,backend:=range backends{
+		beforeRoot:=backend.StateRoot()
+		if err:=backend.ValidateBlock(valid);err!=nil{t.Fatalf("backend %d rejected valid block: %v",i,err)}
+		if backend.Height()!=0||backend.StateRoot()!=beforeRoot{t.Fatalf("backend %d mutated after valid preflight",i)}
+		if err:=backend.ValidateBlock(invalid);err==nil{t.Fatalf("backend %d accepted invalid execution",i)}
+		if backend.Height()!=0||backend.StateRoot()!=beforeRoot{t.Fatalf("backend %d mutated after invalid preflight",i)}
+	}
+}
