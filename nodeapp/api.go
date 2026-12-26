@@ -172,7 +172,7 @@ func (a *APIServer) handler() http.Handler {
 		var tx core.Transaction
 		dec:=json.NewDecoder(r.Body);dec.DisallowUnknownFields()
 		if err:=dec.Decode(&tx);err!=nil{http.Error(w,"invalid transaction JSON: "+err.Error(),http.StatusBadRequest);return}
-		if tx.Version!=core.TransactionVersionChainBound || tx.ChainID!=a.runtime.Config.ChainID {http.Error(w,core.ErrTransactionChainMismatch.Error(),http.StatusBadRequest);return}
+		if (tx.Version!=core.TransactionVersionChainBound && tx.Version!=core.TransactionVersionEconomic) || tx.ChainID!=a.runtime.Config.ChainID {http.Error(w,core.ErrTransactionChainMismatch.Error(),http.StatusBadRequest);return}
 		quote,err:=core.DefaultFeePolicy().Quote(tx,core.EstimateResourceUnits(tx))
 		if err!=nil{http.Error(w,err.Error(),http.StatusBadRequest);return}
 		writeJSON(w,quote)
