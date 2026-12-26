@@ -2,6 +2,7 @@ package economics
 
 import (
 	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"testing"
@@ -50,10 +51,11 @@ func TestUnjailRequiresRestoredMinimumSelfBond(t *testing.T){
 }
 
 func TestDoubleSignJailDeadlineOverflowRejectsTransition(t *testing.T){
-	state,policy,evidence,_:=slashingFixture(t)
-	state.Height=^uint64(0)-1
-	evidence.First.Height=state.Height-1
-	evidence.Second.Height=state.Height-1
-	policy.DoubleSignJailBlocks=10
-	if _,_,err:=state.SlashDoubleSigner(evidence,policy,"genesis-test",state.Height);!errors.Is(err,ErrArithmeticOverflow){t.Fatalf("jail deadline overflow error = %v",err)}
+	pub,private,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	owner:=hex.EncodeToString(pub)
+	height:=^uint64(0)-1
+	state:=NewState();state.Height=height;state.Delegations[owner]=map[string]uint64{owner:100}
+	policy:=NoIssuancePolicy();policy.DoubleSignJailBlocks=10
+	evidence:=testDoubleSignEvidence(t,"genesis-test",height-1,pub,private)
+	if _,_,err:=state.SlashDoubleSigner(evidence,policy,"genesis-test",height);!errors.Is(err,ErrArithmeticOverflow){t.Fatalf("jail deadline overflow error = %v",err)}
 }
