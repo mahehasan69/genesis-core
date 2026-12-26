@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 )
 
 var (
@@ -69,6 +70,16 @@ func (e *RoundEngine) Height() uint64 { return e.height }
 func (e *RoundEngine) Round() uint64 { return e.round }
 func (e *RoundEngine) LockedBlock() (string, uint64) { return e.lockedHash, e.lockedRound }
 func (e *RoundEngine) CommittedBlock() string { return e.committedHash }
+
+// PrevoteProof returns a defensive, canonical copy of the signed quorum that established a lock.
+func (e *RoundEngine) PrevoteProof(round uint64, blockHash string) ([]Vote, error) {
+	if blockHash == "" { return nil, ErrInvalidVote }
+	votes := votesForHash(e.prevotes[round], blockHash)
+	if ok, err := e.set.HasQuorum(votes, e.chainID, e.height, round, Prevote, blockHash); err != nil || !ok { return nil, ErrInsufficientQuorum }
+	out := make([]Vote, len(votes)); for i, vote := range votes { out[i] = cloneVote(vote) }
+	sort.Slice(out, func(i,j int) bool { return string(out[i].ValidatorPublicKey) < string(out[j].ValidatorPublicKey) })
+	return out, nil
+}
 func cloneVote(v Vote) Vote {
 	v.ValidatorPublicKey = append([]byte(nil), v.ValidatorPublicKey...)
 	v.Signature = append([]byte(nil), v.Signature...)
