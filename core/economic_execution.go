@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/hex"
+	"errors"
 		"math"
 
 	"github.com/mahehasan69/genesis-core/economics"
@@ -173,4 +174,23 @@ func (l *Ledger) EconomicStateRootForTransactions(transactions []Transaction,hei
 func (l *Ledger) EconomicStateSnapshot()economics.State{
 	if l==nil{return economics.NewState()}
 	return l.economicState.Clone()
+}
+
+func validatorSetFromEconomicState(state economics.State,policy economics.Policy)([]GenesisValidator,string,error){
+	stakes,err:=state.ValidatorStakes();if err!=nil{return nil,"",err}
+	if len(stakes)==0{return nil,"",nil}
+	selected,err:=economics.ValidatorSetFromStake(stakes,policy)
+	if errors.Is(err,economics.ErrNoEligibleValidators){return nil,"",nil}
+	if err!=nil{return nil,"",err}
+	validators:=make([]GenesisValidator,0,len(selected))
+	for _,item:=range selected{pub,decodeErr:=hex.DecodeString(item.PublicKey);if decodeErr!=nil||len(pub)!=ed25519.PublicKeySize{return nil,"",economics.ErrInvalidStake};validators=append(validators,GenesisValidator{PublicKey:pub,Power:item.Power})}
+	fingerprint,err:=CalculateValidatorSetFingerprint(validators);if err!=nil{return nil,"",err}
+	return validators,fingerprint,nil
+}
+
+// ValidatorSetForTransactions previews the deterministic stake-derived set
+// that should become active after the candidate block is committed.
+func (l *Ledger) ValidatorSetForTransactions(transactions []Transaction,height uint64)([]GenesisValidator,string,error){
+	next,_,err:=l.economicTransitionForTransactions(transactions,height);if err!=nil{return nil,"",err}
+	return validatorSetFromEconomicState(next,l.economicPolicy)
 }
