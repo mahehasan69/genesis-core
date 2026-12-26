@@ -261,6 +261,14 @@ func (p *PersistentLedger) EconomicExecutionForTransactions(transactions []Trans
 	return p.ledger.EconomicExecutionForTransactions(transactions,height)
 }
 
+// ValidatorSetForTransactions previews the deterministic post-block validator
+// set while holding the same lock used by the persistent ledger's other reads.
+func (p *PersistentLedger) ValidatorSetForTransactions(transactions []Transaction,height uint64)([]GenesisValidator,string,error){
+	p.mu.Lock();defer p.mu.Unlock()
+	if p.poisoned{return nil,"",ErrPersistentLedgerUnavailable}
+	return p.ledger.ValidatorSetForTransactions(transactions,height)
+}
+
 func (p *PersistentLedger) EconomicStateSnapshot()(economics.State,error){
 	p.mu.Lock();defer p.mu.Unlock()
 	if p.poisoned{return economics.State{},ErrPersistentLedgerUnavailable}
