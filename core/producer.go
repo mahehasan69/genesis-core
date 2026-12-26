@@ -49,8 +49,8 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 	totalBytes:=0
 	for _,tx:=range transactions {
 		if err:=tx.Verify();err!=nil{return Block{},err}
-		if tx.Action>ActionReportDoubleSign{return Block{},ErrUnsupportedTransactionAction}
-		if tx.Action!=ActionTransfer&&((tx.Action<=ActionSetCommission&&tx.Version!=TransactionVersionEconomic)||((tx.Action==ActionSubmitProposal||tx.Action==ActionVote)&&tx.Version!=TransactionVersionGovernance)||(tx.Action==ActionReportDoubleSign&&tx.Version!=TransactionVersionEvidence)||p.ChainID==""){return Block{},ErrUnsupportedTransactionAction}
+		if tx.Action>ActionUnjail{return Block{},ErrUnsupportedTransactionAction}
+		if tx.Action!=ActionTransfer&&(((tx.Action<=ActionSetCommission||tx.Action==ActionUnjail)&&tx.Version!=TransactionVersionEconomic)||((tx.Action==ActionSubmitProposal||tx.Action==ActionVote)&&tx.Version!=TransactionVersionGovernance)||(tx.Action==ActionReportDoubleSign&&tx.Version!=TransactionVersionEvidence)||p.ChainID==""){return Block{},ErrUnsupportedTransactionAction}
 		if p.ChainID != "" && ((tx.Version != TransactionVersionChainBound && tx.Version != TransactionVersionEconomic && tx.Version != TransactionVersionGovernance && tx.Version != TransactionVersionEvidence) || tx.ChainID != p.ChainID) {
 			return Block{}, ErrTransactionChainMismatch
 		}
@@ -97,7 +97,7 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 			SenderBalanceBefore:sender.Balance,SenderBalanceAfter:sender.Balance,
 			RecipientBalanceBefore:func()uint64{if tx.Action==ActionTransfer{return recipient.Balance};return 0}(),RecipientBalanceAfter:func()uint64{if tx.Action==ActionTransfer{return recipient.Balance};return 0}(),
 		}
-		if self { receipt.Code=ReceiptCodeSelfTransfer } else if tx.Action==ActionBond { receipt.Code=ReceiptCodeBond } else if tx.Action==ActionUnbond { receipt.Code=ReceiptCodeUnbond } else if tx.Action==ActionWithdraw { receipt.Code=ReceiptCodeWithdraw } else if tx.Action==ActionSetCommission { receipt.Code=ReceiptCodeSetCommission } else if tx.Action==ActionSubmitProposal { receipt.Code=ReceiptCodeProposal } else if tx.Action==ActionVote { receipt.Code=ReceiptCodeVote } else if tx.Action==ActionReportDoubleSign { receipt.Code=ReceiptCodeDoubleSignEvidence }
+		if self { receipt.Code=ReceiptCodeSelfTransfer } else if tx.Action==ActionBond { receipt.Code=ReceiptCodeBond } else if tx.Action==ActionUnbond { receipt.Code=ReceiptCodeUnbond } else if tx.Action==ActionWithdraw { receipt.Code=ReceiptCodeWithdraw } else if tx.Action==ActionSetCommission { receipt.Code=ReceiptCodeSetCommission } else if tx.Action==ActionUnjail { receipt.Code=ReceiptCodeUnjail } else if tx.Action==ActionSubmitProposal { receipt.Code=ReceiptCodeProposal } else if tx.Action==ActionVote { receipt.Code=ReceiptCodeVote } else if tx.Action==ActionReportDoubleSign { receipt.Code=ReceiptCodeDoubleSignEvidence }
 		sender.Balance-=totalDebit
 		sender.Nonce=tx.Nonce
 		if tx.Action==ActionTransfer&&!self { recipient.Balance+=tx.Amount }
