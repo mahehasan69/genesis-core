@@ -1,7 +1,6 @@
 package core
 
 import (
-	"crypto/ed25519"
 	"path/filepath"
 	"testing"
 
