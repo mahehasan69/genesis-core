@@ -24,12 +24,12 @@ func TestDoubleSignJailExcludesValidatorUntilSelfUnjailed(t *testing.T){
 	stakes,err:=state.ValidatorStakes();if err!=nil{t.Fatal(err)};if len(stakes)!=0{t.Fatalf("jailed validator remained eligible: %+v",stakes)}
 	if _,err=state.UnjailValidator(owner,pub,12,policy);!errors.Is(err,ErrJailPeriodActive){t.Fatalf("early unjail error = %v",err)}
 	if _,err=state.UnjailValidator("delegator",pub,12,policy);!errors.Is(err,ErrInvalidStake){t.Fatalf("delegator unjail error = %v",err)}
-	for state.Height<13{state,err=state.AdvanceHeight(state.Height+1);if err!=nil{t.Fatal(err)}}
+	for state.Height<14{state,err=state.AdvanceHeight(state.Height+1);if err!=nil{t.Fatal(err)}}
 	operations:=[]StakingOperation{{Owner:owner,ValidatorPublicKey:pub,Action:StakingUnjail}}
-	unjailed,_,err:=ApplyStakingBlock(state,policy,14,operations)
+	unjailed,_,err:=ApplyStakingBlock(state,policy,15,operations)
 	if err!=nil{t.Fatal(err)}
 	record=unjailed.JailedValidators[owner]
-	if record.UnjailedAtHeight!=14{t.Fatalf("unjail height not committed: %+v",record)}
+	if record.UnjailedAtHeight!=15{t.Fatalf("unjail height not committed: %+v",record)}
 	stakes,err=unjailed.ValidatorStakes();if err!=nil{t.Fatal(err)}
 	if len(stakes)!=1||string(stakes[0].PublicKey)!=string(pub){t.Fatalf("validator did not regain eligibility: %+v",stakes)}
 }
@@ -37,7 +37,7 @@ func TestDoubleSignJailExcludesValidatorUntilSelfUnjailed(t *testing.T){
 func TestUnjailRequiresRestoredMinimumSelfBond(t *testing.T){
 	state,policy,_,pub,owner:=prepareJailedValidator(t)
 	policy.MinSelfBond=50
-	for state.Height<13{next,err:=state.AdvanceHeight(state.Height+1);if err!=nil{t.Fatal(err)};state=next}
+	for state.Height<14{next,err:=state.AdvanceHeight(state.Height+1);if err!=nil{t.Fatal(err)};state=next}
 	operations:=[]StakingOperation{{Owner:owner,ValidatorPublicKey:pub,Action:StakingUnjail}}
 	if _,_,err:=ApplyStakingBlock(state,policy,14,operations);!errors.Is(err,ErrInsufficientSelfBond){t.Fatalf("underbonded unjail error = %v",err)}
 	operations=[]StakingOperation{
@@ -45,7 +45,7 @@ func TestUnjailRequiresRestoredMinimumSelfBond(t *testing.T){
 		{Owner:owner,ValidatorPublicKey:pub,Action:StakingUnjail},
 	}
 	next,_,err:=ApplyStakingBlock(state,policy,14,operations);if err!=nil{t.Fatal(err)}
-	if next.JailedValidators[owner].UnjailedAtHeight!=14{t.Fatal("validator was not unjailed after restoring minimum self-bond")}
+	if next.JailedValidators[owner].UnjailedAtHeight!=15{t.Fatal("validator was not unjailed after restoring minimum self-bond")}
 	stakes,err:=next.ValidatorStakes();if err!=nil{t.Fatal(err)}
 	if len(stakes)!=1||stakes[0].SelfBond<policy.MinSelfBond{t.Fatalf("validator eligibility not restored: %+v",stakes)}
 }
