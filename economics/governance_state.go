@@ -25,6 +25,9 @@ type Proposal struct {
 	TotalBondedSnapshot uint64 `json:"total_bonded_snapshot"`
 }
 
+const MaxGovernanceProposalPayloadBytes = 65536
+const MaxGovernanceProposals = 10000
+
 type GovernanceState struct {
 	Proposals map[string]Proposal `json:"proposals"`
 	Votes map[string]map[string]WeightedVote `json:"votes"`
@@ -44,7 +47,7 @@ func (g GovernanceState) clone()GovernanceState{
 }
 
 func (g GovernanceState) SubmitProposal(staking State,policy Policy,currentHeight uint64,proposer string,payload []byte,deposit uint64)(GovernanceState,string,BalanceChanges,error){
-	if proposer==""||len(payload)==0||policy.Validate(0)!=nil||policy.GovernanceDeposit==0{return GovernanceState{},"",BalanceChanges{},ErrInvalidGovernanceTally}
+	if proposer==""||len(payload)==0||len(payload)>MaxGovernanceProposalPayloadBytes||len(g.Proposals)>=MaxGovernanceProposals||policy.Validate(0)!=nil||policy.GovernanceDeposit==0{return GovernanceState{},"",BalanceChanges{},ErrInvalidGovernanceTally}
 	window,err:=NewProposalWindow(currentHeight,deposit,policy.GovernanceDeposit,policy.GovernanceVotingBlocks,policy.GovernanceTimelockBlocks)
 	if err!=nil{return GovernanceState{},"",BalanceChanges{},err}
 	sum:=sha256.Sum256(payload);id:=hex.EncodeToString(sum[:])
@@ -99,7 +102,7 @@ func (g GovernanceState) Validate()error{
 		sum:=sha256.Sum256(proposal.Payload)
 		snapshot,hasSnapshot:=g.VotingPowerSnapshots[id]
 		if !hasSnapshot||len(snapshot)==0{return ErrInvalidGovernanceTally}
-		if id==""||id!=proposal.ID||id!=proposal.PayloadHash||hex.EncodeToString(sum[:])!=id||proposal.Proposer==""||len(proposal.Payload)==0||
+		if id==""||id!=proposal.ID||id!=proposal.PayloadHash||hex.EncodeToString(sum[:])!=id||proposal.Proposer==""||len(proposal.Payload)==0||len(proposal.Payload)>MaxGovernanceProposalPayloadBytes||
 			proposal.Deposit==0||proposal.Window.Deposit!=proposal.Deposit||proposal.TotalBondedSnapshot==0||proposal.Window.StartHeight==0||proposal.Window.EndHeight<proposal.Window.StartHeight||
 			proposal.Window.ActivationHeight<proposal.Window.EndHeight||proposal.Status<ProposalVoting||proposal.Status>ProposalActivated{return ErrInvalidGovernanceTally}
 		for voter,vote:=range g.Votes[id]{if voter==""||vote.Voter!=voter||vote.Power==0||vote.Power!=g.VotingPowerSnapshots[id][voter]||vote.Height<proposal.Window.StartHeight||vote.Height>proposal.Window.EndHeight||vote.Option<VoteYes||vote.Option>VoteAbstain{return ErrInvalidGovernanceTally}}
