@@ -62,7 +62,7 @@ func TestGovernanceProposalWindowAndOverflow(t *testing.T){
 
 func TestEconomicSupplyReconcilesEveryCompartment(t *testing.T){
 	if err:=CheckEconomicSupply(1000,101,0,990,100,0,11,1200);err!=nil{t.Fatalf("valid supply rejected: %v",err)}
-	if err:=CheckEconomicSupply(1000,101,4,900,80,10,107,1200);err==nil{t.Fatal("unbalanced economic supply accepted")}
+	if err:=CheckEconomicSupply(1000,101,4,900,80,10,106,1200);err==nil{t.Fatal("unbalanced economic supply accepted")}
 	if err:=CheckEconomicSupply(1000,300,0,900,100,0,300,1200);err!=ErrMaximumSupplyExceeded{t.Fatalf("expected max supply error, got %v",err)}
 	if err:=CheckEconomicSupply(math.MaxUint64,1,0,0,0,0,0,0);err!=ErrArithmeticOverflow{t.Fatalf("expected overflow, got %v",err)}
 }
