@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mahehasan69/genesis-core/economics"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -48,6 +49,7 @@ type LedgerStore interface {
 	Height() uint64
 	EconomicStateRoot() string
 	EconomicStateRootForTransactions([]Transaction,uint64)(string,error)
+	EconomicStateSnapshot()(economics.State,error)
 	StateRoot() string
 	BlockByHeight(uint64) (Block,error)
 	BlocksRange(uint64,uint64) ([]Block,error)
@@ -296,6 +298,11 @@ func (p *BoltLedger) EconomicStateRootForTransactions(transactions []Transaction
 	p.mu.Lock();defer p.mu.Unlock()
 	if err:=p.available();err!=nil{return "",err}
 	return p.ledger.EconomicStateRootForTransactions(transactions,height)
+}
+func (p *BoltLedger) EconomicStateSnapshot()(economics.State,error){
+	p.mu.Lock();defer p.mu.Unlock()
+	if err:=p.available();err!=nil{return economics.State{},err}
+	return p.ledger.EconomicStateSnapshot(),nil
 }
 func (p *BoltLedger) Height() uint64 {
 	p.mu.Lock();defer p.mu.Unlock()
