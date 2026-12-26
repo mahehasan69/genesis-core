@@ -733,7 +733,9 @@ func TestValidatorAutomaticallyRelaysDetectedVoteEquivocation(t *testing.T) {
 	nodes:=make([]*Node,3);services:=make([]*Service,3)
 	received:=make(chan consensus.EquivocationEvidence,1)
 	for i:=range nodes{
-		_,transport:=keyPair(t);node,err:=NewNode(chainID,transport,nil);if err!=nil{t.Fatal(err)}
+		transport:=ed25519.PrivateKey(nil)
+		if i==0 { transport=keys[1] } else { _,transport=keyPair(t) }
+		node,err:=NewNode(chainID,transport,nil);if err!=nil{t.Fatal(err)}
 		nodes[i]=node;cfg:=ServiceConfig{Node:node,Validators:set}
 		if i==1{
 			cfg.ProcessVote=func(consensus.Vote)(*consensus.Vote,consensus.Action,error){return nil,consensus.Action{},consensus.ErrEquivocation}
