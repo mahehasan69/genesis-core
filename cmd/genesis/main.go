@@ -54,6 +54,9 @@ func run(args []string) error {
 	case "blocks": return blocksCommand(args[1:])
 	case "wallet": return createWallet(args[1:])
 	case "transfer": return transfer(args[1:])
+	case "bond": return stakingAction(args[1:],core.ActionBond)
+	case "unbond": return stakingAction(args[1:],core.ActionUnbond)
+	case "withdraw": return stakingAction(args[1:],core.ActionWithdraw)
 	case "help","-h","--help": usage();return nil
 	default: usage();return fmt.Errorf("unknown command %q",args[0])
 	}
@@ -61,7 +64,7 @@ func run(args []string) error {
 
 func usage() {
 	fmt.Println("Genesis Core — experimental local node")
-	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, economics, account, proof, tx-proof, receipt-proof, verify-headers, verify-finality, block, block-header, blocks, transaction, receipt, block-summary, wallet, transfer")
+	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, economics, account, proof, tx-proof, receipt-proof, verify-headers, verify-finality, block, block-header, blocks, transaction, receipt, block-summary, wallet, transfer, bond, unbond, withdraw")
 	fmt.Println("Use 'genesis <command> -h' for command flags.")
 }
 
@@ -339,6 +342,56 @@ func transfer(args []string) error {
 		return fmt.Errorf("insufficient balance: transfer plus estimated fee requires %d; account has %d",requiredBalance,accountResponse.Account.Balance)
 	}
 	fmt.Printf("Chain: %s\nNonce: %d\nTransfer: %d\nEstimated fee: %d\nTransaction ID: %s\n",*chainID,*nonce,*amount,quote.EstimatedFee,tx.ID())
+	return requestJSON(baseURL+"/tx",http.MethodPost,body,os.Stdout)
+}
+
+
+func stakingAction(args []string, action core.TransactionAction) error {
+	command := map[core.TransactionAction]string{core.ActionBond:"bond",core.ActionUnbond:"unbond",core.ActionWithdraw:"withdraw"}[action]
+	if command=="" { return errors.New("unsupported staking action") }
+	fs:=flag.NewFlagSet(command,flag.ContinueOnError)
+	keyPath:=fs.String("key-file","wallet.key","encrypted wallet file")
+	passwordEnv:=fs.String("password-env","GENESIS_WALLET_PASSWORD","environment variable containing the wallet password")
+	validatorText:=fs.String("validator","","validator public key in lowercase hex")
+	amount:=fs.Uint64("amount",0,"staking amount")
+	nonce:=fs.Uint64("nonce",0,"next sender nonce")
+	chainID:=fs.String("chain-id","","transaction signing chain identifier; empty reads the node's chain ID")
+	feeCap:=fs.Uint64("fee-cap",1000,"maximum fee per resource unit")
+	tip:=fs.Uint64("tip",0,"priority tip per resource unit")
+	api:=fs.String("api","http://127.0.0.1:8545","node HTTP API base URL")
+	if err:=fs.Parse(args);err!=nil{return err}
+	if *amount==0{return errors.New("positive amount is required")}
+	if err:=validatePublicKeyHex(*validatorText);err!=nil{return fmt.Errorf("--validator %w",err)}
+	validator,_:=hex.DecodeString(*validatorText)
+	keyText,err:=os.ReadFile(*keyPath);if err!=nil{return err}
+	password,err:=passwordFromEnv(*passwordEnv);if err!=nil{return err}
+	privateKey,err:=decryptWallet(keyText,password);if err!=nil{return err}
+	defer wipeBytes(privateKey)
+	baseURL:=strings.TrimRight(*api,"/")
+	if *chainID=="" {
+		var status struct{ChainID string \x60json:"chain_id"\x60}
+		if err=apiJSON(baseURL+"/status",http.MethodGet,nil,&status);err!=nil{return err}
+		if status.ChainID==""{return errors.New("node returned an empty chain ID")}
+		*chainID=status.ChainID
+	}
+	publicKey:=privateKey.Public().(ed25519.PublicKey)
+	var accountResponse struct{Account struct{Balance uint64 \x60json:"balance"\x60;Nonce uint64 \x60json:"nonce"\x60} \x60json:"account"\x60}
+	if err=apiJSON(baseURL+"/account?address="+hex.EncodeToString(publicKey),http.MethodGet,nil,&accountResponse);err!=nil{return err}
+	if accountResponse.Account.Nonce==^uint64(0){return errors.New("account nonce is exhausted")}
+	expectedNonce:=accountResponse.Account.Nonce+1
+	if *nonce==0{*nonce=expectedNonce}else if *nonce!=expectedNonce{return fmt.Errorf("provided nonce %d is stale or out of order; node expects %d",*nonce,expectedNonce)}
+	tx:=core.Transaction{Recipient:validator,Amount:*amount,Nonce:*nonce}
+	if err=tx.SignEconomicForChain(privateKey,*chainID,action,*feeCap,*tip);err!=nil{return err}
+	body,err:=json.Marshal(tx);if err!=nil{return err}
+	var quote core.FeeQuote
+	if err=apiJSON(baseURL+"/fee-quote",http.MethodPost,body,&quote);err!=nil{return err}
+	required:=quote.EstimatedFee
+	if action==core.ActionBond {
+		if ^uint64(0)-required<*amount{return errors.New("bond amount plus estimated fee overflows uint64")}
+		required+=*amount
+	}
+	if accountResponse.Account.Balance<required{return fmt.Errorf("insufficient liquid balance: this action requires %d including fee; account has %d",required,accountResponse.Account.Balance)}
+	fmt.Printf("Chain: %s\nAction: %s\nValidator: %s\nNonce: %d\nAmount: %d\nEstimated fee: %d\nTransaction ID: %s\n",*chainID,command,*validatorText,*nonce,*amount,quote.EstimatedFee,tx.ID())
 	return requestJSON(baseURL+"/tx",http.MethodPost,body,os.Stdout)
 }
 
