@@ -277,13 +277,14 @@ func TestGovernanceProposalVotingAndActivationAreCanonicalBlockState(t *testing.
 	if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
 	state:=ledger.EconomicStateSnapshot()
 	if state.Governance.Proposals[proposalID].Status!=economics.ProposalPassed{t.Fatalf("proposal did not finalize from block height: %+v",state.Governance.Proposals[proposalID])}
-	if ledger.Account(AccountID(alicePub)).Balance>=9_900{t.Fatal("passed proposal deposit refunded before timelock")}
+	balanceBeforeActivation:=ledger.Account(AccountID(alicePub)).Balance
+	if balanceBeforeActivation>=9_900{t.Fatal("passed proposal deposit refunded before timelock")}
 
 	block,err=producer.Produce(nil,5);if err!=nil{t.Fatal(err)}
 	if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
 	state=ledger.EconomicStateSnapshot()
 	if state.Governance.Proposals[proposalID].Status!=economics.ProposalActivated{t.Fatalf("proposal did not activate at committed timelock: %+v",state.Governance.Proposals[proposalID])}
-	if ledger.Account(AccountID(alicePub)).Balance<=9_800{t.Fatal("proposal deposit was not refunded after activation")}
+	if got:=ledger.Account(AccountID(alicePub)).Balance;got!=balanceBeforeActivation+10{t.Fatalf("proposal deposit refund mismatch: got %d want %d",got,balanceBeforeActivation+10)}
 	if ledger.Blocks()[5].Header().EconomicStateRoot!=ledger.EconomicStateRoot(){t.Fatal("block header does not commit canonical governance state")}
 }
 
