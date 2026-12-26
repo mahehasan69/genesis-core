@@ -73,6 +73,8 @@ type ServiceConfig struct {
 	LoadValidatorSetState func() (*consensus.ValidatorSet, uint64, error)
 	// PersistValidatorTransitionAck durably records a peer acknowledgement before it is exposed.
 	PersistValidatorTransitionAck func(peerID string, headerHeight uint64, fingerprint string) error
+	// LoadValidatorTransitionAcks restores acknowledgements previously persisted by the application.
+	LoadValidatorTransitionAcks func() ([]ValidatorTransitionAckRecord, error)
 	BlocksFrom func(uint64, int) ([]core.Block, error)
 	ApplySyncedBlock func(core.Block) error
 	// SyncAnchor returns the next expected height and its parent hash before a batch is applied.
@@ -93,6 +95,14 @@ type ValidatorSetTransitionRecord struct {
 	Header core.BlockHeader `json:"header"`
 	Certificate consensus.CommitCertificate `json:"certificate"`
 	Transition consensus.ValidatorSetTransition `json:"transition"`
+}
+
+// ValidatorTransitionAckRecord is an application-persisted acknowledgement that can be
+// restored after a service restart. The loader is trusted durable application storage.
+type ValidatorTransitionAckRecord struct {
+	PeerID string `json:"peer_id"`
+	HeaderHeight uint64 `json:"header_height"`
+	ValidatorSetFingerprint string `json:"validator_set_fingerprint"`
 }
 
 // validValidatorTransitionRecords accepts sparse but strictly increasing transition heights.
@@ -152,6 +162,17 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 		activeValidators, lastTransitionHeight = loaded, height
 	}
 	s := &Service{cfg:cfg, seen:make(map[string]struct{}), order:make([]string,0,cfg.SeenLimit), activeValidators:activeValidators, lastTransitionHeight:lastTransitionHeight, transitionAcks:make(map[uint64]map[string]struct{})}
+	if cfg.LoadValidatorTransitionAcks != nil {
+		records, err := cfg.LoadValidatorTransitionAcks()
+		if err != nil { return nil, fmt.Errorf("load validator transition acknowledgements: %w", err) }
+		for _, record := range records {
+			if record.PeerID == "" || record.HeaderHeight == 0 || record.ValidatorSetFingerprint == "" {
+				return nil, errors.New("loaded validator transition acknowledgement is invalid")
+			}
+			if s.transitionAcks[record.HeaderHeight] == nil { s.transitionAcks[record.HeaderHeight] = make(map[string]struct{}) }
+			s.transitionAcks[record.HeaderHeight][record.PeerID] = struct{}{}
+		}
+	}
 	// Replace the node's application handler before it is started or connected.
 	cfg.Node.mu.Lock()
 	if cfg.Node.listener != nil || len(cfg.Node.peers) != 0 {
@@ -262,10 +283,10 @@ func (s *Service) handle(m Message) {
 		s.transitionMu.Lock()
 		active := s.validatorSet()
 		if active != nil && ack.HeaderHeight == s.lastTransitionHeight && ack.ValidatorSetFingerprint == active.Fingerprint() {
-			persisted := s.cfg.PersistValidatorTransitionAck == nil || s.cfg.PersistValidatorTransitionAck(m.From, ack.HeaderHeight, ack.ValidatorSetFingerprint) == nil
-			if persisted {
-				if s.transitionAcks[ack.HeaderHeight] == nil { s.transitionAcks[ack.HeaderHeight] = make(map[string]struct{}) }
-				s.transitionAcks[ack.HeaderHeight][m.From] = struct{}{}
+			if s.transitionAcks[ack.HeaderHeight] == nil { s.transitionAcks[ack.HeaderHeight] = make(map[string]struct{}) }
+			if _, alreadyRecorded := s.transitionAcks[ack.HeaderHeight][m.From]; !alreadyRecorded {
+				persisted := s.cfg.PersistValidatorTransitionAck == nil || s.cfg.PersistValidatorTransitionAck(m.From, ack.HeaderHeight, ack.ValidatorSetFingerprint) == nil
+				if persisted { s.transitionAcks[ack.HeaderHeight][m.From] = struct{}{} }
 			}
 		}
 		s.transitionMu.Unlock()
