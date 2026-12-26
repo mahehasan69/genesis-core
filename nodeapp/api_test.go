@@ -4,6 +4,7 @@ import (
 	"context"
 	"bytes"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -213,4 +214,42 @@ func TestEconomicStatusReportsCanonicalStakingAfterBlockExecution(t *testing.T) 
 	state,err:=ledger.EconomicStateSnapshot();if err!=nil{t.Fatal(err)}
 	root,err:=state.Root();if err!=nil{t.Fatal(err)}
 	if response["staking_root"]!=root{t.Fatal("API staking root does not match canonical ledger state")}
+}
+
+func TestCanonicalGovernanceProposalQueryEndpoints(t *testing.T) {
+	ownerPub,ownerPriv,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	chainID:="governance-query-test"
+	policy:=economics.NoIssuancePolicy()
+	policy.GovernanceDeposit=10
+	policy.GovernanceVotingBlocks=1
+	policy.GovernanceQuorumPPM=1_000_000
+	policy.GovernancePassPPM=1_000_000
+	policy.GovernanceTimelockBlocks=1
+	ledger,err:=core.OpenBoltLedgerForGenesisWithEconomicPolicy(filepath.Join(t.TempDir(),"ledger.db"),chainID,"",map[string]uint64{core.AccountID(ownerPub):10_000},policy)
+	if err!=nil{t.Fatal(err)}
+	defer ledger.Close()
+	producer:=core.BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:ownerPub,FeePolicy:core.DefaultFeePolicy()}
+	bond:=core.Transaction{Recipient:ownerPub,Amount:100,Nonce:1}
+	if err:=bond.SignEconomicForChain(ownerPriv,chainID,core.ActionBond,1000,0);err!=nil{t.Fatal(err)}
+	block,err:=producer.Produce([]core.Transaction{bond},1);if err!=nil{t.Fatal(err)}
+	if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
+	payload:=[]byte("max-validators=50")
+	proposal:=core.Transaction{Nonce:2}
+	if err:=proposal.SignGovernanceForChain(ownerPriv,chainID,core.ActionSubmitProposal,ownerPub,10,payload,1000,0);err!=nil{t.Fatal(err)}
+	block,err=producer.Produce([]core.Transaction{proposal},2);if err!=nil{t.Fatal(err)}
+	if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
+	sum:=sha256.Sum256(payload);id:=hex.EncodeToString(sum[:])
+	api:=NewAPIServer(&Runtime{Ledger:ledger,Config:Config{ChainID:chainID}})
+	listRecorder:=httptest.NewRecorder()
+	api.handler().ServeHTTP(listRecorder,httptest.NewRequest(http.MethodGet,"/governance/proposals",nil))
+	if listRecorder.Code!=http.StatusOK{t.Fatalf("proposal list returned %d: %s",listRecorder.Code,listRecorder.Body.String())}
+	var list struct{Proposals []economics.Proposal `json:"proposals"`;GovernanceRoot string `json:"governance_root"`}
+	if err:=json.Unmarshal(listRecorder.Body.Bytes(),&list);err!=nil{t.Fatal(err)}
+	if len(list.Proposals)!=1||list.Proposals[0].ID!=id||list.GovernanceRoot==""{t.Fatalf("unexpected canonical proposal list: %+v",list)}
+	detailRecorder:=httptest.NewRecorder()
+	api.handler().ServeHTTP(detailRecorder,httptest.NewRequest(http.MethodGet,"/governance/proposal?id="+id,nil))
+	if detailRecorder.Code!=http.StatusOK{t.Fatalf("proposal detail returned %d: %s",detailRecorder.Code,detailRecorder.Body.String())}
+	var detail struct{Proposal economics.Proposal `json:"proposal"`;GovernanceRoot string `json:"governance_root"`}
+	if err:=json.Unmarshal(detailRecorder.Body.Bytes(),&detail);err!=nil{t.Fatal(err)}
+	if detail.Proposal.ID!=id||string(detail.Proposal.Payload)!=string(payload)||detail.GovernanceRoot!=list.GovernanceRoot{t.Fatalf("unexpected canonical proposal detail: %+v",detail)}
 }
