@@ -59,3 +59,11 @@ func TestSupplyInvariantAndCap(t *testing.T){
 	if err:=CheckSupply(1000,101,0,1101,1100);err==nil{t.Fatal("maximum supply exceeded")}
 	if err:=CheckSupply(^uint64(0),1,0,0,0);err==nil{t.Fatal("supply arithmetic overflow accepted")}
 }
+
+func TestValidatorSelectionRejectsAggregateStakeOverflow(t *testing.T){
+	p:=NoIssuancePolicy()
+	a:=make([]byte,32);a[0]=1
+	b:=make([]byte,32);b[0]=2
+	_,_,err:=ValidatorSetFromStake([]ValidatorStake{{PublicKey:a,SelfBond:1,TotalBonded:^uint64(0)},{PublicKey:b,SelfBond:1,TotalBonded:1}},p)
+	if err!=ErrArithmeticOverflow{t.Fatalf("expected aggregate stake overflow, got %v",err)}
+}
