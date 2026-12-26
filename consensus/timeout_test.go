@@ -3,6 +3,7 @@ package consensus
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"math"
 	"path/filepath"
 	"testing"
 )
@@ -356,4 +357,18 @@ func TestApplyTimeoutCertificateConflictIsAtomic(t *testing.T) {
 	if got:=len(engine.timeouts[0]);got!=1{t.Fatalf("failed certificate partially merged %d messages, want original 1",got)}
 	if engine.Round()!=0{t.Fatalf("failed certificate advanced round to %d",engine.Round())}
 	if _,ok:=engine.timeoutCertificates[0];ok{t.Fatal("failed certificate was published")}
+}
+
+
+func TestAddTimeoutAtMaximumRoundDoesNotMutateEngine(t *testing.T) {
+	keys,set:=timeoutFixture(t,4)
+	engine,err:=NewRoundEngine("timeout-test",7,set)
+	if err!=nil{t.Fatal(err)}
+	engine.round=math.MaxUint64
+	message:=signedTimeout(t,keys[0],math.MaxUint64)
+	if _,_,err:=engine.AddTimeout(message);err!=ErrRoundNotIncreasing{
+		t.Fatalf("maximum round should reject timeout advancement, got %v",err)
+	}
+	if len(engine.timeouts[math.MaxUint64])!=0{t.Fatal("maximum-round rejection mutated timeout journal")}
+	if engine.Round()!=math.MaxUint64{t.Fatal("maximum-round rejection changed current round")}
 }
