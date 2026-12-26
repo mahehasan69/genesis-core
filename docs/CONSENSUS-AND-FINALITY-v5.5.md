@@ -1,0 +1,35 @@
+# Consensus Evidence and Finality Archive — v5.5
+
+## Network evidence
+
+Vote equivocation evidence now has an independent verifier. Both signed votes must be valid under the same chain, height, round, step and validator identity, and must contain conflicting block hashes. The validator driver exposes its durable vote-evidence journal. The P2P service can automatically relay newly detected evidence and independently verifies evidence received from peers.
+
+## Commit-certificate dissemination
+
+The validator driver exposes the durable commit certificate reconstructed from its signed precommit journal. The P2P service can broadcast and verify certificates, hand verified certificates to an application archive, and automatically disseminate a certificate after a local commit when configured with a certificate loader.
+
+A height-specific validator-set resolver is available for delayed certificates and evidence. This matters after validator-set activation: a certificate for an older height must be checked against the validator set that was active at that height, not today's set.
+
+## Persistent finality archive
+
+The new `finality` package stores proof-carrying finalized headers. It verifies the entire trusted-anchor chain, including commit certificates and authorized validator-set transitions, before accepting an append. It uses checksummed JSON, strict decoding, atomic replacement, file and directory sync, and private file permissions.
+
+The archive:
+- accepts only the next sequential height;
+- treats an exact certificate retry as idempotent;
+- rejects a different finalized block at an already-used height;
+- validates all entries again on restart;
+- returns defensive copies for reads;
+- rejects corrupted state and a mismatched trust anchor.
+
+This provides a local finalized-history archive and refuses conflicting certified tips. It is not an automatic fork-choice algorithm for unfinalized competing branches.
+
+## Safety tests
+
+Weighted quorum tests now exhaustively check that any two strict greater-than-two-thirds quorums intersect in more than one-third of total voting power, and that this intersection cannot consist only of a Byzantine subset with at most one-third power. Network tests cover evidence relay, finality-certificate dissemination and delayed certificates under historical validator sets.
+
+## Operational limits
+
+The archive is single-process and currently stores the full finalized history. It has no pruning, replication protocol, or schema migration. Validator-set history must be supplied by the application. A quorum certificate proves the signatures and voting power under a trusted validator set; it does not replace formal protocol analysis, independent implementation review, adversarial network simulation, or external security audit.
+
+Genesis remains experimental and must not secure public funds yet.
