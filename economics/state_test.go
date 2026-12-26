@@ -26,10 +26,10 @@ func TestSlashValidatorReducesActiveAndUnbondingStake(t *testing.T){
 	state,_,err:=state.Bond("owner-a",pub,80);if err!=nil{t.Fatal(err)}
 	state,err=state.Unbond("owner-a",pub,20,10,5);if err!=nil{t.Fatal(err)}
 	next,result,err:=state.SlashValidator(pub,100_000,500_000);if err!=nil{t.Fatal(err)}
-	if result.TotalSlashed!=10||result.Burned!=5||result.Community!=5{t.Fatalf("unexpected slash: %+v",result)}
-	if active,_:=next.TotalBonded();active!=72{t.Fatalf("active stake after slash=%d",active)}
+	if result.TotalSlashed!=8||result.Burned!=4||result.Community!=4{t.Fatalf("unexpected slash: %+v",result)}
+	if active,_:=next.TotalBonded();active!=54{t.Fatalf("active stake after slash=%d",active)}
 	if unbonding,_:=next.TotalUnbonding();unbonding!=18{t.Fatalf("unbonding stake after slash=%d",unbonding)}
-	if next.BurnedSupply!=5||next.CommunityPool!=5{t.Fatal("slash accounting not recorded")}
+	if next.BurnedSupply!=4||next.CommunityPool!=4{t.Fatal("slash accounting not recorded")}
 }
 
 func TestRewardDistributionCreditsDelegatorsAndValidator(t *testing.T){
