@@ -1,7 +1,9 @@
 package economics
 
-import "testing"
+import (
+	"testing"
 	"encoding/hex"
+)
 
 func TestPolicyValidationAndNoIssuanceDefaults(t *testing.T){
 	p:=NoIssuancePolicy()
