@@ -3,6 +3,7 @@ package mempool
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"testing"
 	"path/filepath"
@@ -56,4 +57,16 @@ func TestPersistentPoolRejectsCorruptState(t *testing.T) {
 	path:=filepath.Join(t.TempDir(),"pending.json")
 	if err:=os.WriteFile(path,[]byte("{broken"),0600);err!=nil{t.Fatal(err)}
 	if _,err:=Open(path,8,nil);err==nil{t.Fatal("expected corrupt pool state to fail closed")}
+}
+
+
+func TestPersistentPoolRejectsUnintegratedEconomicAction(t *testing.T){
+	_,sender,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	validator,_,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	tx:=core.Transaction{Recipient:validator,Amount:10,Nonce:1}
+	if err:=tx.SignEconomicForChain(sender,"genesis-test",core.ActionBond,1000,0);err!=nil{t.Fatal(err)}
+	data,err:=json.Marshal([]core.Transaction{tx});if err!=nil{t.Fatal(err)}
+	path:=filepath.Join(t.TempDir(),"pending.json")
+	if err=os.WriteFile(path,data,0600);err!=nil{t.Fatal(err)}
+	if _,err=Open(path,8,nil);!errors.Is(err,ErrRejected){t.Fatalf("unsupported economic action restored from mempool: %v",err)}
 }
