@@ -4,6 +4,8 @@ import (
 	"crypto/ed25519"
 	"path/filepath"
 	"testing"
+
+	"github.com/mahehasan69/genesis-core/economics"
 )
 
 func economicTestKeys(t *testing.T)(ed25519.PublicKey,ed25519.PrivateKey,ed25519.PublicKey,ed25519.PrivateKey){
