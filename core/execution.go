@@ -3,6 +3,8 @@ package core
 import (
 	"errors"
 	"math"
+
+	"github.com/mahehasan69/genesis-core/economics"
 )
 
 var (
@@ -68,6 +70,9 @@ type SupplySummary struct {
 	CirculatingSupply uint64 `json:"circulating_supply"`
 	BurnedSupply uint64 `json:"burned_supply"`
 	MintedSupply uint64 `json:"minted_supply"`
+	BondedSupply uint64 `json:"bonded_supply"`
+	UnbondingSupply uint64 `json:"unbonding_supply"`
+	CommunityPool uint64 `json:"community_pool"`
 	InvariantValid bool `json:"invariant_valid"`
 }
 
@@ -77,18 +82,33 @@ func (l *Ledger) SupplySummary() (SupplySummary, error) {
 		if math.MaxUint64-summary.InitialSupply < balance { return SupplySummary{}, ErrSupplyOverflow }
 		summary.InitialSupply += balance
 	}
+	var liquid uint64
 	for _, account := range l.accounts {
-		if math.MaxUint64-summary.CirculatingSupply < account.Balance { return SupplySummary{}, ErrSupplyOverflow }
-		summary.CirculatingSupply += account.Balance
+		if math.MaxUint64-liquid < account.Balance { return SupplySummary{}, ErrSupplyOverflow }
+		liquid += account.Balance
 	}
 	for _, receipt := range l.receipts {
 		if math.MaxUint64-summary.BurnedSupply < receipt.BaseFeeBurned { return SupplySummary{}, ErrSupplyOverflow }
 		summary.BurnedSupply += receipt.BaseFeeBurned
 	}
-	if math.MaxUint64-summary.CirculatingSupply < summary.BurnedSupply { return SupplySummary{}, ErrSupplyOverflow }
-	summary.InvariantValid = summary.CirculatingSupply+summary.BurnedSupply == summary.InitialSupply+summary.MintedSupply
-	if !summary.InvariantValid { return summary, ErrSupplyInvariant }
-	return summary, nil
+	var err error
+	summary.BondedSupply,err=l.economicState.TotalBonded();if err!=nil{return SupplySummary{},ErrSupplyOverflow}
+	summary.UnbondingSupply,err=l.economicState.TotalUnbonding();if err!=nil{return SupplySummary{},ErrSupplyOverflow}
+	summary.MintedSupply=l.economicState.MintedSupply
+	summary.CommunityPool=l.economicState.CommunityPool
+	if math.MaxUint64-summary.BurnedSupply<l.economicState.BurnedSupply{return SupplySummary{},ErrSupplyOverflow}
+	summary.BurnedSupply+=l.economicState.BurnedSupply
+	if math.MaxUint64-liquid<summary.BondedSupply||math.MaxUint64-(liquid+summary.BondedSupply)<summary.UnbondingSupply{return SupplySummary{},ErrSupplyOverflow}
+	summary.CirculatingSupply=liquid+summary.BondedSupply+summary.UnbondingSupply
+	if math.MaxUint64-summary.CirculatingSupply<summary.CommunityPool{return SupplySummary{},ErrSupplyOverflow}
+	summary.CirculatingSupply+=summary.CommunityPool
+	if err=economics.CheckEconomicSupply(summary.InitialSupply,summary.MintedSupply,summary.BurnedSupply,liquid,
+		summary.BondedSupply,summary.UnbondingSupply,summary.CommunityPool,l.economicPolicy.MaxSupply);err!=nil{
+		if err==economics.ErrArithmeticOverflow{return SupplySummary{},ErrSupplyOverflow}
+		return summary,ErrSupplyInvariant
+	}
+	summary.InvariantValid=true
+	return summary,nil
 }
 
 func executionUnits(selfTransfer bool) uint64 {
