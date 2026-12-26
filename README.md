@@ -199,3 +199,8 @@ The finality path runs non-mutating ledger execution validation on a private sta
 The standard adapter rejects mismatched transport/consensus identities and supports application-owned validator-transition persistence and recovery callbacks.
 
 The consensus threat model, safety assumptions, liveness boundaries and remaining formal-review work are documented in [Consensus Threat Model v5.6](docs/CONSENSUS-THREAT-MODEL-v5.6.md). This is an engineering argument, not a formal proof or external audit.
+
+
+### Configurable economic framework (v6.0)
+
+The experimental `economics` package adds configurable policy validation, stake-based validator selection, bond/unbond/withdraw state transitions, proportional slashing, reward/commission distribution, weighted governance tallying and supply checks. These primitives are not yet encoded in canonical transactions or block state; see [Economic Framework v6.0](docs/ECONOMIC-FRAMEWORK-v6.0.md) for the remaining integration work. No public tokenomics values have been fixed.
