@@ -254,10 +254,10 @@ func TestInitCLIConfiguresEconomicPolicyAndGenesisFingerprint(t *testing.T){
 	dir:=t.TempDir()
 	configPath:=filepath.Join(dir,"genesis.json")
 	dataDir:=filepath.Join(dir,"node")
-	args:=[]string{"--config",configPath,"--data-dir",dataDir,"--chain-id","cli-economics-test","--max-supply","1000000","--block-reward","5","--community-tax-ppm","100000","--max-commission-ppm","200000","--unbonding-blocks","50","--governance-deposit","10","--governance-voting-blocks","20","--governance-quorum-ppm","500000","--governance-pass-ppm","600000","--governance-timelock-blocks","5"}
+	args:=[]string{"--config",configPath,"--data-dir",dataDir,"--chain-id","cli-economics-test","--max-supply","1000000","--block-reward","5","--community-tax-ppm","100000","--max-commission-ppm","200000","--unbonding-blocks","50","--governance-deposit","10","--governance-voting-blocks","20","--governance-quorum-ppm","500000","--governance-pass-ppm","600000","--governance-timelock-blocks","5","--double-sign-jail-blocks","100"}
 	if err:=initNode(args);err!=nil{t.Fatal(err)}
 	cfg,err:=nodeapp.Load(configPath);if err!=nil{t.Fatal(err)}
-	if cfg.EconomicPolicy.BlockReward!=5||cfg.EconomicPolicy.MaxSupply!=1000000||cfg.EconomicPolicy.CommunityTaxPPM!=100000||cfg.EconomicPolicy.UnbondingBlocks!=50||cfg.EconomicPolicy.GovernanceDeposit!=10{t.Fatalf("CLI economic policy was not saved: %+v",cfg.EconomicPolicy)}
+	if cfg.EconomicPolicy.BlockReward!=5||cfg.EconomicPolicy.MaxSupply!=1000000||cfg.EconomicPolicy.CommunityTaxPPM!=100000||cfg.EconomicPolicy.UnbondingBlocks!=50||cfg.EconomicPolicy.GovernanceDeposit!=10||cfg.EconomicPolicy.DoubleSignJailBlocks!=100{t.Fatalf("CLI economic policy was not saved: %+v",cfg.EconomicPolicy)}
 }
 
 func TestInitCLIRejectsEconomicPolicyIntegerOverflow(t *testing.T){
