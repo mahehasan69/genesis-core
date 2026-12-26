@@ -56,7 +56,7 @@ transition as the governance state update.
 
 ## Operator CLI
 
-- Submit: `genesis proposal --payload "parameter=value" --deposit 10`
+- Submit: `genesis proposal --payload "parameter=value"` (the node supplies the genesis-required deposit; `--deposit` can override it)
 - Vote: `genesis vote --proposal-id <64-char-hex> --option yes|no|abstain`
 
 Both commands use the encrypted wallet, fetch the next nonce and fee quote,
