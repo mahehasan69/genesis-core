@@ -83,11 +83,15 @@ func TestBlockProducerCommitsNextValidatorSetFingerprint(t *testing.T) {
 }
 
 
-func TestBlockProducerRejectsUnintegratedEconomicActions(t *testing.T){
+func TestBlockProducerBuildsCanonicalEconomicAction(t *testing.T){
 	pub,priv,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
 	validator,_,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
-	ledger,err:=NewLedgerForChain("genesis-test",map[string]uint64{AccountID(pub):100});if err!=nil{t.Fatal(err)}
+	ledger,err:=NewLedgerForChain("genesis-test",map[string]uint64{AccountID(pub):1000});if err!=nil{t.Fatal(err)}
 	tx:=Transaction{Recipient:validator,Amount:10,Nonce:1}
 	if err:=tx.SignEconomicForChain(priv,"genesis-test",ActionBond,1000,0);err!=nil{t.Fatal(err)}
-	if _,err:=(BlockProducer{Ledger:ledger,ChainID:"genesis-test",FeePolicy:DefaultFeePolicy()}).Produce([]Transaction{tx},1);err!=ErrUnsupportedTransactionAction{t.Fatalf("unintegrated bond action was not rejected: %v",err)}
+	block,err:=(BlockProducer{Ledger:ledger,ChainID:"genesis-test",ProducerPublicKey:pub,FeePolicy:DefaultFeePolicy()}).Produce([]Transaction{tx},1)
+	if err!=nil{t.Fatalf("integrated bond action rejected: %v",err)}
+	if block.EconomicStateRoot==ledger.EconomicStateRoot(){t.Fatal("bond candidate did not commit changed economic state")}
+	if err:=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
+	if ledger.Account(AccountID(pub)).Balance!=910{t.Fatalf("bond amount or fee not deducted: %d",ledger.Account(AccountID(pub)).Balance)}
 }
