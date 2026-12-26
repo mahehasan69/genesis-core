@@ -103,8 +103,11 @@ func (g *SignerGuard) SignTimeoutWithProof(height, round uint64, lockedHash stri
 	defer g.mu.Unlock()
 	if g.closed { return TimeoutMessage{}, ErrSignerClosed }
 	if height == 0 || lockedRound < -1 || (lockedRound == -1 && (lockedHash != "" || len(lockProof) != 0)) || (lockedRound >= 0 && (lockedHash == "" || len(lockProof) == 0 || uint64(lockedRound) > round)) { return TimeoutMessage{}, ErrInvalidTimeout }
-	for i, vote := range lockProof {
-		if vote.ChainID != g.chainID || vote.Height != height || vote.Round != uint64(lockedRound) || vote.Step != Prevote || vote.BlockHash != lockedHash || len(vote.ValidatorPublicKey) != ed25519.PublicKeySize || len(vote.Signature) != ed25519.SignatureSize || (i > 0 && string(lockProof[i-1].ValidatorPublicKey) >= string(vote.ValidatorPublicKey)) { return TimeoutMessage{}, ErrInvalidTimeout }
+	seenProofSigners := make(map[string]struct{}, len(lockProof))
+	for _, vote := range lockProof {
+		id := string(vote.ValidatorPublicKey)
+		if vote.ChainID != g.chainID || vote.Height != height || vote.Round != uint64(lockedRound) || vote.Step != Prevote || vote.BlockHash != lockedHash || len(vote.ValidatorPublicKey) != ed25519.PublicKeySize || len(vote.Signature) != ed25519.SignatureSize { return TimeoutMessage{}, ErrInvalidTimeout }
+		if _, exists := seenProofSigners[id]; exists { return TimeoutMessage{}, ErrInvalidTimeout }; seenProofSigners[id] = struct{}{}
 	}
 	const marker = "__GENESIS_TIMEOUT__"
 	decisionValue := timeoutDecisionValue(lockedRound, lockedHash)
