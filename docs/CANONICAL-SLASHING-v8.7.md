@@ -1,0 +1,51 @@
+# Genesis 8.7 — Canonical double-sign slashing
+
+Genesis 8.7 adds a signed, chain-bound transaction for submitting double-sign evidence and applies the resulting penalty inside canonical block execution.
+
+## Evidence format
+
+A report contains two signed consensus votes. Each vote must:
+- use the same chain ID, height, round, consensus step and validator public key;
+- have a different canonical 32-byte lowercase block hash;
+- carry a valid Ed25519 signature over the existing `GENESIS-CONSENSUS-VOTE-v0.3` signing domain.
+
+Evidence for the current or a future height is rejected. The report transaction itself is signed by the reporter, binds the chain ID, offender public key and full evidence payload, and pays the normal transaction fee.
+
+Go API:
+
+```go
+var report core.Transaction
+err := report.SignDoubleSignReportForChain(
+    reporterPrivateKey,
+    chainID,
+    economics.DoubleSignEvidence{First: firstVote, Second: secondVote},
+    feeCapPerUnit,
+    tipPerUnit,
+)
+```
+
+Set the reporter transaction's account nonce before signing. Submit the signed transaction through the ordinary node transaction endpoint.
+
+## Deterministic penalty
+
+The network genesis policy controls:
+- `SlashDoubleSignPPM`: fraction of the offender's bonded and unbonding stake removed;
+- `SlashBurnPPM`: fraction of the slashed amount permanently burned.
+
+The protocol aggregates stake per delegator for the offending validator, calculates each delegator's proportional penalty with integer floor division, removes the penalty from bonded stake first and then from unbonding entries in their canonical order, and assigns the resulting amount to burned supply and the community pool. Liquid balances are not directly slashed.
+
+Every accepted evidence ID is recorded in economic state. Re-submitting the same signed offence cannot penalize stake twice. The slash record, evidence ID, offender, offence context, amounts and application height are included in the economic state root. Canonical block replay therefore reproduces the same penalty.
+
+## Query API
+
+- `GET /economics/status` includes `slashing_records`.
+- `GET /slashing/records?limit=50&offset=0` returns bounded, ID-sorted records (limit 1–100).
+- `GET /slashing/record?id=<64-character-evidence-id>` returns one record.
+
+## Tests
+
+The suite covers valid signatures, tampering, wrong-chain and same-height evidence, duplicate-report protection across store restart, deterministic bonded/unbonding penalties, burn/community accounting, canonical block production and application, and the total-supply invariant.
+
+## Important limitations
+
+This is a first canonical double-sign penalty path, not a complete slashing policy or audited validator-security system. Evidence is submitted by transactions; automatic evidence extraction and relay from consensus nodes is not yet implemented. Downtime penalties, jail/un-jail lifecycle, appeal windows, reporter incentives, validator-set activation from post-slash stake, and formal Byzantine safety analysis remain future work. The development default policy sets slashing rates to zero; each network must explicitly configure and audit its own policy. Do not use this for real funds.
