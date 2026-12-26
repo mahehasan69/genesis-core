@@ -139,7 +139,7 @@ func (l *Ledger) ApplyBlock(block Block) error {
 			if feeErr != nil { return feeErr }
 		}
 		totalDebit := quote.EstimatedFee
-		if (tx.Action==ActionTransfer&&!self)||tx.Action==ActionBond {
+		if tx.Action==ActionTransfer&&!self {
 			if math.MaxUint64-totalDebit < tx.Amount { return ErrFeeOverflow }
 			totalDebit += tx.Amount
 		}
