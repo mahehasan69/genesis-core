@@ -252,3 +252,22 @@ func TestDriverTimeoutIncludesPersistedLockQuorumProof(t *testing.T) {
 	if len(timeout.LockProof) < 3 { t.Fatalf("timeout proof too small: %d",len(timeout.LockProof)) }
 	_ = proposal
 }
+
+func TestDriverVoteEvidenceIncludesExactValidatorSetSnapshot(t *testing.T){
+	const chainID="driver-evidence-snapshot"
+	keys:=make([]ed25519.PrivateKey,4);validators:=make([]Validator,4)
+	for i:=range keys{pub,priv,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)};keys[i]=priv;validators[i]=Validator{PublicKey:pub,Power:uint64(i+1)}}
+	set,err:=NewValidatorSet(validators);if err!=nil{t.Fatal(err)}
+	dir:=t.TempDir()
+	driver,err:=OpenDriver(DriverConfig{ChainID:chainID,Height:1,ValidatorSet:set,PrivateKey:keys[0],EnginePath:filepath.Join(dir,"engine.json"),SignerJournalPath:filepath.Join(dir,"signer.log"),ValidateBlock:func(string)error{return nil}})
+	if err!=nil{t.Fatal(err)};defer driver.Close()
+	first:=Vote{ChainID:chainID,Height:1,Round:0,Step:Prevote,BlockHash:strings.Repeat("a",64)}
+	second:=Vote{ChainID:chainID,Height:1,Round:0,Step:Prevote,BlockHash:strings.Repeat("b",64)}
+	if err:=SignVote(&first,keys[1]);err!=nil{t.Fatal(err)}
+	if err:=SignVote(&second,keys[1]);err!=nil{t.Fatal(err)}
+	if _,_,err=driver.HandleVote(first);err!=nil{t.Fatal(err)}
+	if _,_,err=driver.HandleVote(second);err!=ErrEquivocation{t.Fatalf("conflicting vote error = %v",err)}
+	evidence:=driver.VoteEvidence()
+	if len(evidence)!=1||len(evidence[0].ValidatorSet)!=set.Len()||evidence[0].ValidatorSetFingerprint!=set.Fingerprint(){t.Fatalf("missing validator-set snapshot: %+v",evidence)}
+	if err:=evidence[0].Verify(set,chainID,1);err!=nil{t.Fatalf("snapshot evidence did not verify: %v",err)}
+}
