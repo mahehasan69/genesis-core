@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/mahehasan69/genesis-core/core"
+	"github.com/mahehasan69/genesis-core/consensus"
+	"github.com/mahehasan69/genesis-core/economics"
 )
 
 func TestTwoRuntimeNodesExchangeTransactionAndCommitBlock(t *testing.T) {
@@ -87,4 +89,29 @@ func TestRuntimeRejectsEconomicPolicyDriftAgainstExistingSidecar(t *testing.T){
 	if _,err=Open(cfg);err!=ErrInvalidConfig{t.Fatalf("runtime accepted policy change without recomputing genesis fingerprint: %v",err)}
 	cfg.GenesisHash,err=calculateConfigGenesisHash(cfg);if err!=nil{t.Fatal(err)}
 	if _,err=Open(cfg);!errors.Is(err,core.ErrLedgerGenesisHashMismatch){t.Fatalf("runtime accepted changed genesis policy with existing ledger: %v",err)}
+}
+
+func TestRuntimeMempoolAcceptsSignedDoubleSignEvidence(t *testing.T){
+	reporterPub,reporterKey,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	validatorPub,validatorKey,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	cfg:=Config{ChainID:"runtime-evidence-chain",DataDir:filepath.Join(t.TempDir(),"node"),ListenAddress:"127.0.0.1:0",APIAddress:"127.0.0.1:0",PoolCapacity:10,GenesisAllocations:map[string]uint64{core.AccountID(reporterPub):10000},DevMode:true}
+	configPath:=filepath.Join(cfg.DataDir,"genesis.json")
+	if err:=Init(configPath,cfg);err!=nil{t.Fatal(err)}
+	cfg,err=Load(configPath);if err!=nil{t.Fatal(err)}
+	runtime,err:=Open(cfg);if err!=nil{t.Fatal(err)}
+	defer runtime.Close()
+	makeVote:=func(hash string)consensus.Vote{
+		vote:=consensus.Vote{ChainID:cfg.ChainID,Height:1,Round:0,Step:consensus.Precommit,BlockHash:hash}
+		if err:=consensus.SignVote(&vote,validatorKey);err!=nil{t.Fatal(err)}
+		return vote
+	}
+	first:=makeVote(strings.Repeat("a",64));second:=makeVote(strings.Repeat("b",64))
+	evidence:=economics.DoubleSignEvidence{
+		First:economics.SignedVoteEvidence{ChainID:first.ChainID,Height:first.Height,Round:first.Round,Step:uint8(first.Step),BlockHash:first.BlockHash,ValidatorPublicKey:validatorPub,Signature:first.Signature},
+		Second:economics.SignedVoteEvidence{ChainID:second.ChainID,Height:second.Height,Round:second.Round,Step:uint8(second.Step),BlockHash:second.BlockHash,ValidatorPublicKey:validatorPub,Signature:second.Signature},
+	}
+	tx:=core.Transaction{Nonce:1}
+	if err:=tx.SignDoubleSignReportForChain(reporterKey,cfg.ChainID,evidence,1000,0);err!=nil{t.Fatal(err)}
+	if err:=runtime.Pool.Add(tx);err!=nil{t.Fatalf("runtime mempool rejected evidence report: %v",err)}
+	if runtime.Pool.Len()!=1{t.Fatalf("expected one pending evidence transaction, got %d",runtime.Pool.Len())}
 }
