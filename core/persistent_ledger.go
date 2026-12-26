@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+
+	"github.com/mahehasan69/genesis-core/economics"
 	"sync"
 )
 
@@ -237,4 +239,10 @@ func (p *PersistentLedger) EconomicStateRootForTransactions(transactions []Trans
 	p.mu.Lock();defer p.mu.Unlock()
 	if p.poisoned{return "",ErrPersistentLedgerUnavailable}
 	return p.ledger.EconomicStateRootForTransactions(transactions,height)
+}
+
+func (p *PersistentLedger) EconomicStateSnapshot()(economics.State,error){
+	p.mu.Lock();defer p.mu.Unlock()
+	if p.poisoned{return economics.State{},ErrPersistentLedgerUnavailable}
+	return p.ledger.EconomicStateSnapshot(),nil
 }
