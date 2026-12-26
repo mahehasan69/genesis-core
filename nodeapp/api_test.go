@@ -11,7 +11,6 @@ import (
 	"testing"
 	"github.com/mahehasan69/genesis-core/core"
 	"github.com/mahehasan69/genesis-core/economics"
-	"github.com/mahehasan69/genesis-core/core"
 )
 
 func TestOperatorAPIRejectsNonLoopbackBind(t *testing.T) {
