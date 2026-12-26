@@ -256,7 +256,9 @@ func TestCanonicalGovernanceProposalQueryEndpoints(t *testing.T) {
 }
 
 func TestSlashingRecordQueryAPIIsBoundedAndValidatesIDs(t *testing.T){
-	ledger:=core.NewLedger(map[string]uint64{})
+	ledger,err:=core.OpenBoltLedger(filepath.Join(t.TempDir(),"slashing-api.db"),map[string]uint64{})
+	if err!=nil{t.Fatal(err)}
+	defer ledger.Close()
 	api:=NewAPIServer(&Runtime{Ledger:ledger})
 	list:=httptest.NewRecorder()
 	api.handler().ServeHTTP(list,httptest.NewRequest(http.MethodGet,"/slashing/records",nil))
