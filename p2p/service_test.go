@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"fmt"
+	"net"
 	"context"
 	"path/filepath"
 	"strings"
@@ -432,6 +433,10 @@ func TestServiceRestoresPersistedValidatorActivationOnRestart(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	// Model the application-owned durable record written by the activation callback.
 	storedSet, storedHeight := persisted, uint64(12)
+	restoredAcks := []ValidatorTransitionAckRecord{
+		{PeerID: "peer-1", HeaderHeight: storedHeight, ValidatorSetFingerprint: persisted.Fingerprint()},
+		{PeerID: "peer-1", HeaderHeight: storedHeight, ValidatorSetFingerprint: persisted.Fingerprint()},
+	}
 	node, err := NewNode("validator-restart-chain", keyA, nil)
 	if err != nil { t.Fatal(err) }
 	service, err := NewService(ServiceConfig{
@@ -440,6 +445,9 @@ func TestServiceRestoresPersistedValidatorActivationOnRestart(t *testing.T) {
 		LoadValidatorSetState: func() (*consensus.ValidatorSet, uint64, error) {
 			return storedSet, storedHeight, nil
 		},
+		LoadValidatorTransitionAcks: func() ([]ValidatorTransitionAckRecord, error) {
+			return restoredAcks, nil
+		},
 	})
 	if err != nil { t.Fatal(err) }
 	if service.ActiveValidatorSet().Fingerprint() != persisted.Fingerprint() {
@@ -447,6 +455,9 @@ func TestServiceRestoresPersistedValidatorActivationOnRestart(t *testing.T) {
 	}
 	if got := service.LastValidatorTransitionHeight(); got != storedHeight {
 		t.Fatalf("restored transition height = %d, want %d", got, storedHeight)
+	}
+	if got := service.TransitionAcknowledgementCount(storedHeight); got != 1 {
+		t.Fatalf("restored acknowledgement count = %d, want 1 (duplicate persisted rows must deduplicate)", got)
 	}
 }
 
@@ -473,9 +484,10 @@ func TestOfflineValidatorCatchesUpMultipleCommittedSetTransitions(t *testing.T) 
 	genesis, err := ledger.BlockByHeight(0)
 	if err != nil { t.Fatal(err) }
 	records := make([]ValidatorSetTransitionRecord, 0, 2)
+	transitionHeights := []uint64{3, 9} // No validator-set changes occur at the intervening block heights.
 	parent := genesis.Hash
 	for version := 0; version < 2; version++ {
-		block := core.NewBlock(uint64(version+1), parent, nil)
+		block := core.NewBlock(transitionHeights[version], parent, nil)
 		block.BaseFeePerUnit = core.DefaultFeePolicy().BaseFeePerUnit
 		block.NextValidatorSetFingerprint = sets[version+1].Fingerprint()
 		block.Hash = block.CalculateHash()
@@ -503,9 +515,9 @@ func TestOfflineValidatorCatchesUpMultipleCommittedSetTransitions(t *testing.T) 
 	if err != nil { t.Fatal(err) }
 	server, err := NewService(ServiceConfig{
 		Node: serverNode, Validators: sets[2],
-		LoadValidatorSetState: func() (*consensus.ValidatorSet, uint64, error) { return sets[2], 2, nil },
+		LoadValidatorSetState: func() (*consensus.ValidatorSet, uint64, error) { return sets[2], 9, nil },
 		PersistValidatorTransitionAck: func(peerID string, height uint64, fingerprint string) error {
-			if peerID == "" || height != 2 || fingerprint != sets[2].Fingerprint() { return fmt.Errorf("invalid persisted acknowledgement") }
+			if peerID == "" || height != 9 || fingerprint != sets[2].Fingerprint() { return fmt.Errorf("invalid persisted acknowledgement") }
 			return nil
 		},
 		LoadValidatorTransitions: func(from uint64, limit int) ([]ValidatorSetTransitionRecord, error) {
@@ -524,7 +536,7 @@ func TestOfflineValidatorCatchesUpMultipleCommittedSetTransitions(t *testing.T) 
 		Node: offlineNode, Validators: sets[0],
 		LoadValidatorSetState: func() (*consensus.ValidatorSet, uint64, error) { return persistedSet, persistedHeight, nil },
 		ProcessValidatorSetTransition: func(next *consensus.ValidatorSet, header core.BlockHeader, cert consensus.CommitCertificate, tr consensus.ValidatorSetTransition) error {
-			if header.Height != persistedHeight+1 { return fmt.Errorf("non-contiguous transition height") }
+			if header.Height <= persistedHeight { return fmt.Errorf("transition heights must increase") }
 			persistedSet, persistedHeight = next, header.Height
 			return nil
 		},
@@ -540,12 +552,94 @@ func TestOfflineValidatorCatchesUpMultipleCommittedSetTransitions(t *testing.T) 
 	go func() { _ = offline.RunPeerMaintenance(maintenanceCtx, nil, 100*time.Millisecond, 2*time.Second) }()
 	deadline := time.Now().Add(5*time.Second)
 	for time.Now().Before(deadline) {
-		if offline.LastValidatorTransitionHeight() == 2 && offline.ActiveValidatorSet().Fingerprint() == sets[2].Fingerprint() && server.TransitionAcknowledgementCount(2) == 1 { return }
+		if offline.LastValidatorTransitionHeight() == 9 && offline.ActiveValidatorSet().Fingerprint() == sets[2].Fingerprint() && server.TransitionAcknowledgementCount(9) == 1 { return }
 		time.Sleep(10*time.Millisecond)
 	}
 	t.Fatalf("offline node failed catch-up: height=%d fingerprint=%s", offline.LastValidatorTransitionHeight(), offline.ActiveValidatorSet().Fingerprint())
 }
 
+
+func TestValidatorTransitionBatchStopsAtInvalidCertificateAndKeepsAcceptedPrefix(t *testing.T) {
+	const chainID = "validator-transition-partial-batch"
+	const n = 4
+	keys := make([]ed25519.PrivateKey, n)
+	sets := make([]*consensus.ValidatorSet, 3)
+	validators := make([][]consensus.Validator, 3)
+	for i := 0; i < n; i++ {
+		pub, priv := keyPair(t)
+		keys[i] = priv
+		for version := range validators {
+			validators[version] = append(validators[version], consensus.Validator{PublicKey: pub, Power: uint64((version+1)*(i+1))})
+		}
+	}
+	for i := range sets {
+		var err error
+		sets[i], err = consensus.NewValidatorSet(validators[i])
+		if err != nil { t.Fatal(err) }
+	}
+
+	ledger := core.NewLedger(nil)
+	genesis, err := ledger.BlockByHeight(0)
+	if err != nil { t.Fatal(err) }
+	records := make([]ValidatorSetTransitionRecord, 0, 2)
+	parent := genesis.Hash
+	for version, height := range []uint64{3, 9} {
+		block := core.NewBlock(height, parent, nil)
+		block.BaseFeePerUnit = core.DefaultFeePolicy().BaseFeePerUnit
+		block.NextValidatorSetFingerprint = sets[version+1].Fingerprint()
+		block.Hash = block.CalculateHash()
+		votes := make([]consensus.Vote, n)
+		for i := range votes {
+			votes[i] = consensus.Vote{ChainID: chainID, Height: block.Height, Round: 0, Step: consensus.Precommit, BlockHash: block.Hash}
+			if err := consensus.SignVote(&votes[i], keys[i]); err != nil { t.Fatal(err) }
+		}
+		cert, err := consensus.BuildCommitCertificate(votes, sets[version], chainID, block.Height, 0, block.Hash)
+		if err != nil { t.Fatal(err) }
+		transition := consensus.ValidatorSetTransition{
+			ActivationHeight: block.Height + 1,
+			PreviousValidatorSetFingerprint: sets[version].Fingerprint(),
+			NextValidatorSetFingerprint: sets[version+1].Fingerprint(),
+			Validators: validators[version+1],
+		}
+		records = append(records, ValidatorSetTransitionRecord{Header: block.Header(), Certificate: cert, Transition: transition})
+		parent = block.Hash
+	}
+	// Corrupt only the second proof. The first transition must remain durably applied,
+	// while the invalid suffix must never become active.
+	records[1].Certificate.BlockHash = strings.Repeat("f", 64)
+
+	_, transportKey := keyPair(t)
+	node, err := NewNode(chainID, transportKey, nil)
+	if err != nil { t.Fatal(err) }
+	persistedSet, persistedHeight := sets[0], uint64(0)
+	callbackCount := 0
+	service, err := NewService(ServiceConfig{
+		Node: node,
+		Validators: sets[0],
+		ProcessValidatorSetTransition: func(next *consensus.ValidatorSet, header core.BlockHeader, cert consensus.CommitCertificate, transition consensus.ValidatorSetTransition) error {
+			if header.Height <= persistedHeight { return fmt.Errorf("transition height did not increase") }
+			persistedSet, persistedHeight = next, header.Height
+			callbackCount++
+			return nil
+		},
+	})
+	if err != nil { t.Fatal(err) }
+
+	batch := validatorTransitionBatch{Records: records}
+	service.handle(Message{Type: MessageValidatorTransitionBatch, From: "peer-with-invalid-suffix", Payload: mustJSON(batch)})
+	if service.LastValidatorTransitionHeight() != 3 || service.ActiveValidatorSet().Fingerprint() != sets[1].Fingerprint() {
+		t.Fatalf("accepted prefix was not retained safely: height=%d", service.LastValidatorTransitionHeight())
+	}
+	if persistedHeight != 3 || persistedSet.Fingerprint() != sets[1].Fingerprint() || callbackCount != 1 {
+		t.Fatalf("unexpected durable prefix: height=%d callbacks=%d", persistedHeight, callbackCount)
+	}
+
+	// Replaying the original batch must not apply the accepted prefix twice.
+	service.handle(Message{Type: MessageValidatorTransitionBatch, From: "peer-with-invalid-suffix", Payload: mustJSON(batch)})
+	if callbackCount != 1 || service.LastValidatorTransitionHeight() != 3 {
+		t.Fatalf("replayed batch changed accepted state: height=%d callbacks=%d", service.LastValidatorTransitionHeight(), callbackCount)
+	}
+}
 
 func TestProposalEquivocationEvidenceRelaysAcrossAuthenticatedPeers(t *testing.T) {
 	const chainID="proposal-evidence-chain"
@@ -793,4 +887,182 @@ func TestNetworkVoteEquivocationAutomaticallyRelaysPersistedEvidence(t *testing.
 	select{case got:=<-received:
 		if got.First.BlockHash!=first.BlockHash||got.Second.BlockHash!=second.BlockHash{t.Fatal("automatic evidence relay delivered wrong votes")}
 	case <-time.After(3*time.Second):t.Fatal("persisted vote evidence was not automatically relayed")}
+}
+
+
+func TestValidatorTransitionRecordOrderAllowsGapsAndRejectsInvalidOrder(t *testing.T) {
+	records := []ValidatorSetTransitionRecord{
+		{Header: core.BlockHeader{Height: 3}},
+		{Header: core.BlockHeader{Height: 9}},
+	}
+	if !validValidatorTransitionRecords(records, 2) { t.Fatal("sparse increasing transition heights should be accepted") }
+	if validValidatorTransitionRecords(records, 4) { t.Fatal("record below requested starting height should be rejected") }
+	reordered := []ValidatorSetTransitionRecord{records[1], records[0]}
+	if validValidatorTransitionRecords(reordered, 2) { t.Fatal("out-of-order transition records should be rejected") }
+	duplicate := []ValidatorSetTransitionRecord{records[0], records[0]}
+	if validValidatorTransitionRecords(duplicate, 2) { t.Fatal("duplicate transition heights should be rejected") }
+}
+
+
+func TestTransitionCatchUpDoesNotThrottleBeforeAnyPeerConnects(t *testing.T) {
+	requesterNode := testNode(t, "transition-retry-no-peer", nil)
+	requester, err := NewService(ServiceConfig{Node: requesterNode})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A maintenance pass before bootstrap must not consume the ten-second
+	// retry window: there is nobody connected to receive the request.
+	if err := requester.RetryValidatorTransitionCatchUp(); err != nil {
+		t.Fatal(err)
+	}
+
+	requestReceived := make(chan struct{}, 1)
+	seedNode := testNode(t, "transition-retry-no-peer", nil)
+	_, err = NewService(ServiceConfig{
+		Node: seedNode,
+		LoadValidatorTransitions: func(from uint64, limit int) ([]ValidatorSetTransitionRecord, error) {
+			if from != 1 || limit != maxValidatorTransitionBatch {
+				t.Errorf("unexpected transition request: from=%d limit=%d", from, limit)
+			}
+			requestReceived <- struct{}{}
+			return []ValidatorSetTransitionRecord{{Header: core.BlockHeader{Height: 1}}}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := seedNode.Start("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	defer requesterNode.Close()
+	defer seedNode.Close()
+
+	if err := requesterNode.Connect(seedNode.Addr()); err != nil {
+		t.Fatal(err)
+	}
+	if err := requester.RetryValidatorTransitionCatchUp(); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-requestReceived:
+	case <-time.After(2 * time.Second):
+		t.Fatal("transition catch-up request was throttled after the first peer connected")
+	}
+
+	// A successful request still activates the cooldown and prevents a
+	// maintenance loop from flooding the same peers.
+	if err := requester.RetryValidatorTransitionCatchUp(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-requestReceived:
+		t.Fatal("successful transition request was not rate limited")
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+
+func TestPeerMaintenanceReconnectsWhenSeedBecomesAvailable(t *testing.T) {
+	const chainID = "delayed-seed-reconnect"
+	requesterNode := testNode(t, chainID, nil)
+	requester, err := NewService(ServiceConfig{Node: requesterNode})
+	if err != nil { t.Fatal(err) }
+	defer requesterNode.Close()
+
+	unavailableListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil { t.Fatal(err) }
+	unavailableAddress := unavailableListener.Addr().String()
+	if err := unavailableListener.Close(); err != nil { t.Fatal(err) }
+
+	seedListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil { t.Fatal(err) }
+	seedAddress := seedListener.Addr().String()
+	if err := seedListener.Close(); err != nil { t.Fatal(err) }
+	seedNode := testNode(t, chainID, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- requester.RunPeerMaintenance(ctx, []string{unavailableAddress, seedAddress}, 20*time.Millisecond, 500*time.Millisecond) }()
+
+	time.Sleep(120 * time.Millisecond)
+	if err := seedNode.Start(seedAddress); err != nil { t.Fatal(err) }
+	defer seedNode.Close()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for requesterNode.PeerCount() == 0 && time.Now().Before(deadline) { time.Sleep(10 * time.Millisecond) }
+	if requesterNode.PeerCount() != 1 {
+		t.Fatal("maintenance did not connect to a seed that became available")
+	}
+	if !requesterNode.HasPeerAddress(seedAddress) {
+		t.Fatal("connected peer was not associated with its configured seed")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil { t.Fatalf("peer maintenance returned an error: %v", err) }
+	case <-time.After(time.Second):
+		t.Fatal("peer maintenance did not stop after cancellation")
+	}
+}
+
+
+func TestPeerMaintenanceReconnectsAfterSeedRestart(t *testing.T) {
+	const chainID = "seed-restart-reconnect"
+	requesterNode := testNode(t, chainID, nil)
+	requester, err := NewService(ServiceConfig{Node: requesterNode})
+	if err != nil { t.Fatal(err) }
+	defer requesterNode.Close()
+
+	_, seedKey := keyPair(t)
+	reservation, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil { t.Fatal(err) }
+	seedAddress := reservation.Addr().String()
+	if err := reservation.Close(); err != nil { t.Fatal(err) }
+
+	seedOne, err := NewNode(chainID, seedKey, nil)
+	if err != nil { t.Fatal(err) }
+	if err := seedOne.Start(seedAddress); err != nil { t.Fatal(err) }
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- requester.RunPeerMaintenance(ctx, []string{seedAddress}, 20*time.Millisecond, 500*time.Millisecond) }()
+
+	waitForPeers := func(want int) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for requesterNode.PeerCount() != want && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if got := requesterNode.PeerCount(); got != want {
+			t.Fatalf("connected peer count = %d, want %d", got, want)
+		}
+	}
+	waitForPeers(1)
+	if !requesterNode.HasPeerAddress(seedAddress) {
+		t.Fatal("initial seed connection was not tracked")
+	}
+
+	if err := seedOne.Close(); err != nil { t.Fatal(err) }
+	waitForPeers(0)
+
+	seedTwo, err := NewNode(chainID, seedKey, nil)
+	if err != nil { t.Fatal(err) }
+	if err := seedTwo.Start(seedAddress); err != nil { t.Fatal(err) }
+	defer seedTwo.Close()
+
+	waitForPeers(1)
+	if !requesterNode.HasPeerAddress(seedAddress) {
+		t.Fatal("maintenance did not reconnect to the restarted seed")
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil { t.Fatalf("peer maintenance returned an error: %v", err) }
+	case <-time.After(time.Second):
+		t.Fatal("peer maintenance did not stop after cancellation")
+	}
 }

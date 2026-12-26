@@ -46,6 +46,7 @@ type peer struct {
 	writer *bufio.Writer
 	mu sync.Mutex
 	id string
+	remoteAddress string
 	lastSeen time.Time
 }
 
@@ -184,7 +185,7 @@ func (n *Node) handleInbound(conn net.Conn) {
 	if msg.ChainID!=n.chainID { conn.Close();return }
 	var remoteHello helloPayload
 	if json.Unmarshal(msg.Payload,&remoteHello)!=nil || remoteHello.Version!=protocolVersion { conn.Close();return }
-	p:=&peer{conn:conn,writer:bufio.NewWriter(conn),id:msg.From,lastSeen:time.Now()}
+	p:=&peer{conn:conn,writer:bufio.NewWriter(conn),id:msg.From,remoteAddress:conn.RemoteAddr().String(),lastSeen:time.Now()}
 	localHello, helloErr := n.hello()
 	if helloErr != nil || writeMessage(p,localHello) != nil { conn.Close();return }
 	// Reply with our fingerprint before closing so the dialer can report the
@@ -201,7 +202,7 @@ func (n *Node) Connect(address string) error {
 	select {case <-n.closed:return errors.New("node is closed");default:}
 	conn,err:=net.DialTimeout("tcp",address,5*time.Second);if err!=nil{return err}
 	_ = conn.SetDeadline(time.Now().Add(5*time.Second))
-	p:=&peer{conn:conn,writer:bufio.NewWriter(conn)}
+	p:=&peer{conn:conn,writer:bufio.NewWriter(conn),remoteAddress:address}
 	hello,err:=n.hello();if err!=nil{conn.Close();return err}
 	if err=writeMessage(p,hello);err!=nil{conn.Close();return err}
 	r:=bufio.NewReaderSize(conn,4096)
@@ -291,6 +292,18 @@ func (n *Node) BroadcastProposal(proposal consensus.Proposal) error { return n.B
 type PeerStatus struct { ID string; LastSeen time.Time; IdleFor time.Duration }
 
 func (n *Node) PeerCount() int {n.mu.RLock();defer n.mu.RUnlock();return len(n.peers)}
+
+// HasPeerAddress reports whether an authenticated outbound connection to the
+// configured seed address is currently registered. It avoids redialing healthy seeds.
+func (n *Node) HasPeerAddress(address string) bool {
+	if address == "" { return false }
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	for _, p := range n.peers {
+		if p.remoteAddress == address { return true }
+	}
+	return false
+}
 
 func (n *Node) PeerStatuses() []PeerStatus {
 	n.mu.RLock()

@@ -112,3 +112,16 @@ func TestPeerHandshakeAcceptsMatchingGenesisFingerprint(t *testing.T) {
 	for (a.PeerCount()!=1 || b.PeerCount()!=1) && time.Now().Before(deadline) { time.Sleep(10*time.Millisecond) }
 	if a.PeerCount() != 1 || b.PeerCount() != 1 { t.Fatalf("matching genesis peers did not connect: a=%d b=%d",a.PeerCount(),b.PeerCount()) }
 }
+
+
+func TestNodeTracksAuthenticatedOutboundSeedAddress(t *testing.T) {
+	a := testNode(t, "seed-address", nil)
+	b := testNode(t, "seed-address", nil)
+	if err := b.Start("127.0.0.1:0"); err != nil { t.Fatal(err) }
+	defer a.Close()
+	defer b.Close()
+	if a.HasPeerAddress(b.Addr()) { t.Fatal("unconnected seed reported as connected") }
+	if err := a.Connect(b.Addr()); err != nil { t.Fatal(err) }
+	if !a.HasPeerAddress(b.Addr()) { t.Fatal("authenticated outbound seed address was not tracked") }
+	if a.HasPeerAddress("127.0.0.1:1") { t.Fatal("unrelated address reported as connected") }
+}

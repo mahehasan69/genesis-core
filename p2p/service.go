@@ -73,6 +73,8 @@ type ServiceConfig struct {
 	LoadValidatorSetState func() (*consensus.ValidatorSet, uint64, error)
 	// PersistValidatorTransitionAck durably records a peer acknowledgement before it is exposed.
 	PersistValidatorTransitionAck func(peerID string, headerHeight uint64, fingerprint string) error
+	// LoadValidatorTransitionAcks restores acknowledgements previously persisted by the application.
+	LoadValidatorTransitionAcks func() ([]ValidatorTransitionAckRecord, error)
 	BlocksFrom func(uint64, int) ([]core.Block, error)
 	ApplySyncedBlock func(core.Block) error
 	// SyncAnchor returns the next expected height and its parent hash before a batch is applied.
@@ -93,6 +95,26 @@ type ValidatorSetTransitionRecord struct {
 	Header core.BlockHeader `json:"header"`
 	Certificate consensus.CommitCertificate `json:"certificate"`
 	Transition consensus.ValidatorSetTransition `json:"transition"`
+}
+
+// ValidatorTransitionAckRecord is an application-persisted acknowledgement that can be
+// restored after a service restart. The loader is trusted durable application storage.
+type ValidatorTransitionAckRecord struct {
+	PeerID string `json:"peer_id"`
+	HeaderHeight uint64 `json:"header_height"`
+	ValidatorSetFingerprint string `json:"validator_set_fingerprint"`
+}
+
+// validValidatorTransitionRecords accepts sparse but strictly increasing transition heights.
+// A transition archive contains only set changes, not every committed block.
+func validValidatorTransitionRecords(records []ValidatorSetTransitionRecord, fromHeaderHeight uint64) bool {
+	if fromHeaderHeight == 0 { return false }
+	previous := fromHeaderHeight - 1
+	for _, record := range records {
+		if record.Header.Height < fromHeaderHeight || record.Header.Height <= previous { return false }
+		previous = record.Header.Height
+	}
+	return true
 }
 
 type validatorTransitionRequest struct {
@@ -140,6 +162,17 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 		activeValidators, lastTransitionHeight = loaded, height
 	}
 	s := &Service{cfg:cfg, seen:make(map[string]struct{}), order:make([]string,0,cfg.SeenLimit), activeValidators:activeValidators, lastTransitionHeight:lastTransitionHeight, transitionAcks:make(map[uint64]map[string]struct{})}
+	if cfg.LoadValidatorTransitionAcks != nil {
+		records, err := cfg.LoadValidatorTransitionAcks()
+		if err != nil { return nil, fmt.Errorf("load validator transition acknowledgements: %w", err) }
+		for _, record := range records {
+			if record.PeerID == "" || record.HeaderHeight == 0 || record.ValidatorSetFingerprint == "" {
+				return nil, errors.New("loaded validator transition acknowledgement is invalid")
+			}
+			if s.transitionAcks[record.HeaderHeight] == nil { s.transitionAcks[record.HeaderHeight] = make(map[string]struct{}) }
+			s.transitionAcks[record.HeaderHeight][record.PeerID] = struct{}{}
+		}
+	}
 	// Replace the node's application handler before it is started or connected.
 	cfg.Node.mu.Lock()
 	if cfg.Node.listener != nil || len(cfg.Node.peers) != 0 {
@@ -250,10 +283,10 @@ func (s *Service) handle(m Message) {
 		s.transitionMu.Lock()
 		active := s.validatorSet()
 		if active != nil && ack.HeaderHeight == s.lastTransitionHeight && ack.ValidatorSetFingerprint == active.Fingerprint() {
-			persisted := s.cfg.PersistValidatorTransitionAck == nil || s.cfg.PersistValidatorTransitionAck(m.From, ack.HeaderHeight, ack.ValidatorSetFingerprint) == nil
-			if persisted {
-				if s.transitionAcks[ack.HeaderHeight] == nil { s.transitionAcks[ack.HeaderHeight] = make(map[string]struct{}) }
-				s.transitionAcks[ack.HeaderHeight][m.From] = struct{}{}
+			if s.transitionAcks[ack.HeaderHeight] == nil { s.transitionAcks[ack.HeaderHeight] = make(map[string]struct{}) }
+			if _, alreadyRecorded := s.transitionAcks[ack.HeaderHeight][m.From]; !alreadyRecorded {
+				persisted := s.cfg.PersistValidatorTransitionAck == nil || s.cfg.PersistValidatorTransitionAck(m.From, ack.HeaderHeight, ack.ValidatorSetFingerprint) == nil
+				if persisted { s.transitionAcks[ack.HeaderHeight][m.From] = struct{}{} }
 			}
 		}
 		s.transitionMu.Unlock()
@@ -261,10 +294,7 @@ func (s *Service) handle(m Message) {
 		var request validatorTransitionRequest
 		if json.Unmarshal(m.Payload, &request) != nil || request.FromHeaderHeight == 0 || request.Limit <= 0 || request.Limit > maxValidatorTransitionBatch || s.cfg.LoadValidatorTransitions == nil { return }
 		records, err := s.cfg.LoadValidatorTransitions(request.FromHeaderHeight, request.Limit)
-		if err != nil || len(records) > request.Limit { return }
-		for i, record := range records {
-			if record.Header.Height != request.FromHeaderHeight+uint64(i) { return }
-		}
+		if err != nil || len(records) == 0 || len(records) > request.Limit || !validValidatorTransitionRecords(records, request.FromHeaderHeight) { return }
 		_ = s.cfg.Node.SendToPeer(m.From, MessageValidatorTransitionBatch, validatorTransitionBatch{Records: records})
 	case MessageValidatorTransitionBatch:
 		var batch validatorTransitionBatch
@@ -272,9 +302,9 @@ func (s *Service) handle(m Message) {
 		s.transitionMu.Lock()
 		current := s.validatorSet()
 		height := s.lastTransitionHeight
-		if current == nil { s.transitionMu.Unlock(); return }
+		if current == nil || !validValidatorTransitionRecords(batch.Records, height+1) { s.transitionMu.Unlock(); return }
 		for _, record := range batch.Records {
-			if record.Header.Height != height+1 { break }
+			if record.Header.Height <= height { break }
 			next, err := record.Transition.Verify(record.Header, record.Certificate, s.cfg.Node.chainID, current)
 			if err != nil { break }
 			if err = s.cfg.ProcessValidatorSetTransition(next, record.Header, record.Certificate, record.Transition); err != nil { break }
@@ -479,19 +509,50 @@ func mustJSON(value any) json.RawMessage {
 // RunPeerMaintenance periodically heartbeats peers, removes unresponsive connections,
 // and reconnects configured bootstrap seeds. Run it in a goroutine; cancel ctx to stop.
 func (s *Service) RunPeerMaintenance(ctx context.Context, seeds []string, interval, idleTimeout time.Duration) error {
-	if interval<=0 || idleTimeout<=interval { return errors.New("idle timeout must be greater than a positive maintenance interval") }
-	ticker:=time.NewTicker(interval)
+	if interval <= 0 || idleTimeout <= interval {
+		return errors.New("idle timeout must be greater than a positive maintenance interval")
+	}
+	const maxSeedBackoff = 30 * time.Second
+	type seedRetry struct {
+		nextAttempt time.Time
+		backoff time.Duration
+	}
+	retries := make(map[string]seedRetry, len(seeds))
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
 		_ = s.cfg.Node.PingPeers()
 		s.cfg.Node.PruneIdlePeers(idleTimeout)
-		for _,seed:=range seeds {
-			if seed!="" { _ = s.cfg.Node.Connect(seed) }
+		now := time.Now()
+		for _, seed := range seeds {
+			if seed == "" || s.cfg.Node.HasPeerAddress(seed) {
+				delete(retries, seed)
+				continue
+			}
+			retry := retries[seed]
+			if !retry.nextAttempt.IsZero() && now.Before(retry.nextAttempt) {
+				continue
+			}
+			if err := s.cfg.Node.Connect(seed); err == nil || errors.Is(err, ErrPeerExists) {
+				delete(retries, seed)
+				continue
+			}
+			if retry.backoff <= 0 {
+				retry.backoff = interval
+			} else {
+				retry.backoff *= 2
+			}
+			if retry.backoff > maxSeedBackoff {
+				retry.backoff = maxSeedBackoff
+			}
+			retry.nextAttempt = now.Add(retry.backoff)
+			retries[seed] = retry
 		}
 		// Periodically ask connected peers for any missing committed transitions.
 		_ = s.RetryValidatorTransitionCatchUp()
 		select {
-		case <-ctx.Done(): return nil
+		case <-ctx.Done():
+			return nil
 		case <-ticker.C:
 		}
 	}
@@ -567,18 +628,36 @@ func (s *Service) SendValidatorTransitionHistory(peerID string, fromHeaderHeight
 	if s.cfg.LoadValidatorTransitions == nil { return errors.New("validator transition archive is unavailable") }
 	records, err := s.cfg.LoadValidatorTransitions(fromHeaderHeight, limit)
 	if err != nil { return err }
-	if len(records) == 0 || len(records) > limit { return ErrInvalidPayload }
-	for i, record := range records { if record.Header.Height != fromHeaderHeight+uint64(i) { return ErrInvalidPayload } }
+	if len(records) == 0 || len(records) > limit || !validValidatorTransitionRecords(records, fromHeaderHeight) { return ErrInvalidPayload }
 	return s.cfg.Node.SendToPeer(peerID, MessageValidatorTransitionBatch, validatorTransitionBatch{Records: records})
 }
 
 // RetryValidatorTransitionCatchUp rate-limits history discovery to one request per maintenance interval.
 func (s *Service) RetryValidatorTransitionCatchUp() error {
+	// Do not consume the retry window when there is nobody to ask. Broadcast
+	// currently treats an empty peer set as a successful no-op, so checking
+	// the authenticated peer count first is essential for prompt recovery
+	// after a partition or a delayed seed connection.
+	if s.cfg.Node.PeerCount() == 0 {
+		return nil
+	}
+
 	s.transitionMu.Lock()
-	if !s.lastTransitionRequest.IsZero() && time.Since(s.lastTransitionRequest) < 10*time.Second { s.transitionMu.Unlock(); return nil }
+	if !s.lastTransitionRequest.IsZero() && time.Since(s.lastTransitionRequest) < 10*time.Second {
+		s.transitionMu.Unlock()
+		return nil
+	}
+	s.transitionMu.Unlock()
+
+	if err := s.RequestValidatorTransitionHistoryFromPeers(); err != nil {
+		return err
+	}
+
+	// Start the cooldown only after a request was actually sent successfully.
+	s.transitionMu.Lock()
 	s.lastTransitionRequest = time.Now()
 	s.transitionMu.Unlock()
-	return s.RequestValidatorTransitionHistoryFromPeers()
+	return nil
 }
 
 // RequestValidatorTransitionHistory asks one authenticated peer for missing committed transitions.
