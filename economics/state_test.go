@@ -61,3 +61,16 @@ func TestValidatorStakesAggregateSelfBondAndDelegations(t *testing.T){
 	stakes,err:=state.ValidatorStakes(map[string]uint32{owner:100_000});if err!=nil{t.Fatal(err)}
 	if len(stakes)!=1||stakes[0].SelfBond!=60||stakes[0].TotalBonded!=100||stakes[0].CommissionPPM!=100_000{t.Fatalf("wrong validator stake aggregation: %+v",stakes)}
 }
+
+
+func TestRewardDistributionRejectsSharesNotBackedBySelectedStake(t *testing.T){
+	pub:=make([]byte,32);pub[0]=1
+	policy:=NoIssuancePolicy();policy.BlockReward=10;policy.MaxSupply=1010;policy.MaxCommissionPPM=100_000
+	empty:=NewState()
+	if _,_,_,err:=empty.DistributeBlockReward(policy,1000,[]RewardShare{{PublicKey:pub,Power:1}});err==nil{t.Fatal("reward to an unbonded validator accepted")}
+	owner:=hex.EncodeToString(pub)
+	state:=NewState()
+	state,_,err:=state.Bond(owner,pub,100);if err!=nil{t.Fatal(err)}
+	if _,_,_,err:=state.DistributeBlockReward(policy,1000,[]RewardShare{{PublicKey:pub,Power:99}});err==nil{t.Fatal("reward power differing from selected stake accepted")}
+	if _,_,_,err:=state.DistributeBlockReward(policy,1000,[]RewardShare{{PublicKey:pub,Power:100,CommissionPPM:100_001}});err==nil{t.Fatal("commission above policy cap accepted")}
+}
