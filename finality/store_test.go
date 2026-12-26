@@ -19,7 +19,8 @@ func finalityFixture(t *testing.T)(Config,[]ed25519.PrivateKey,core.BlockHeader)
 	keys:=make([]ed25519.PrivateKey,4);validators:=make([]consensus.Validator,4)
 	for i:=range keys{pub,priv,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)};keys[i]=priv;validators[i]=consensus.Validator{PublicKey:pub,Power:1}}
 	set,err:=consensus.NewValidatorSet(validators);if err!=nil{t.Fatal(err)}
-	ledger:=core.NewLedger(nil);genesis,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
+	ledger,err:=core.NewLedgerForChain("finality-test",nil);if err!=nil{t.Fatal(err)}
+	genesis,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
 	block:=core.NewBlock(1,genesis.Hash,nil);block.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit;block.Hash=block.CalculateHash()
 	return Config{Path:filepath.Join(t.TempDir(),"finality.json"),ChainID:"finality-test",TrustedHeight:0,TrustedHash:genesis.Hash,InitialValidatorSet:set},keys,block.Header()
 }
@@ -92,7 +93,8 @@ func (l failApplyLedger) ApplyBlock(block core.Block)error{return l.err}
 
 func TestApplyFinalizedBlockArchivesFirstAndRecoversAfterLedgerFailure(t *testing.T){
 	cfg,keys,header:=finalityFixture(t)
-	ledger:=core.NewLedger(nil)
+	ledger,err:=core.NewLedgerForChain("finality-test",nil)
+	if err!=nil{t.Fatal(err)}
 	genesis,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
 	block:=core.NewBlock(1,genesis.Hash,nil);block.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit;block.Hash=block.CalculateHash()
 	if block.Hash!=header.Hash{t.Fatal("fixture block hash mismatch")}
@@ -109,7 +111,7 @@ func TestApplyFinalizedBlockArchivesFirstAndRecoversAfterLedgerFailure(t *testin
 
 func TestApplyFinalizedBlockRejectsUncertifiedOrConflictingCanonicalBlocks(t *testing.T){
 	cfg,keys,header:=finalityFixture(t)
-	ledger:=core.NewLedger(nil)
+	ledger,err:=core.NewLedgerForChain("finality-test",nil);if err!=nil{t.Fatal(err)}
 	genesis,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
 	block:=core.NewBlock(1,genesis.Hash,nil);block.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit;block.Hash=block.CalculateHash()
 	entry:=makeFinalizedEntry(t,header,cfg.InitialValidatorSet,keys)
