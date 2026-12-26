@@ -59,3 +59,7 @@ The economics package now composes staking operations and block reward distribut
 Validator commission rates are now part of the committed staking state. Only the validator's own account can change its rate, it must maintain the configured minimum self-bond, and the new rate cannot exceed the network commission cap. Reward distribution rejects shares whose commission does not match this committed state, preventing a block producer from choosing a different commission at payout time.
 
 The persistent store is now bound to the genesis economics policy. The policy is stored in the versioned envelope and compared on reopen; policy drift is rejected. Every committed update validates commission caps and governance voting/deposit/timelock parameters against that policy before persistence. Legacy node configs use the explicit no-issuance sidecar policy until migrated.
+
+## Block-header commitment groundwork
+
+Block headers now include a domain-separated `EconomicStateRoot`, and the block hash commits it. Genesis and current transfer-only blocks commit the canonical empty economic state root; candidate production carries the previous root forward, and ledger validation rejects any root change that was not executed. The experimental sidecar's non-empty root is not yet applied to canonical blocks. The next integration step must execute staking/reward/governance operations in the ledger and set the resulting root before a block can be accepted.
