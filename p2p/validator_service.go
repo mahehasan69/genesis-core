@@ -3,6 +3,7 @@ package p2p
 import (
 	"errors"
 	"encoding/hex"
+	"crypto/ed25519"
 
 	"github.com/mahehasan69/genesis-core/consensus"
 	"github.com/mahehasan69/genesis-core/core"
