@@ -12,6 +12,7 @@ var (
 	ErrInvalidAmount    = errors.New("amount must be greater than zero")
 	ErrUnsupportedTransactionVersion = errors.New("unsupported transaction version")
 	ErrInvalidFeeFields = errors.New("invalid transaction fee fields")
+	ErrUnsupportedTransactionAction = errors.New("economic transaction action is not yet enabled in ledger execution")
 )
 
 const (
