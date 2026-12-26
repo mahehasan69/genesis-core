@@ -3,6 +3,7 @@ package core
 import (
 	"strings"
 	"testing"
+	"path/filepath"
 
 	"github.com/mahehasan69/genesis-core/economics"
 )
@@ -35,4 +36,15 @@ func TestBlockHeaderRejectsMalformedEconomicStateRoot(t *testing.T){
 	header.EconomicStateRoot="bad"
 	header.Hash=header.CalculateHash()
 	if header.VerifyHash(){t.Fatal("header accepted malformed economic state root")}
+}
+
+
+func TestAllLedgerBackendsExposeSameEconomicStateRoot(t *testing.T){
+	memory:=NewLedger(nil)
+	expected:=memory.EconomicStateRoot()
+	persistent,err:=OpenPersistentLedger(filepath.Join(t.TempDir(),"ledger.json"),nil);if err!=nil{t.Fatal(err)}
+	if persistent.EconomicStateRoot()!=expected{t.Fatal("JSON ledger economic root mismatch")}
+	bolt,err:=OpenBoltLedger(filepath.Join(t.TempDir(),"ledger.db"),nil);if err!=nil{t.Fatal(err)}
+	defer bolt.Close()
+	if bolt.EconomicStateRoot()!=expected{t.Fatal("bbolt ledger economic root mismatch")}
 }
