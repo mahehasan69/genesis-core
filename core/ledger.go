@@ -210,18 +210,16 @@ func (l *Ledger) ApplyBlock(block Block) error {
 		newReceipts[id] = receipt
 		orderedReceipts=append(orderedReceipts,receipt)
 	}
-	operations,opErr:=economicOperationsFromTransactions(block.Transactions)
-	if opErr!=nil{return opErr}
-	nextEconomic,changes,economicErr:=economics.ApplyStakingBlock(l.economicState,l.economicPolicy,block.Height,operations)
+	nextEconomic,changes,economicErr:=l.economicTransitionForTransactions(block.Transactions,block.Height)
 	if economicErr!=nil{return economicErr}
 	if err:=applyEconomicBalanceChanges(next,changes);err!=nil{return err}
 	economicRoot,rootErr:=nextEconomic.Root()
 	if rootErr!=nil||block.Header().EconomicStateRoot!=economicRoot{return ErrInvalidBlock}
 	for index,tx:=range block.Transactions{
-		if tx.Action==ActionTransfer{continue}
 		id:=tx.ID()
 		receipt:=newReceipts[id]
-		receipt.SenderBalanceAfter=next[receipt.Sender].Balance
+		if tx.Action!=ActionTransfer||economicChangesAffect(changes,receipt.Sender){receipt.SenderBalanceAfter=next[receipt.Sender].Balance}
+		if tx.Action==ActionTransfer&&economicChangesAffect(changes,receipt.Recipient){receipt.RecipientBalanceAfter=next[receipt.Recipient].Balance}
 		orderedReceipts[index]=receipt
 		newReceipts[id]=receipt
 	}
