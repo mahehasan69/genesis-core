@@ -74,6 +74,10 @@ func (p BlockProducer) Produce(transactions []Transaction, timestamp int64) (Blo
 		if tx.Action==ActionTransfer&&!self&&math.MaxUint64-recipient.Balance<tx.Amount{return Block{},ErrInvalidAmount}
 		producerID:=AccountID(p.ProducerPublicKey)
 		if quote.PriorityFee>0 && len(p.ProducerPublicKey)!=32{return Block{},ErrInvalidBlock}
+		if quote.PriorityFee>0&&producerID!=senderID&&!(tx.Action==ActionTransfer&&producerID==recipientID&&!self)&&!loaded[producerID]{
+			accounts[producerID]=p.Ledger.Account(producerID)
+			loaded[producerID]=true
+		}
 		producer:=accounts[producerID]
 		if quote.PriorityFee>0 {
 			if tx.Action==ActionTransfer&&producerID==recipientID&&!self {
