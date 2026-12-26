@@ -134,4 +134,4 @@ The runtime opens `economics.json` and exposes `/economics/status`, but this sto
 
 Both persistent ledger backends (bbolt and JSON) are bound to the configured genesis fingerprint as well as chain ID and allocations. Reusing an existing database with a changed tokenomics/genesis configuration is rejected rather than silently opening the old ledger under a new network identity.
 
-The genesis-binding metadata requires the current bbolt schema. Older experimental databases without a stored genesis fingerprint are rejected; there is no automatic schema migration yet. Keep a backup before upgrading a development database, and use a fresh testnet data directory if the old database cannot be safely migrated.
+The genesis-binding metadata requires the current bbolt and JSON persistence schemas. Older experimental databases without a stored genesis fingerprint are rejected; there is no automatic schema migration yet. Keep a backup before upgrading a development database, and use a fresh testnet data directory if the old database cannot be safely migrated.
