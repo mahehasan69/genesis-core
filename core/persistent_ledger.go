@@ -21,11 +21,12 @@ var (
 	ErrLedgerChainMismatch = errors.New("configured chain identifier does not match persisted ledger")
 )
 
-const persistentLedgerVersion = 8
+const persistentLedgerVersion = 9
 
 type persistentLedgerState struct {
 	Version int
 	ChainID string
+	GenesisHash string
 	GenesisAllocations map[string]uint64
 	Blocks []Block
 	StateRoot string
@@ -45,6 +46,7 @@ type PersistentLedger struct {
 	path string
 	ledger *Ledger
 	genesis map[string]uint64
+	genesisHash string
 	poisoned bool
 	blockIndex map[uint64]int
 	txIndex map[string]TransactionLocation
@@ -70,10 +72,10 @@ func cloneLedger(src *Ledger) *Ledger {
 	return out
 }
 
-func persistentState(genesis map[string]uint64, ledger *Ledger) persistentLedgerState {
+func persistentState(genesis map[string]uint64, ledger *Ledger,genesisHash string) persistentLedgerState {
 	blocks := make([]Block, len(ledger.blocks))
 	for i, b := range ledger.blocks { blocks[i] = cloneBlock(b) }
-	return persistentLedgerState{Version:persistentLedgerVersion, ChainID:ledger.chainID, GenesisAllocations:cloneAllocations(genesis), Blocks:blocks, StateRoot:ledger.StateRoot()}
+	return persistentLedgerState{Version:persistentLedgerVersion, ChainID:ledger.chainID, GenesisHash:genesisHash, GenesisAllocations:cloneAllocations(genesis), Blocks:blocks, StateRoot:ledger.StateRoot()}
 }
 
 func persistLedgerState(path string, state persistentLedgerState) error {
@@ -99,7 +101,7 @@ func persistLedgerState(path string, state persistentLedgerState) error {
 	return dirFile.Sync()
 }
 
-func recoverPersistentLedger(path string, expectedChainID string, expectedGenesis map[string]uint64) (*Ledger, error) {
+func recoverPersistentLedger(path string, expectedChainID string, expectedGenesisHash string, expectedGenesis map[string]uint64) (*Ledger, error) {
 	data, err := os.ReadFile(path)
 	if err != nil { return nil, err }
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -119,6 +121,7 @@ func recoverPersistentLedger(path string, expectedChainID string, expectedGenesi
 		return nil, ErrPersistentLedger
 	}
 	if state.ChainID != expectedChainID { return nil, ErrLedgerChainMismatch }
+	if state.GenesisHash!=expectedGenesisHash{return nil,ErrLedgerGenesisHashMismatch}
 	genesis := state.Blocks[0]
 	if genesis.Height != 0 || genesis.PreviousHash != "" || len(genesis.Transactions) != 0 || !genesis.VerifyHash() {
 		return nil, ErrPersistentLedger
@@ -142,26 +145,31 @@ func recoverPersistentLedger(path string, expectedChainID string, expectedGenesi
 // OpenPersistentLedger creates a new ledger or strictly recovers an existing
 // one. Existing state is never silently replaced when corrupt or incompatible.
 func OpenPersistentLedger(path string, genesisAllocations map[string]uint64) (*PersistentLedger, error) {
-	return OpenPersistentLedgerForChain(path, "", genesisAllocations)
+	return OpenPersistentLedgerForGenesis(path,"","",genesisAllocations)
 }
 
 // OpenPersistentLedgerForChain opens a ledger whose transaction signatures
 // are required to carry the configured chain identifier.
-func OpenPersistentLedgerForChain(path, chainID string, genesisAllocations map[string]uint64) (*PersistentLedger, error) {
-	if path == "" { return nil, ErrPersistentLedger }
+func OpenPersistentLedgerForChain(path, chainID string, genesisAllocations map[string]uint64) (*PersistentLedger,error){
+	return OpenPersistentLedgerForGenesis(path,chainID,"",genesisAllocations)
+}
+
+// OpenPersistentLedgerForGenesis binds JSON persistence to the exact genesis fingerprint.
+func OpenPersistentLedgerForGenesis(path,chainID,genesisHash string,genesisAllocations map[string]uint64)(*PersistentLedger,error){
+	if path == "" || (genesisHash!=""&&!validHashString(genesisHash)) { return nil, ErrPersistentLedger }
 	genesis := cloneAllocations(genesisAllocations)
 	var ledger *Ledger
 	var err error
 	_, err = os.Stat(path)
 	if err == nil {
-		ledger, err = recoverPersistentLedger(path, chainID, genesis)
+		ledger, err = recoverPersistentLedger(path, chainID, genesisHash, genesis)
 	} else if errors.Is(err, os.ErrNotExist) {
 		err = nil
 		if chainID == "" { ledger = NewLedger(genesis) } else { ledger, err = NewLedgerForChain(chainID, genesis) }
-		if err == nil { err = persistLedgerState(path, persistentState(genesis, ledger)) }
+		if err == nil { err = persistLedgerState(path, persistentState(genesis, ledger,genesisHash)) }
 	}
 	if err != nil { return nil, err }
-	p := &PersistentLedger{path:path, ledger:ledger, genesis:genesis, persist:persistLedgerState}
+	p := &PersistentLedger{path:path, ledger:ledger, genesis:genesis, genesisHash:genesisHash, persist:persistLedgerState}
 	p.rebuildIndexesLocked()
 	return p, nil
 }
@@ -200,7 +208,7 @@ func (p *PersistentLedger) ApplyBlocks(blocks []Block) error {
 	for _,block:=range blocks {
 		if err:=next.ApplyBlock(cloneBlock(block));err!=nil{return err}
 	}
-	if err:=p.persist(p.path,persistentState(p.genesis,next));err!=nil {
+	if err:=p.persist(p.path,persistentState(p.genesis,next,p.genesisHash));err!=nil {
 		p.poisoned=true
 		return err
 	}
