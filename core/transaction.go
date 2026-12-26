@@ -102,7 +102,7 @@ func (tx *Transaction) Sign(privateKey ed25519.PrivateKey) error {
 	return nil
 }
 
-func validEconomicAction(action TransactionAction)bool{return action==ActionBond||action==ActionUnbond||action==ActionWithdraw||action==ActionSetCommission||action==ActionUnjail}
+func validEconomicAction(action TransactionAction)bool{return action==ActionTransfer||action==ActionBond||action==ActionUnbond||action==ActionWithdraw||action==ActionSetCommission||action==ActionUnjail}
 
 func (tx Transaction) Verify() error {
 	if tx.Version > TransactionVersionEvidence { return ErrUnsupportedTransactionVersion }
