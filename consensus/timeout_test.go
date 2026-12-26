@@ -320,3 +320,40 @@ func TestSignerGuardDoesNotJournalInvalidTimeoutLockProof(t *testing.T) {
 		t.Fatalf("invalid proof attempt incorrectly reserved signer decision: %v",err)
 	}
 }
+
+
+func TestAddTimeoutDoesNotPublishInvalidCertificateCandidate(t *testing.T) {
+	keys,set:=timeoutFixture(t,4)
+	engine,err:=NewRoundEngine("timeout-test",7,set)
+	if err!=nil{t.Fatal(err)}
+	proofA:=signedLockProof(t,keys,0,"block-A")
+	proofB:=signedLockProof(t,keys,0,"block-B")
+	if _,_,err:=engine.AddTimeout(signedTimeoutWithLockProof(t,keys[0],0,"block-A",0,proofA));err!=nil{t.Fatal(err)}
+	if _,_,err:=engine.AddTimeout(signedTimeoutWithLockProof(t,keys[1],0,"block-B",0,proofB));err!=nil{t.Fatal(err)}
+	if _,_,err:=engine.AddTimeout(signedTimeoutWithLockProof(t,keys[2],0,"block-B",0,proofB));err==nil{
+		t.Fatal("certificate with conflicting highest lock claims was accepted")
+	}
+	if got:=len(engine.timeouts[0]);got!=2{t.Fatalf("invalid candidate mutated timeout journal: got %d messages, want 2",got)}
+	if engine.Round()!=0{t.Fatalf("invalid candidate advanced round to %d",engine.Round())}
+	if _,ok:=engine.timeoutCertificates[0];ok{t.Fatal("invalid candidate published a timeout certificate")}
+}
+
+func TestApplyTimeoutCertificateConflictIsAtomic(t *testing.T) {
+	keys,set:=timeoutFixture(t,4)
+	engine,err:=NewRoundEngine("timeout-test",7,set)
+	if err!=nil{t.Fatal(err)}
+	if _,_,err:=engine.AddTimeout(signedTimeout(t,keys[0],0));err!=nil{t.Fatal(err)}
+	proof:=signedLockProof(t,keys,0,"block-A")
+	cert,err:=BuildTimeoutCertificate([]TimeoutMessage{
+		signedTimeoutWithLockProof(t,keys[0],0,"block-A",0,proof),
+		signedTimeout(t,keys[1],0),
+		signedTimeout(t,keys[2],0),
+	},set,"timeout-test",7,0)
+	if err!=nil{t.Fatal(err)}
+	if err:=engine.ApplyTimeoutCertificate(cert);err!=ErrEquivocation{
+		t.Fatalf("expected conflicting local timeout to be rejected, got %v",err)
+	}
+	if got:=len(engine.timeouts[0]);got!=1{t.Fatalf("failed certificate partially merged %d messages, want original 1",got)}
+	if engine.Round()!=0{t.Fatalf("failed certificate advanced round to %d",engine.Round())}
+	if _,ok:=engine.timeoutCertificates[0];ok{t.Fatal("failed certificate was published")}
+}
