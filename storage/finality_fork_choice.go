@@ -79,6 +79,12 @@ func SelectFinalizedFork(chainID string, local, remote FinalizedHistory) (ForkCh
 	if report.CommonAncestorHeight < minFinalized {
 		return ForkChoiceDecision{}, ErrConflictingFinality
 	}
+	for height := uint64(1); height <= minFinalized; height++ {
+		localSet, remoteSet := local.ValidatorSets[height], remote.ValidatorSets[height]
+		if localSet == nil || remoteSet == nil || localSet.Fingerprint() != remoteSet.Fingerprint() {
+			return ForkChoiceDecision{}, ErrConflictingFinality
+		}
+	}
 	if localHeight == remoteHeight {
 		if localHash != remoteHash { return ForkChoiceDecision{}, ErrConflictingFinality }
 		return ForkChoiceDecision{SelectedSource:"local", FinalizedHeight:localHeight, FinalizedHash:localHash, CommonAncestorHeight:report.CommonAncestorHeight}, nil
