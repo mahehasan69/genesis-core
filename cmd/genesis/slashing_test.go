@@ -37,7 +37,11 @@ func TestReportDoubleSignCLIUsesEncryptedWalletAndSubmitsVerifiedEvidence(t *tes
 	walletBytes,_,err:=encryptWallet(reporterPrivate,password);if err!=nil{t.Fatal(err)}
 	dir:=t.TempDir();walletPath:=filepath.Join(dir,"wallet.key");if err=os.WriteFile(walletPath,walletBytes,0600);err!=nil{t.Fatal(err)}
 	evidence:=cliDoubleSignEvidence(t,"cli-slashing-test")
-	evidenceBytes,err:=json.Marshal(evidence);if err!=nil{t.Fatal(err)}
+	wire:=consensus.EquivocationEvidence{
+		First:consensus.Vote{ChainID:evidence.First.ChainID,Height:evidence.First.Height,Round:evidence.First.Round,Step:consensus.Step(evidence.First.Step),BlockHash:evidence.First.BlockHash,ValidatorPublicKey:evidence.First.ValidatorPublicKey,Signature:evidence.First.Signature},
+		Second:consensus.Vote{ChainID:evidence.Second.ChainID,Height:evidence.Second.Height,Round:evidence.Second.Round,Step:consensus.Step(evidence.Second.Step),BlockHash:evidence.Second.BlockHash,ValidatorPublicKey:evidence.Second.ValidatorPublicKey,Signature:evidence.Second.Signature},
+	}
+	evidenceBytes,err:=json.Marshal(wire);if err!=nil{t.Fatal(err)}
 	evidencePath:=filepath.Join(dir,"evidence.json");if err=os.WriteFile(evidencePath,evidenceBytes,0600);err!=nil{t.Fatal(err)}
 	t.Setenv("GENESIS_WALLET_PASSWORD",password)
 	var submitted core.Transaction
