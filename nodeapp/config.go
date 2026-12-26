@@ -12,6 +12,7 @@ import (
 
 	"github.com/mahehasan69/genesis-core/core"
 	"github.com/mahehasan69/genesis-core/consensus"
+	"github.com/mahehasan69/genesis-core/economics"
 )
 
 var ErrInvalidConfig = errors.New("invalid Genesis node configuration")
@@ -32,6 +33,7 @@ type Config struct {
 	GenesisAllocations map[string]uint64 `json:"genesis_allocations"`
 	PoolCapacity int `json:"pool_capacity"`
 	DevMode bool `json:"dev_mode"`
+	EconomicPolicy economics.Policy `json:"economic_policy,omitempty"`
 }
 
 func calculateConfigGenesisHash(cfg Config) (string, error) {
@@ -44,7 +46,13 @@ func calculateConfigGenesisHash(cfg Config) (string, error) {
 		}
 		validators = append(validators, core.GenesisValidator{PublicKey:publicKey, Power:validator.Power})
 	}
-	fingerprint, err := core.CalculateGenesisHashWithValidatorsAndFeePolicy(cfg.ChainID, cfg.GenesisAllocations, validators, core.DefaultFeePolicy())
+	var fingerprint string
+	var err error
+	if cfg.EconomicPolicy.MaxValidators==0 {
+		fingerprint,err=core.CalculateGenesisHashWithValidatorsAndFeePolicy(cfg.ChainID,cfg.GenesisAllocations,validators,core.DefaultFeePolicy())
+	} else {
+		fingerprint,err=core.CalculateGenesisHashWithEconomicPolicy(cfg.ChainID,cfg.GenesisAllocations,validators,core.DefaultFeePolicy(),cfg.EconomicPolicy)
+	}
 	if err != nil { return "", ErrInvalidConfig }
 	return fingerprint, nil
 }
@@ -67,7 +75,7 @@ func (cfg Config) InitialValidatorSet() (*consensus.ValidatorSet, error) {
 }
 
 func DefaultConfig(dataDir string) Config {
-	return Config{ChainID:"genesis-local-v2",DataDir:dataDir,ListenAddress:"127.0.0.1:26656",APIAddress:"127.0.0.1:8545",PoolCapacity:10000,GenesisAllocations:map[string]uint64{},DevMode:true}
+	return Config{ChainID:"genesis-local-v2",DataDir:dataDir,ListenAddress:"127.0.0.1:26656",APIAddress:"127.0.0.1:8545",PoolCapacity:10000,GenesisAllocations:map[string]uint64{},DevMode:true,EconomicPolicy:economics.NoIssuancePolicy()}
 }
 
 // Init creates a node identity and an explicit configuration. Genesis account
@@ -75,6 +83,7 @@ func DefaultConfig(dataDir string) Config {
 func Init(configPath string, cfg Config) error {
 	if cfg.ChainID=="" || cfg.DataDir=="" || configPath=="" { return ErrInvalidConfig }
 	if cfg.GenesisAllocations == nil { cfg.GenesisAllocations = map[string]uint64{} }
+	if cfg.EconomicPolicy.MaxValidators==0 { cfg.EconomicPolicy=economics.NoIssuancePolicy() }
 	genesisHash, hashErr := calculateConfigGenesisHash(cfg)
 	if hashErr != nil { return ErrInvalidConfig }
 	if cfg.GenesisHash != "" && cfg.GenesisHash != genesisHash { return ErrInvalidConfig }
