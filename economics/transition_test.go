@@ -11,16 +11,19 @@ func TestApplyStakingActionsEnforcesUnbondingAndPartialWithdrawals(t *testing.T)
 	state:=NewState()
 	var changes BalanceChanges
 	var err error
-	state,changes,err=ApplyStakingAction(state,policy,"owner",validator,StakingBond,100,10);if err!=nil{t.Fatal(err)}
+	state,changes,err=ApplyStakingAction(state,policy,"owner",validator,StakingBond,100,1);if err!=nil{t.Fatal(err)}
 	if changes.Debits["owner"]!=100{t.Fatal("bond did not debit liquid balance")}
-	state,changes,err=ApplyStakingAction(state,policy,"owner",validator,StakingUnbond,60,11);if err!=nil{t.Fatal(err)}
+	state,err=state.AdvanceHeight(1);if err!=nil{t.Fatal(err)}
+	state,changes,err=ApplyStakingAction(state,policy,"owner",validator,StakingUnbond,60,2);if err!=nil{t.Fatal(err)}
 	if len(changes.Credits)!=0{t.Fatal("unbonding incorrectly released liquid funds")}
-	if _,_,err=ApplyStakingAction(state,policy,"owner",validator,StakingWithdraw,20,15);err==nil{t.Fatal("withdrawal before release height accepted")}
-	state,changes,err=ApplyStakingAction(state,policy,"owner",validator,StakingWithdraw,20,16);if err!=nil{t.Fatal(err)}
+	state,err=state.AdvanceHeight(2);if err!=nil{t.Fatal(err)}
+	if _,_,err=ApplyStakingAction(state,policy,"owner",validator,StakingWithdraw,20,3);err==nil{t.Fatal("withdrawal before release height accepted")}
+	for height:=uint64(3);height<=6;height++{state,err=state.AdvanceHeight(height);if err!=nil{t.Fatal(err)}}
+	state,changes,err=ApplyStakingAction(state,policy,"owner",validator,StakingWithdraw,20,7);if err!=nil{t.Fatal(err)}
 	if changes.Credits["owner"]!=20{t.Fatal("partial withdrawal amount incorrect")}
 	if unbonding,_:=state.TotalUnbonding();unbonding!=40{t.Fatalf("remaining unbonding=%d",unbonding)}
 	if active,_:=state.TotalBonded();active!=40{t.Fatalf("active stake=%d",active)}
-	state,changes,err=ApplyStakingAction(state,policy,"owner",validator,StakingWithdraw,40,16);if err!=nil{t.Fatal(err)}
+	state,changes,err=ApplyStakingAction(state,policy,"owner",validator,StakingWithdraw,40,7);if err!=nil{t.Fatal(err)}
 	if changes.Credits["owner"]!=40{t.Fatal("final withdrawal credit incorrect")}
 	if unbonding,_:=state.TotalUnbonding();unbonding!=0{t.Fatal("matured stake not fully withdrawn")}
 }
