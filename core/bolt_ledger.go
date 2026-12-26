@@ -68,6 +68,7 @@ type BoltLedger struct {
 	genesis map[string]uint64
 	chainID string
 	genesisHash string
+	economicPolicy economics.Policy
 	poisoned bool
 	closed bool
 }
@@ -122,12 +123,22 @@ func OpenBoltLedgerForChain(path, chainID string, genesisAllocations map[string]
 
 // OpenBoltLedgerForGenesis binds persistent storage to the exact genesis fingerprint.
 func OpenBoltLedgerForGenesis(path,chainID,genesisHash string,genesisAllocations map[string]uint64)(*BoltLedger,error){
+	return OpenBoltLedgerForGenesisWithEconomicPolicy(path,chainID,genesisHash,genesisAllocations,economics.NoIssuancePolicy())
+}
+
+// OpenBoltLedgerForGenesisWithEconomicPolicy binds the persistent ledger to
+// the exact economic policy committed by its genesis fingerprint.
+func OpenBoltLedgerForGenesisWithEconomicPolicy(path,chainID,genesisHash string,genesisAllocations map[string]uint64,policy economics.Policy)(*BoltLedger,error){
+	var initialLedger *Ledger
+	var policyErr error
+	if chainID==""{initialLedger,policyErr=NewLedgerWithEconomicPolicy(genesisAllocations,policy)}else{initialLedger,policyErr=NewLedgerForChainWithEconomicPolicy(chainID,genesisAllocations,policy)}
+	if policyErr!=nil{return nil,policyErr}
 	if path=="" || len(chainID)>256 || (genesisHash!=""&&!validHashString(genesisHash)) { return nil,ErrPersistentLedger }
 	dir:=filepath.Dir(path)
 	if err:=os.MkdirAll(dir,0700);err!=nil{return nil,err}
 	db,err:=bolt.Open(path,0600,&bolt.Options{Timeout:2*time.Second})
 	if err!=nil{return nil,err}
-	store:=&BoltLedger{db:db,genesis:cloneAllocations(genesisAllocations),chainID:chainID,genesisHash:genesisHash}
+	store:=&BoltLedger{db:db,genesis:cloneAllocations(genesisAllocations),chainID:chainID,genesisHash:genesisHash,economicPolicy:policy}
 	err=db.Update(func(tx *bolt.Tx)error{
 		for _,name:=range [][]byte{boltMetaBucket,boltBlocksBucket,boltAccountsBucket,boltTransactionsBucket,boltReceiptsBucket} {
 			if _,e:=tx.CreateBucketIfNotExists(name);e!=nil{return e}
@@ -137,7 +148,7 @@ func OpenBoltLedgerForGenesis(path,chainID,genesisHash string,genesisAllocations
 			if tx.Bucket(boltBlocksBucket).Stats().KeyN!=0 || tx.Bucket(boltAccountsBucket).Stats().KeyN!=0 || tx.Bucket(boltTransactionsBucket).Stats().KeyN!=0 || tx.Bucket(boltReceiptsBucket).Stats().KeyN!=0 || meta.Stats().KeyN!=0 {
 				return ErrPersistentLedger
 			}
-			genesis:=NewLedger(store.genesis)
+			genesis:=initialLedger
 			if e:=putJSON(meta,boltSchemaKey,boltLedgerSchemaVersion);e!=nil{return e}
 			if e:=putJSON(meta,boltGenesisKey,store.genesis);e!=nil{return e}
 			if e:=putJSON(meta,boltChainIDKey,store.chainID);e!=nil{return e}
@@ -175,12 +186,9 @@ func (p *BoltLedger) recover() (*Ledger,error) {
 		if err:=json.Unmarshal(meta.Get(boltHeightKey),&storedHeight);err!=nil{return ErrPersistentLedger}
 		var storedRoot string
 		if err:=json.Unmarshal(meta.Get(boltStateRootKey),&storedRoot);err!=nil{return ErrPersistentLedger}
-		recovered=NewLedger(storedGenesis)
-		if p.chainID != "" {
-			var e error
-			recovered, e = NewLedgerForChain(p.chainID, storedGenesis)
-			if e != nil { return e }
-		}
+		var initErr error
+		if p.chainID==""{recovered,initErr=NewLedgerWithEconomicPolicy(storedGenesis,p.economicPolicy)}else{recovered,initErr=NewLedgerForChainWithEconomicPolicy(p.chainID,storedGenesis,p.economicPolicy)}
+		if initErr!=nil{return initErr}
 		blocks:=tx.Bucket(boltBlocksBucket)
 		cursor:=blocks.Cursor()
 		key,value:=cursor.First()
