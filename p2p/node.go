@@ -239,7 +239,7 @@ func (n *Node) handleInbound(conn net.Conn) {
 	r:=bufio.NewReaderSize(conn,4096)
 	msg,err:=readMessage(r)
 	if err!=nil || msg.Type!="hello" { conn.Close();return }
-	if msg.ChainID!=n.chainID || verifyTLSPeerIdentity(conn,msg.From)!=nil { conn.Close();return }
+	if msg.ChainID!=n.chainID || verifyTLSPeerIdentity(tlsConn,msg.From)!=nil { conn.Close();return }
 	var remoteHello helloPayload
 	if json.Unmarshal(msg.Payload,&remoteHello)!=nil || remoteHello.Version!=protocolVersion { conn.Close();return }
 	p:=&peer{conn:conn,writer:bufio.NewWriter(conn),id:msg.From,remoteAddress:conn.RemoteAddr().String(),lastSeen:time.Now()}
