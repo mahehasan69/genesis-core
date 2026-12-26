@@ -71,3 +71,11 @@ func TestAdmissionLimiterConcurrentAttemptsNeverExceedIPBudget(t *testing.T) {
 	wg.Wait()
 	if accepted != 7 { t.Fatalf("accepted %d attempts, want exactly 7", accepted) }
 }
+
+func TestAdmissionLimiterNormalizesScopedIPv6Sources(t *testing.T) {
+	now := time.Unix(1000, 0)
+	limiter, err := NewAdmissionLimiter(AdmissionLimits{PerIP: 10, PerSubnet: 1, Window: time.Minute})
+	if err != nil { t.Fatal(err) }
+	if !limiter.AllowAt("[fe80::1%eth0]:3030", now) { t.Fatal("first scoped IPv6 source rejected") }
+	if limiter.AllowAt("[fe80::2%eth1]:3030", now) { t.Fatal("same IPv6 /64 with different interface zones bypassed subnet budget") }
+}
