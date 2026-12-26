@@ -287,3 +287,18 @@ func TestDurableTimeoutCertificateRecoversLockProof(t *testing.T) {
 		t.Fatalf("recovered highest lock=%q/%d err=%v",hash,round,err)
 	}
 }
+
+
+func TestTimeoutLockProofCopiesAreDefensive(t *testing.T) {
+	keys,set:=timeoutFixture(t,4)
+	proof:=signedLockProof(t,keys,0,"block-A")
+	message:=signedTimeoutWithLockProof(t,keys[3],1,"block-A",0,proof)
+	cloned:=cloneTimeoutMessage(message)
+	message.LockProof[0].Signature[0]^=0xff
+	if err:=cloned.Verify(set,"timeout-test",7);err!=nil{t.Fatalf("clone was affected by source mutation: %v",err)}
+	cert,err:=BuildTimeoutCertificate([]TimeoutMessage{cloned,signedTimeout(t,keys[0],1),signedTimeout(t,keys[1],1)},set,"timeout-test",7,1)
+	if err!=nil{t.Fatal(err)}
+	clonedCert:=cloneTimeoutCertificate(cert)
+	cert.Messages[0].LockProof[0].Signature[0]^=0xff
+	if err:=clonedCert.Verify(set,"timeout-test",7);err!=nil{t.Fatalf("certificate clone was affected by source mutation: %v",err)}
+}
