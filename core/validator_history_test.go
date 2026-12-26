@@ -50,3 +50,45 @@ func TestPersistentBackendsBindGenesisValidatorSet(t *testing.T){
 		_ = reopened.Close()
 	})
 }
+
+
+func TestCanonicalLedgerRejectsForgedStakeDerivedValidatorSetCommitment(t *testing.T) {
+	ownerPub, ownerPriv, _, _ := economicTestKeys(t)
+	otherPub, _, err := ed25519.GenerateKey(nil)
+	if err != nil { t.Fatal(err) }
+	chainID := "stake-derived-validator-commitment"
+	ledger, err := NewLedgerForChain(chainID, map[string]uint64{AccountID(ownerPub): 2_000})
+	if err != nil { t.Fatal(err) }
+	tx := Transaction{Recipient: ownerPub, Amount: 1_000, Nonce: 1}
+	if err := tx.SignEconomicForChain(ownerPriv, chainID, ActionBond, 1_000, 0); err != nil { t.Fatal(err) }
+	producer := BlockProducer{Ledger: ledger, ChainID: chainID, ProducerPublicKey: ownerPub, FeePolicy: DefaultFeePolicy()}
+	block, err := producer.Produce([]Transaction{tx}, 1)
+	if err != nil { t.Fatalf("produce canonical candidate: %v", err) }
+	if block.NextValidatorSetFingerprint == "" { t.Fatal("producer omitted stake-derived validator set fingerprint") }
+
+	for name, fingerprint := range map[string]string{
+		"omitted": "",
+		"forged": func() string {
+			value, err := CalculateValidatorSetFingerprint([]GenesisValidator{{PublicKey: otherPub, Power: 1}})
+			if err != nil { t.Fatal(err) }
+			return value
+		}(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			candidate := cloneBlockData(block)
+			candidate.NextValidatorSetFingerprint = fingerprint
+			candidate.Hash = candidate.CalculateHash()
+			if err := ledger.ApplyBlock(candidate); err == nil {
+				t.Fatal("block with a missing or forged stake-derived validator commitment was accepted")
+			}
+			if ledger.Height() != 0 || ledger.Account(AccountID(ownerPub)).Balance != 2_000 {
+				t.Fatal("rejected validator-set commitment mutated canonical ledger")
+			}
+		})
+	}
+
+	if err := ledger.ApplyBlock(block); err != nil {
+		t.Fatalf("canonical stake-derived validator commitment rejected: %v", err)
+	}
+	if ledger.Height() != 1 { t.Fatal("valid block was not committed") }
+}
