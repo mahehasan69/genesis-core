@@ -71,3 +71,14 @@ func TestStoreRejectsCorruptArchiveAndWrongTrustAnchor(t *testing.T){
 	cfg.TrustedHash=strings.Repeat("0",64)
 	if _,err:=Open(cfg);!errors.Is(err,ErrInvalidState){t.Fatalf("archive opened under a different trust anchor: %v",err)}
 }
+
+
+func TestStoreDoesNotPublishWhenArchivePersistenceFails(t *testing.T){
+	cfg,keys,header:=finalityFixture(t)
+	store,err:=Open(cfg);if err!=nil{t.Fatal(err)}
+	if err:=os.Remove(cfg.Path);err!=nil{t.Fatal(err)}
+	if err:=os.Mkdir(cfg.Path,0700);err!=nil{t.Fatal(err)}
+	entry:=makeFinalizedEntry(t,header,cfg.InitialValidatorSet,keys)
+	if err:=store.Append(entry);err==nil{t.Fatal("expected archive persistence failure")}
+	if height,hash:=store.Latest();height!=cfg.TrustedHeight||hash!=cfg.TrustedHash{t.Fatalf("failed persistence published finality: %d/%s",height,hash)}
+}
