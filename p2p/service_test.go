@@ -901,3 +901,63 @@ func TestValidatorTransitionRecordOrderAllowsGapsAndRejectsInvalidOrder(t *testi
 	duplicate := []ValidatorSetTransitionRecord{records[0], records[0]}
 	if validValidatorTransitionRecords(duplicate, 2) { t.Fatal("duplicate transition heights should be rejected") }
 }
+
+
+func TestTransitionCatchUpDoesNotThrottleBeforeAnyPeerConnects(t *testing.T) {
+	requesterNode := testNode(t, "transition-retry-no-peer", nil)
+	requester, err := NewService(ServiceConfig{Node: requesterNode})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A maintenance pass before bootstrap must not consume the ten-second
+	// retry window: there is nobody connected to receive the request.
+	if err := requester.RetryValidatorTransitionCatchUp(); err != nil {
+		t.Fatal(err)
+	}
+
+	requestReceived := make(chan struct{}, 1)
+	seedNode := testNode(t, "transition-retry-no-peer", nil)
+	_, err = NewService(ServiceConfig{
+		Node: seedNode,
+		LoadValidatorTransitions: func(from uint64, limit int) ([]ValidatorSetTransitionRecord, error) {
+			if from != 1 || limit != maxValidatorTransitionBatch {
+				t.Errorf("unexpected transition request: from=%d limit=%d", from, limit)
+			}
+			requestReceived <- struct{}{}
+			return []ValidatorSetTransitionRecord{{Header: core.BlockHeader{Height: 1}}}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := seedNode.Start("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	defer requesterNode.Close()
+	defer seedNode.Close()
+
+	if err := requesterNode.Connect(seedNode.Addr()); err != nil {
+		t.Fatal(err)
+	}
+	if err := requester.RetryValidatorTransitionCatchUp(); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-requestReceived:
+	case <-time.After(2 * time.Second):
+		t.Fatal("transition catch-up request was throttled after the first peer connected")
+	}
+
+	// A successful request still activates the cooldown and prevents a
+	// maintenance loop from flooding the same peers.
+	if err := requester.RetryValidatorTransitionCatchUp(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-requestReceived:
+		t.Fatal("successful transition request was not rate limited")
+	case <-time.After(100 * time.Millisecond):
+	}
+}
