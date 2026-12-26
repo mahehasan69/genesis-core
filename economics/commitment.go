@@ -23,6 +23,7 @@ func appendBytes(dst,value []byte)[]byte{
 // persistence. Empty positions are forbidden so one state has one encoding.
 func (s State) Validate()error{
 	var total uint64
+	if err:=s.Governance.Validate();err!=nil{return err}
 	for owner,positions:=range s.Delegations{
 		if owner==""||len(positions)==0{return ErrInvalidStake}
 		for validator,amount:=range positions{
