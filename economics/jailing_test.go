@@ -28,9 +28,9 @@ func TestDoubleSignJailExcludesValidatorUntilSelfUnjailed(t *testing.T){
 	operations:=[]StakingOperation{{Owner:owner,ValidatorPublicKey:pub,Action:StakingUnjail}}
 	unjailed,_,err:=ApplyStakingBlock(state,policy,14,operations)
 	if err!=nil{t.Fatal(err)}
-	record=unj jailed.JailedValidators[owner]
+	record=unjailed.JailedValidators[owner]
 	if record.UnjailedAtHeight!=14{t.Fatalf("unjail height not committed: %+v",record)}
-	stakes,err=unj jailed.ValidatorStakes();if err!=nil{t.Fatal(err)}
+	stakes,err=unjailed.ValidatorStakes();if err!=nil{t.Fatal(err)}
 	if len(stakes)!=1||string(stakes[0].PublicKey)!=string(pub){t.Fatalf("validator did not regain eligibility: %+v",stakes)}
 }
 
