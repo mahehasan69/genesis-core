@@ -36,6 +36,11 @@ func TestCanonicalBlockExecutionAppliesDoubleSignSlashing(t *testing.T){
 	balanceBeforeReport:=ledger.Account(AccountID(validatorPub)).Balance
 	report:=Transaction{Nonce:1}
 	if err:=report.SignDoubleSignReportForChain(reporterPriv,chainID,evidence,1000,0);err!=nil{t.Fatal(err)}
+	if _,err:=DefaultFeePolicy().Quote(report,EstimateResourceUnits(report));err!=nil{t.Fatalf("evidence fee quote: %v",err)}
+	if _,err:=economicOperationsFromTransactions([]Transaction{report});err!=nil{t.Fatalf("evidence staking parse: %v",err)}
+	if _,err:=governanceOperationsFromTransactions([]Transaction{report});err!=nil{t.Fatalf("evidence governance parse: %v",err)}
+	if _,err:=doubleSignEvidenceFromTransactions([]Transaction{report},chainID,2);err!=nil{t.Fatalf("evidence payload parse: %v",err)}
+	if _,_,err:=ledger.EconomicExecutionForTransactions([]Transaction{report},2);err!=nil{t.Fatalf("evidence economic preview: %v",err)}
 	block,err=producer.Produce([]Transaction{report},2);if err!=nil{t.Fatal(err)}
 	if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
 	bonded,err:=ledger.economicState.TotalBonded();if err!=nil{t.Fatal(err)}
