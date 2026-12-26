@@ -6,15 +6,22 @@ import (
 	"testing"
 )
 
-func makeTimeoutWithLock(t *testing.T, key ed25519.PrivateKey, round uint64, lockedHash string, lockedRound int64) TimeoutMessage {
+func makeTimeoutWithLock(t *testing.T, key ed25519.PrivateKey, proofKeys []ed25519.PrivateKey, round uint64, lockedHash string, lockedRound int64) TimeoutMessage {
 	t.Helper()
 	m := TimeoutMessage{ChainID:"genesis-dev", Height:7, Round:round, LockedHash:lockedHash, LockedRound:lockedRound}
+	if lockedRound >= 0 {
+		for _, proofKey := range proofKeys {
+			v := Vote{ChainID:"genesis-dev", Height:7, Round:uint64(lockedRound), Step:Prevote, BlockHash:lockedHash}
+			if err := SignVote(&v, proofKey); err != nil { t.Fatal(err) }
+			m.LockProof = append(m.LockProof, v)
+		}
+	}
 	if err := SignTimeout(&m,key); err != nil { t.Fatal(err) }
 	return m
 }
 
 func makeTimeout(t *testing.T, key ed25519.PrivateKey, round uint64) TimeoutMessage {
-	return makeTimeoutWithLock(t,key,round,"",-1)
+	return makeTimeoutWithLock(t,key,nil,round,"",-1)
 }
 
 func makeVote(t *testing.T, key ed25519.PrivateKey, round uint64, step Step, hash string) Vote {
@@ -94,11 +101,11 @@ func TestRoundTimeoutAndLockPreservation(t *testing.T) {
 	if err:=engine.AcceptProposal(p,func(string)error{return nil});err!=nil { t.Fatal(err) }
 	for i:=0;i<3;i++ { if _,err:=engine.AddVote(makeVote(t,keys[i],0,Prevote,"block-A"));err!=nil { t.Fatal(err) } }
 	for i:=0;i<2;i++ {
-		_,advanced,err:=engine.AddTimeout(makeTimeoutWithLock(t,keys[i],0,"block-A",0))
+		_,advanced,err:=engine.AddTimeout(makeTimeoutWithLock(t,keys[i],keys,0,"block-A",0))
 		if err!=nil { t.Fatal(err) }
 		if advanced { t.Fatal("two of three timeouts advanced round") }
 	}
-	_,advanced,err:=engine.AddTimeout(makeTimeoutWithLock(t,keys[2],0,"block-A",0))
+	_,advanced,err:=engine.AddTimeout(makeTimeoutWithLock(t,keys[2],keys,0,"block-A",0))
 	if err!=nil || !advanced { t.Fatalf("three-validator timeout certificate did not advance: %v",err) }
 	hash,round:=engine.LockedBlock()
 	if hash!="block-A" || round!=0 { t.Fatal("round change discarded the safety lock") }
@@ -113,7 +120,7 @@ func TestLaterRoundPrevoteCertificateCanMoveLock(t *testing.T) {
 	var roundOneTimeouts []TimeoutMessage
 	for round:=uint64(0);round<2;round++ {
 		for i:=0;i<3;i++ {
-			timeout := makeTimeoutWithLock(t,keys[i],round,"block-A",0)
+			timeout := makeTimeoutWithLock(t,keys[i],keys,round,"block-A",0)
 			_,advanced,err:=engine.AddTimeout(timeout)
 			if err!=nil { t.Fatal(err) }
 			if advanced != (i==2) { t.Fatalf("round %d timeout advancement at signer %d: %v",round,i,advanced) }
