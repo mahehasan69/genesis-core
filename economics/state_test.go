@@ -74,3 +74,15 @@ func TestRewardDistributionRejectsSharesNotBackedBySelectedStake(t *testing.T){
 	if _,_,_,err:=state.DistributeBlockReward(policy,1000,[]RewardShare{{PublicKey:pub,Power:99}});err==nil{t.Fatal("reward power differing from selected stake accepted")}
 	if _,_,_,err:=state.DistributeBlockReward(policy,1000,[]RewardShare{{PublicKey:pub,Power:100,CommissionPPM:100_001}});err==nil{t.Fatal("commission above policy cap accepted")}
 }
+
+
+func TestStateSupplyReconcilesLiquidBondedUnbondingCommunityAndBurns(t *testing.T){
+	pub:=make([]byte,32);pub[0]=31
+	state:=NewState()
+	state,_,err:=state.Bond("owner",pub,60);if err!=nil{t.Fatal(err)}
+	state,err=state.Unbond("owner",pub,10,1,5);if err!=nil{t.Fatal(err)}
+	state.CommunityPool=5
+	state.BurnedSupply=5
+	if err:=state.CheckSupply(100,30,100);err!=nil{t.Fatalf("valid staking supply rejected: %v",err)}
+	if err:=state.CheckSupply(100,29,100);err==nil{t.Fatal("liquid balance shortfall was not detected")}
+}
