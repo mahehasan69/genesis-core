@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"sort"
 	"strconv"
 	"time"
 
@@ -52,17 +53,42 @@ func (a *APIServer) handler() http.Handler {
 		if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
 		bonded,err:=staking.TotalBonded();if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
 		unbonding,err:=staking.TotalUnbonding();if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
-		var governanceRoot string
-		proposalCount:=0
+		governanceRoot,err:=staking.Governance.Root()
+		if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
+		proposalCount:=len(staking.Governance.Proposals)
+		legacyProposalCount:=0
 		if a.runtime.Economics!=nil{
-			_,governance,storeErr:=a.runtime.Economics.Snapshot()
+			_,legacyGovernance,storeErr:=a.runtime.Economics.Snapshot()
 			if storeErr!=nil{http.Error(w,storeErr.Error(),http.StatusServiceUnavailable);return}
-			governanceRoot,err=governance.Root();if err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
-			proposalCount=len(governance.Proposals)
+			legacyProposalCount=len(legacyGovernance.Proposals)
 		}
-		writeJSON(w,map[string]any{"canonical_staking":true,"canonical_governance":false,"integration_status":"staking-canonical; governance-application-sidecar","height":a.runtime.Ledger.Height(),"staking_root":stakingRoot,"governance_root":governanceRoot,"bonded_stake":bonded,"unbonding_stake":unbonding,"community_pool":staking.CommunityPool,"minted_supply":staking.MintedSupply,"burned_supply":staking.BurnedSupply,"proposals":proposalCount})
+		writeJSON(w,map[string]any{"canonical_staking":true,"canonical_governance":true,"integration_status":"staking-and-governance-canonical","height":a.runtime.Ledger.Height(),"staking_root":stakingRoot,"governance_root":governanceRoot,"bonded_stake":bonded,"unbonding_stake":unbonding,"community_pool":staking.CommunityPool,"minted_supply":staking.MintedSupply,"burned_supply":staking.BurnedSupply,"proposals":proposalCount,"legacy_sidecar_proposals":legacyProposalCount})
 	})
 
+
+	mux.HandleFunc("/governance/proposals",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		state,err:=a.runtime.Ledger.EconomicStateSnapshot()
+		if err!=nil{http.Error(w,err.Error(),http.StatusServiceUnavailable);return}
+		proposals:=make([]economics.Proposal,0,len(state.Governance.Proposals))
+		for _,proposal:=range state.Governance.Proposals{proposal.Payload=append([]byte(nil),proposal.Payload...);proposals=append(proposals,proposal)}
+		sort.Slice(proposals,func(i,j int)bool{return proposals[i].ID<proposals[j].ID})
+		writeJSON(w,map[string]any{"height":state.Height,"governance_root":func()string{root,_:=state.Governance.Root();return root}(),"proposals":proposals})
+	})
+	mux.HandleFunc("/governance/proposal",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		id:=r.URL.Query().Get("id")
+		raw,err:=hex.DecodeString(id)
+		if err!=nil||len(raw)!=32||hex.EncodeToString(raw)!=id{http.Error(w,"proposal ID must be 32-byte lowercase hex",http.StatusBadRequest);return}
+		state,err:=a.runtime.Ledger.EconomicStateSnapshot()
+		if err!=nil{http.Error(w,err.Error(),http.StatusServiceUnavailable);return}
+		proposal,ok:=state.Governance.Proposals[id]
+		if !ok{http.Error(w,"governance proposal not found",http.StatusNotFound);return}
+		votes:=make([]economics.WeightedVote,0,len(state.Governance.Votes[id]))
+		for _,vote:=range state.Governance.Votes[id]{votes=append(votes,vote)}
+		sort.Slice(votes,func(i,j int)bool{return votes[i].Voter<votes[j].Voter})
+		writeJSON(w,map[string]any{"height":state.Height,"proposal":proposal,"votes":votes,"governance_root":func()string{root,_:=state.Governance.Root();return root}()})
+	})
 	mux.HandleFunc("/account-proof",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!="GET"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
 		address:=r.URL.Query().Get("address")
@@ -182,7 +208,7 @@ func (a *APIServer) handler() http.Handler {
 		var tx core.Transaction
 		dec:=json.NewDecoder(r.Body);dec.DisallowUnknownFields()
 		if err:=dec.Decode(&tx);err!=nil{http.Error(w,"invalid transaction JSON: "+err.Error(),http.StatusBadRequest);return}
-		if (tx.Version!=core.TransactionVersionChainBound && tx.Version!=core.TransactionVersionEconomic) || tx.ChainID!=a.runtime.Config.ChainID {http.Error(w,core.ErrTransactionChainMismatch.Error(),http.StatusBadRequest);return}
+		if (tx.Version!=core.TransactionVersionChainBound && tx.Version!=core.TransactionVersionEconomic && tx.Version!=core.TransactionVersionGovernance) || tx.ChainID!=a.runtime.Config.ChainID {http.Error(w,core.ErrTransactionChainMismatch.Error(),http.StatusBadRequest);return}
 		quote,err:=core.DefaultFeePolicy().Quote(tx,core.EstimateResourceUnits(tx))
 		if err!=nil{http.Error(w,err.Error(),http.StatusBadRequest);return}
 		writeJSON(w,quote)
