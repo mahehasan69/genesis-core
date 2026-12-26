@@ -191,6 +191,8 @@ func (d *Driver) CommitCertificate() (CommitCertificate,error) {
 // Snapshot exposes a copy of the durable consensus safety summary.
 func (d *Driver) Snapshot() RoundSnapshot { return d.engine.Snapshot() }
 
+func (d *Driver) ProposalEvidence() []ProposalEquivocationEvidence { return d.engine.ProposalEvidence() }
+
 // Reconcile must succeed against the canonical ledger before an application
 // resumes validator duties after a committed height.
 func (d *Driver) Reconcile(height uint64, blockHash string) error {
