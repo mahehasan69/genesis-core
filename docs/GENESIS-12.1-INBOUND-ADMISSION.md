@@ -1,8 +1,11 @@
 # Genesis 12.1 — Inbound Peer Admission Hardening
 
-Status: implemented on the feature branch; CI evidence is pending.
+Status: implementation on the feature branch; final CI verification is pending.
 
 ## Included
+
+- Mutual TLS 1.3 transport using the Go standard library; both peers present Ed25519 self-signed node certificates.
+- TLS certificate public keys must match the Ed25519 peer IDs in the signed P2P hello exchange; TLS is pinned to version 1.3 and server-side client certificates are mandatory.
 
 - Fixed-window inbound attempt budgets per canonical source IP.
 - Network-prefix budgets per IPv4 /24 and IPv6 /64.
@@ -24,4 +27,4 @@ Status: implemented on the feature branch; CI evidence is pending.
 
 ## Important limitations
 
-This is an inbound connection-attempt limiter, not a complete network-security solution. It does not provide encrypted transport, certificate-backed peer identity, outbound dial rate limits, distributed Sybil resistance, or protection against a sufficiently distributed source network. Deployments behind a proxy must not trust forwarded address headers; this implementation uses the socket's actual remote address. Do not expose this as full P2P hardening or mainnet readiness.
+This is a first transport-security layer, not a complete network-security solution. It does not provide outbound dial rate limits, distributed Sybil resistance, trusted validator allowlists, protection against a sufficiently distributed source network, or an independently audited certificate/handshake design. Self-signed certificates authenticate possession of the configured Ed25519 node key; they do not establish real-world identity or permission to join a validator set. Deployments behind a proxy must not trust forwarded address headers; this implementation uses the socket's actual remote address. Do not expose this as full P2P hardening or mainnet readiness.
