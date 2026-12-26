@@ -16,6 +16,7 @@ var (
 	ErrDuplicate = errors.New("transaction already exists")
 	ErrNonceConflict = errors.New("sender nonce already exists in pool")
 	ErrRejected = errors.New("transaction rejected by pool policy")
+	ErrResourceLimit = errors.New("transaction pool resource limit exceeded")
 )
 
 type Policy func(core.Transaction) error
