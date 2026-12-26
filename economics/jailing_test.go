@@ -2,7 +2,6 @@ package economics
 
 import (
 	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"testing"
@@ -26,7 +25,7 @@ func TestDoubleSignJailExcludesValidatorUntilSelfUnjailed(t *testing.T){
 	if _,err=state.UnjailValidator("delegator",pub,12,policy);!errors.Is(err,ErrInvalidStake){t.Fatalf("delegator unjail error = %v",err)}
 	for state.Height<13{state,err=state.AdvanceHeight(state.Height+1);if err!=nil{t.Fatal(err)}}
 	operations:=[]StakingOperation{{Owner:owner,ValidatorPublicKey:pub,Action:StakingUnjail}}
-	unj jailed,_,err:=ApplyStakingBlock(state,policy,14,operations)
+	unjailed,_,err:=ApplyStakingBlock(state,policy,14,operations)
 	if err!=nil{t.Fatal(err)}
 	record=unj jailed.JailedValidators[owner]
 	if record.UnjailedAtHeight!=14{t.Fatalf("unjail height not committed: %+v",record)}
