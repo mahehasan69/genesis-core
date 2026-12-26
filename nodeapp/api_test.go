@@ -203,7 +203,7 @@ func TestEconomicStatusReportsCanonicalStakingAfterBlockExecution(t *testing.T) 
 	if response["canonical_staking"]!=true||response["canonical_governance"]!=false||response["bonded_stake"]!=float64(50)||response["height"]!=float64(1){
 		t.Fatalf("canonical staking status is incorrect: %+v",response)
 	}
-	state:=ledger.EconomicStateSnapshot()
+	state,err:=ledger.EconomicStateSnapshot();if err!=nil{t.Fatal(err)}
 	root,err:=state.Root();if err!=nil{t.Fatal(err)}
 	if response["staking_root"]!=root{t.Fatal("API staking root does not match canonical ledger state")}
 }
