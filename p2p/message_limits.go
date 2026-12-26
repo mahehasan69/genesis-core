@@ -69,7 +69,7 @@ func allowedMessageType(kind string) bool {
 		MessageTimeoutEvidence, MessageProposalEvidence, MessageVoteEvidence,
 		MessageCommitCertificate, MessageValidatorSetTransition,
 		MessageValidatorTransitionRequest, MessageValidatorTransitionBatch,
-		MessageValidatorTransitionAck, "genesis_ping", "genesis_pong":
+		MessageValidatorTransitionAck, "genesis_ping", "genesis_pong", "ping":
 		return true
 	default:
 		return false
