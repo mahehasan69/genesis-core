@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"encoding/json"
 	"net/http"
 	"path/filepath"
@@ -84,5 +85,5 @@ func TestRuntimeRejectsEconomicPolicyDriftAgainstExistingSidecar(t *testing.T){
 	if err:=runtime.Close();err!=nil{t.Fatal(err)}
 	cfg.EconomicPolicy.UnbondingBlocks++
 	cfg.GenesisHash,err=calculateConfigGenesisHash(cfg);if err!=nil{t.Fatal(err)}
-	if _,err=Open(cfg);err!=core.ErrLedgerGenesisHashMismatch{t.Fatalf("runtime accepted changed genesis policy with existing ledger: %v",err)}
+	if _,err=Open(cfg);!errors.Is(err,core.ErrLedgerGenesisHashMismatch){t.Fatalf("runtime accepted changed genesis policy with existing ledger: %v",err)}
 }
