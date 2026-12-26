@@ -34,6 +34,8 @@ var (
 	ErrGenesisMismatch = errors.New("peer belongs to a different genesis configuration")
 	ErrPeerLimit = errors.New("peer admission limit reached")
 	ErrOutboundRateLimit = errors.New("outbound peer dial rate limit reached")
+	ErrMessageRateLimit = errors.New("peer message rate limit reached")
+	ErrUnknownMessageType = errors.New("unsupported p2p message type")
 )
 
 type Message struct {
@@ -70,6 +72,9 @@ type NodeOptions struct {
  MaxTrackedAdmissionSources int
  MaxOutboundAttemptsPerIP int
  MaxOutboundAttemptsPerSubnet int
+ MaxMessagesPerPeer int
+ MaxMessagesGlobal int
+ MessageRateWindow time.Duration
 }
 func DefaultNodeOptions() NodeOptions {
  return NodeOptions{
@@ -77,6 +82,7 @@ func DefaultNodeOptions() NodeOptions {
   MaxInboundAttemptsPerIP:20, MaxInboundAttemptsPerSubnet:128,
   AdmissionWindow:time.Minute, MaxTrackedAdmissionSources:8192,
   MaxOutboundAttemptsPerIP:20, MaxOutboundAttemptsPerSubnet:128,
+  MaxMessagesPerPeer:120, MaxMessagesGlobal:2000, MessageRateWindow:time.Second,
  }
 }
 
@@ -95,6 +101,7 @@ type Node struct {
 	inboundSlots chan struct{}
 	admission *AdmissionLimiter
 	outboundAdmission *AdmissionLimiter
+	messageLimiter *MessageLimiter
 	closeOnce sync.Once
 	closed chan struct{}
 	wg sync.WaitGroup
@@ -137,6 +144,11 @@ func NewNodeWithOptions(chainID, genesisHash string, privateKey ed25519.PrivateK
   MaxTrackedSources:options.MaxTrackedAdmissionSources,
  })
  if err != nil { return nil, err }
+ if options.MaxMessagesPerPeer <= 0 { options.MaxMessagesPerPeer = defaults.MaxMessagesPerPeer }
+ if options.MaxMessagesGlobal <= 0 { options.MaxMessagesGlobal = defaults.MaxMessagesGlobal }
+ if options.MessageRateWindow <= 0 { options.MessageRateWindow = defaults.MessageRateWindow }
+ messageLimiter, err := NewMessageLimiter(MessageRateLimits{PerPeer:options.MaxMessagesPerPeer, Global:options.MaxMessagesGlobal, Window:options.MessageRateWindow})
+ if err != nil { return nil, err }
 	if genesisHash != "" {
 		raw, err := hex.DecodeString(genesisHash)
 		if err != nil || len(raw) != 32 || hex.EncodeToString(raw) != genesisHash { return nil,ErrInvalidMessage }
@@ -144,7 +156,7 @@ func NewNodeWithOptions(chainID, genesisHash string, privateKey ed25519.PrivateK
 	pub:=append(ed25519.PublicKey(nil),privateKey.Public().(ed25519.PublicKey)...)
 	certificate, certErr := makeNodeTLSCertificate(privateKey)
 	if certErr != nil { return nil, certErr }
-	return &Node{chainID:chainID,genesisHash:genesisHash,privateKey:append(ed25519.PrivateKey(nil),privateKey...),publicKey:pub,tlsCertificate:certificate,handler:handler,peers:make(map[string]*peer),maxPeers:options.MaxPeers,inboundSlots:make(chan struct{},options.MaxInboundConnections),admission:admission,outboundAdmission:outboundAdmission,closed:make(chan struct{})},nil
+	return &Node{chainID:chainID,genesisHash:genesisHash,privateKey:append(ed25519.PrivateKey(nil),privateKey...),publicKey:pub,tlsCertificate:certificate,handler:handler,peers:make(map[string]*peer),maxPeers:options.MaxPeers,inboundSlots:make(chan struct{},options.MaxInboundConnections),admission:admission,outboundAdmission:outboundAdmission,messageLimiter:messageLimiter,closed:make(chan struct{})},nil
 }
 
 func (n *Node) ID() string { return hex.EncodeToString(n.publicKey) }
@@ -197,6 +209,8 @@ func verifyMessage(m Message) error {
 func writeMessage(p *peer,m Message) error {
 	data,err:=json.Marshal(m); if err!=nil { return err }
 	if len(data)>maxFrameBytes { return ErrInvalidMessage }
+	_ = p.conn.SetWriteDeadline(time.Now().Add(5*time.Second))
+	defer p.conn.SetWriteDeadline(time.Time{})
 	p.mu.Lock(); defer p.mu.Unlock()
 	if _,err=p.writer.Write(data);err!=nil{return err}
 	if err=p.writer.WriteByte('\n');err!=nil{return err}
@@ -321,9 +335,12 @@ func (n *Node) remove(p *peer) {
 func (n *Node) readLoop(p *peer,r *bufio.Reader) {
 	defer n.remove(p)
 	for {
+		_ = p.conn.SetReadDeadline(time.Now().Add(90*time.Second))
 		msg,err:=readMessage(r)
 		if err!=nil {return}
 		if msg.ChainID!=n.chainID || msg.From!=p.id || msg.Type=="hello" {return}
+		if !allowedMessageType(msg.Type) { return }
+		if n.messageLimiter == nil || !n.messageLimiter.Allow(p.id, time.Now()) { return }
 		n.mu.Lock()
 		if n.peers[p.id]==p {p.lastSeen=time.Now()}
 		n.mu.Unlock()
