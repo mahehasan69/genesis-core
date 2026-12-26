@@ -178,11 +178,15 @@ func TestNilVotesPropagateAcrossAuthenticatedValidatorNetwork(t *testing.T) {
 			if err:=nodes[i].Connect(nodes[j].Addr());err!=nil{t.Fatal(err)}
 		}
 	}
+	localPrevotes := make([]consensus.Vote, count)
 	for i:=0;i<count;i++ {
 		prevote, precommit, err := drivers[i].PrevoteNil()
 		if err != nil { t.Fatal(err) }
 		if precommit != nil { t.Fatal("single local nil prevote unexpectedly reached quorum") }
-		if err := services[i].BroadcastVote(prevote); err != nil { t.Fatal(err) }
+		localPrevotes[i] = prevote
+	}
+	for i:=0;i<count;i++ {
+		if err := services[i].BroadcastVote(localPrevotes[i]); err != nil { t.Fatal(err) }
 	}
 	deadline:=time.Now().Add(5*time.Second)
 	for time.Now().Before(deadline) {
