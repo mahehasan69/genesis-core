@@ -231,15 +231,19 @@ func (e *RoundEngine) AddTimeout(m TimeoutMessage) (TimeoutCertificate, bool, er
 			return TimeoutCertificate{}, false, ErrEquivocation
 		}
 	}
-	m.ValidatorPublicKey = append([]byte(nil), m.ValidatorPublicKey...)
-	m.Signature = append([]byte(nil), m.Signature...)
-	e.timeouts[m.Round] = append(e.timeouts[m.Round], m)
-	cert, err := BuildTimeoutCertificate(e.timeouts[m.Round], e.set, e.chainID, e.height, m.Round)
+	if e.round == math.MaxUint64 { return TimeoutCertificate{}, false, ErrRoundNotIncreasing }
+	m = cloneTimeoutMessage(m)
+	candidate := make([]TimeoutMessage, len(e.timeouts[m.Round]), len(e.timeouts[m.Round])+1)
+	for i, old := range e.timeouts[m.Round] { candidate[i] = cloneTimeoutMessage(old) }
+	candidate = append(candidate, m)
+	cert, err := BuildTimeoutCertificate(candidate, e.set, e.chainID, e.height, m.Round)
 	if err != nil {
-		if errors.Is(err, ErrInsufficientQuorum) { return TimeoutCertificate{}, false, nil }
+		if errors.Is(err, ErrInsufficientQuorum) {
+			e.timeouts[m.Round] = candidate
+			return TimeoutCertificate{}, false, nil
+		}
 		return TimeoutCertificate{}, false, err
 	}
-	if e.round == math.MaxUint64 { return TimeoutCertificate{}, false, ErrRoundNotIncreasing }
 	if err := e.ApplyTimeoutCertificate(cert); err != nil { return TimeoutCertificate{}, false, err }
 	return cloneTimeoutCertificate(cert), true, nil
 }
@@ -260,17 +264,19 @@ func (e *RoundEngine) ApplyTimeoutCertificate(cert TimeoutCertificate) error {
 	if e.committedHash != "" { return ErrAlreadyCommitted }
 	if cert.Round != e.round || cert.Verify(e.set, e.chainID, e.height) != nil { return ErrInvalidTimeout }
 	if e.round == math.MaxUint64 { return ErrRoundNotIncreasing }
-	for _, m := range cert.Messages {
+	candidate := make([]TimeoutMessage, len(e.timeouts[cert.Round]), len(e.timeouts[cert.Round])+len(cert.Messages))
+	for i, old := range e.timeouts[cert.Round] { candidate[i] = cloneTimeoutMessage(old) }
+	for _, message := range cert.Messages {
 		found := false
-		for _, old := range e.timeouts[cert.Round] {
-			if string(old.ValidatorPublicKey) == string(m.ValidatorPublicKey) {
-				if string(old.Signature) != string(m.Signature) { return ErrEquivocation }
-				found = true
-				break
-			}
+		for _, old := range candidate {
+			if string(old.ValidatorPublicKey) != string(message.ValidatorPublicKey) { continue }
+			if old.LockedRound != message.LockedRound || old.LockedHash != message.LockedHash { return ErrEquivocation }
+			found = true
+			break
 		}
-		if !found { e.timeouts[cert.Round] = append(e.timeouts[cert.Round], cloneTimeoutMessage(m)) }
+		if !found { candidate = append(candidate, cloneTimeoutMessage(message)) }
 	}
+	e.timeouts[cert.Round] = candidate
 	e.timeoutCertificates[cert.Round] = cloneTimeoutCertificate(cert)
 	return e.advanceRound(e.round+1, true)
 }
