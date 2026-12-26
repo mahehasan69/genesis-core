@@ -195,3 +195,5 @@ The `p2p.NewValidatorService` adapter wires the durable driver into the authenti
 `finality.Store.ApplyFinalizedBlock` is the finality-first ledger path: it archives a verified commit certificate before applying the corresponding block and supports safe retry if ledger persistence fails.
 
 The finality path runs non-mutating ledger execution validation on a private state copy before archiving a certificate, so an invalid transaction/state transition cannot be recorded as finalized.
+
+The standard adapter rejects mismatched transport/consensus identities and supports application-owned validator-transition persistence and recovery callbacks.
