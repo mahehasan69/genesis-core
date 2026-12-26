@@ -46,3 +46,21 @@ func TestSelectCandidatesEnforcesLimitsAndBalance(t *testing.T) {
 	if len(result.Transactions)!=1||result.Transactions[0].Nonce!=1{t.Fatalf("unexpected selection: %+v",result.Transactions)}
 	if result.TotalResourceUnits!=core.EstimateResourceUnits(result.Transactions[0])||result.EncodedBytes<=0{t.Fatal("selection accounting is incorrect")}
 }
+
+func TestSelectCandidatesReservesGovernanceProposalDeposit(t *testing.T) {
+	pub,private,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	pool,err:=New(4,nil);if err!=nil{t.Fatal(err)}
+	tx:=core.Transaction{Nonce:1}
+	if err:=tx.SignGovernanceForChain(private,"governance-pool-test",core.ActionSubmitProposal,pub,10,[]byte("proposal"),1000,0);err!=nil{t.Fatal(err)}
+	if err:=pool.Add(tx);err!=nil{t.Fatal(err)}
+	policy:=core.DefaultFeePolicy()
+	quote,err:=policy.Quote(tx,core.EstimateResourceUnits(tx));if err!=nil{t.Fatal(err)}
+	withoutDeposit:=core.Account{Balance:quote.EstimatedFee}
+	result,err:=pool.SelectCandidates(func(string)core.Account{return withoutDeposit},policy,SelectionLimits{MaxTransactions:1})
+	if err!=nil{t.Fatal(err)}
+	if len(result.Transactions)!=0{t.Fatal("proposal selected without its deposit balance")}
+	withDeposit:=core.Account{Balance:quote.EstimatedFee+10}
+	result,err=pool.SelectCandidates(func(string)core.Account{return withDeposit},policy,SelectionLimits{MaxTransactions:1})
+	if err!=nil{t.Fatal(err)}
+	if len(result.Transactions)!=1||result.Transactions[0].ID()!=tx.ID(){t.Fatal("funded governance proposal was not selected")}
+}
