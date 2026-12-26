@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/binary"
+	"path/filepath"
 	"testing"
 
 	"github.com/mahehasan69/genesis-core/economics"
@@ -15,7 +16,9 @@ func TestCanonicalBlockExecutionAppliesDoubleSignSlashing(t *testing.T){
 	chainID:="genesis-slashing-integration"
 	policy:=economics.NoIssuancePolicy();policy.SlashDoubleSignPPM=500000;policy.SlashBurnPPM=200000
 	allocations:=map[string]uint64{AccountID(validatorPub):10000,AccountID(reporterPub):10000}
-	ledger,err:=NewLedgerForChainWithEconomicPolicy(chainID,allocations,policy);if err!=nil{t.Fatal(err)}
+	ledgerPath:=filepath.Join(t.TempDir(),"slashing-ledger.db")
+	ledger,err:=OpenBoltLedgerForGenesisWithEconomicPolicy(ledgerPath,chainID,"",allocations,policy);if err!=nil{t.Fatal(err)}
+	defer func(){if ledger!=nil{_ = ledger.Close()}}()
 	bond:=Transaction{Recipient:validatorPub,Amount:100,Nonce:1}
 	if err:=bond.SignEconomicForChain(validatorPriv,chainID,ActionBond,1000,0);err!=nil{t.Fatal(err)}
 	producer:=BlockProducer{Ledger:ledger,ChainID:chainID,ProducerPublicKey:validatorPub,FeePolicy:DefaultFeePolicy()}
@@ -43,8 +46,14 @@ func TestCanonicalBlockExecutionAppliesDoubleSignSlashing(t *testing.T){
 	if _,_,err:=ledger.EconomicExecutionForTransactions([]Transaction{report},2);err!=nil{t.Fatalf("evidence economic preview: %v",err)}
 	block,err=producer.Produce([]Transaction{report},2);if err!=nil{t.Fatal(err)}
 	if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
-	bonded,err:=ledger.economicState.TotalBonded();if err!=nil{t.Fatal(err)}
-	if bonded!=50||ledger.economicState.BurnedSupply!=10||ledger.economicState.CommunityPool!=40||len(ledger.economicState.SlashRecords)!=1{t.Fatalf("unexpected canonical slash state: bonded=%d state=%+v",bonded,ledger.economicState)}
+	state,err:=ledger.EconomicStateSnapshot();if err!=nil{t.Fatal(err)}
+	bonded,err:=state.TotalBonded();if err!=nil{t.Fatal(err)}
+	if bonded!=50||state.BurnedSupply!=10||state.CommunityPool!=40||len(state.SlashRecords)!=1{t.Fatalf("unexpected canonical slash state: bonded=%d state=%+v",bonded,state)}
 	if ledger.Account(AccountID(validatorPub)).Balance!=balanceBeforeReport{t.Fatalf("validator liquid balance unexpectedly changed: %d",ledger.Account(AccountID(validatorPub)).Balance)}
 	summary,err:=ledger.SupplySummary();if err!=nil{t.Fatal(err)};if !summary.InvariantValid{t.Fatalf("supply invariant failed after slashing: %+v",summary)}
+	root:=ledger.EconomicStateRoot();if err=ledger.Close();err!=nil{t.Fatal(err)};ledger=nil
+	reopened,err:=OpenBoltLedgerForGenesisWithEconomicPolicy(ledgerPath,chainID,"",allocations,policy);if err!=nil{t.Fatal(err)};ledger=reopened
+	recovered,err:=ledger.EconomicStateSnapshot();if err!=nil{t.Fatal(err)}
+	if ledger.EconomicStateRoot()!=root||len(recovered.SlashRecords)!=1||recovered.BurnedSupply!=10||recovered.CommunityPool!=40{t.Fatalf("slashing state did not recover: %+v",recovered)}
+	recoveredSupply,err:=ledger.SupplySummary();if err!=nil||!recoveredSupply.InvariantValid{t.Fatalf("recovered supply invariant invalid: %+v err=%v",recoveredSupply,err)}
 }
