@@ -3,6 +3,7 @@ package consensus
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"path/filepath"
 	"testing"
 )
 
@@ -147,4 +148,66 @@ func TestLaterRoundProposalMustRespectHighestTimeoutLock(t *testing.T) {
 	if err := unlocked.Verify(set,"proposal-signature-test",7); err != nil {
 		t.Fatalf("later valid-round proof did not unlock newer value: %v",err)
 	}
+}
+
+
+func proposalForRoundZero(t *testing.T, keys []ed25519.PrivateKey, set *ValidatorSet, blockHash string) Proposal {
+	t.Helper()
+	proposer:=set.Proposer(7,0)
+	var privateKey ed25519.PrivateKey
+	for _,key:=range keys{
+		if string(key.Public().(ed25519.PublicKey))==string(proposer.PublicKey){privateKey=key;break}
+	}
+	if privateKey==nil{t.Fatal("round-zero proposer key not found")}
+	p:=Proposal{ChainID:"proposal-signature-test",Height:7,Round:0,BlockHash:blockHash,ValidRound:-1}
+	if err:=SignProposal(&p,privateKey);err!=nil{t.Fatal(err)}
+	return p
+}
+
+func TestRoundEngineDetectsConflictingSignedProposals(t *testing.T) {
+	keys,set:=proposalFixture(t)
+	engine,err:=NewRoundEngine("proposal-signature-test",7,set)
+	if err!=nil{t.Fatal(err)}
+	first:=proposalForRoundZero(t,keys,set,"block-A")
+	second:=proposalForRoundZero(t,keys,set,"block-B")
+	if err:=engine.AcceptProposal(first,func(string)error{return nil});err!=nil{t.Fatal(err)}
+	if err:=engine.AcceptProposal(second,func(string)error{return nil});err!=ErrEquivocation{
+		t.Fatalf("conflicting proposal should be equivocation, got %v",err)
+	}
+	evidence:=engine.ProposalEvidence()
+	if len(evidence)!=1{t.Fatalf("proposal evidence count=%d, want 1",len(evidence))}
+	if err:=evidence[0].First.Verify(set,"proposal-signature-test",7);err!=nil{t.Fatalf("first evidence proposal invalid: %v",err)}
+	if err:=evidence[0].Second.Verify(set,"proposal-signature-test",7);err!=nil{t.Fatalf("second evidence proposal invalid: %v",err)}
+	if evidence[0].First.BlockHash!="block-A"||evidence[0].Second.BlockHash!="block-B"{t.Fatal("wrong conflicting proposal evidence")}
+}
+
+func TestRoundEngineTreatsSameBlockProposalAsDuplicate(t *testing.T) {
+	keys,set:=proposalFixture(t)
+	engine,err:=NewRoundEngine("proposal-signature-test",7,set)
+	if err!=nil{t.Fatal(err)}
+	proposal:=proposalForRoundZero(t,keys,set,"block-A")
+	if err:=engine.AcceptProposal(proposal,func(string)error{return nil});err!=nil{t.Fatal(err)}
+	if err:=engine.AcceptProposal(proposal,func(string)error{return nil});err!=ErrDuplicateProposal{
+		t.Fatalf("same block proposal should be duplicate, got %v",err)
+	}
+	if len(engine.ProposalEvidence())!=0{t.Fatal("duplicate proposal created equivocation evidence")}
+}
+
+func TestDurableEngineRecoversProposalEquivocationEvidence(t *testing.T) {
+	keys,set:=proposalFixture(t)
+	path:=filepath.Join(t.TempDir(),"proposal-evidence.json")
+	engine,err:=OpenDurableRoundEngine(path,"proposal-signature-test",7,set)
+	if err!=nil{t.Fatal(err)}
+	first:=proposalForRoundZero(t,keys,set,"block-A")
+	second:=proposalForRoundZero(t,keys,set,"block-B")
+	if err:=engine.AcceptProposal(first,func(string)error{return nil});err!=nil{t.Fatal(err)}
+	if err:=engine.AcceptProposal(second,func(string)error{return nil});err!=ErrEquivocation{
+		t.Fatalf("conflicting proposal should persist evidence, got %v",err)
+	}
+	reopened,err:=OpenDurableRoundEngine(path,"proposal-signature-test",7,set)
+	if err!=nil{t.Fatal(err)}
+	evidence:=reopened.ProposalEvidence()
+	if len(evidence)!=1{t.Fatalf("recovered proposal evidence count=%d, want 1",len(evidence))}
+	if err:=evidence[0].First.Verify(set,"proposal-signature-test",7);err!=nil{t.Fatal(err)}
+	if err:=evidence[0].Second.Verify(set,"proposal-signature-test",7);err!=nil{t.Fatal(err)}
 }
