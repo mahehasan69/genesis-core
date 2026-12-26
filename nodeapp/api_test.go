@@ -11,6 +11,7 @@ import (
 	"testing"
 	"github.com/mahehasan69/genesis-core/core"
 	"github.com/mahehasan69/genesis-core/economics"
+	"github.com/mahehasan69/genesis-core/core"
 )
 
 func TestOperatorAPIRejectsNonLoopbackBind(t *testing.T) {
@@ -139,20 +140,23 @@ func TestReadOnlyChainQueryEndpoints(t *testing.T) {
 }
 
 
-func TestEconomicStatusEndpointLabelsSidecarAsNonCanonical(t *testing.T){
-	store,err:=economics.OpenStore(filepath.Join(t.TempDir(),"economics.json"));if err!=nil{t.Fatal(err)}
+func TestEconomicStatusEndpointSeparatesCanonicalStakingFromGovernanceSidecar(t *testing.T){
+	dir:=t.TempDir()
+	store,err:=economics.OpenStore(filepath.Join(dir,"economics.json"));if err!=nil{t.Fatal(err)}
 	validator:=make(ed25519.PublicKey,ed25519.PublicKeySize);validator[0]=1
 	if err=store.Apply(func(staking economics.State,governance economics.GovernanceState)(economics.State,economics.GovernanceState,error){
 		next,_,err:=staking.Bond("owner",validator,75);if err!=nil{return economics.State{},economics.GovernanceState{},err}
 		next,err=next.AdvanceHeight(1);return next,governance,err
 	});err!=nil{t.Fatal(err)}
-	api:=NewAPIServer(&Runtime{Economics:store})
+	ledger,err:=core.OpenBoltLedger(filepath.Join(dir,"ledger.db"),nil);if err!=nil{t.Fatal(err)}
+	defer ledger.Close()
+	api:=NewAPIServer(&Runtime{Economics:store,Ledger:ledger})
 	recorder:=httptest.NewRecorder()
 	api.handler().ServeHTTP(recorder,httptest.NewRequest(http.MethodGet,"/economics/status",nil))
 	if recorder.Code!=http.StatusOK{t.Fatalf("economics status returned %d: %s",recorder.Code,recorder.Body.String())}
 	var response map[string]any
 	if err=json.Unmarshal(recorder.Body.Bytes(),&response);err!=nil{t.Fatal(err)}
-	if response["canonical"]!=false||response["integration_status"]!="experimental-sidecar"||response["bonded_stake"]!=float64(75)||response["height"]!=float64(1){t.Fatalf("unexpected economics status: %+v",response)}
+	if response["canonical_staking"]!=true||response["canonical_governance"]!=false||response["integration_status"]!="staking-canonical; governance-application-sidecar"||response["bonded_stake"]!=float64(0)||response["height"]!=float64(0){t.Fatalf("sidecar staking leaked into canonical status: %+v",response)}
 }
 
 
