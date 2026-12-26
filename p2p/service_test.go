@@ -752,3 +752,42 @@ func TestValidatorAutomaticallyRelaysDetectedVoteEquivocation(t *testing.T) {
 	select{case got:=<-received:if err:=got.Verify(set,chainID,1);err!=nil{t.Fatal(err)}
 	case <-time.After(3*time.Second):t.Fatal("validator did not automatically relay vote equivocation evidence")}
 }
+
+func TestNetworkVoteEquivocationAutomaticallyRelaysPersistedEvidence(t *testing.T){
+	const chainID="automatic-vote-evidence-chain"
+	keys:=make([]ed25519.PrivateKey,4);validators:=make([]consensus.Validator,4)
+	for i:=range keys{pub,priv:=keyPair(t);keys[i]=priv;validators[i]=consensus.Validator{PublicKey:pub,Power:1}}
+	set,err:=consensus.NewValidatorSet(validators);if err!=nil{t.Fatal(err)}
+	first:=consensus.Vote{ChainID:chainID,Height:1,Round:0,Step:consensus.Prevote,BlockHash:strings.Repeat("a",64)}
+	second:=consensus.Vote{ChainID:chainID,Height:1,Round:0,Step:consensus.Prevote,BlockHash:strings.Repeat("b",64)}
+	if err:=consensus.SignVote(&first,keys[0]);err!=nil{t.Fatal(err)}
+	if err:=consensus.SignVote(&second,keys[0]);err!=nil{t.Fatal(err)}
+	evidence:=consensus.EquivocationEvidence{First:first,Second:second}
+	nodes:=make([]*Node,3);services:=make([]*Service,3)
+	firstProcessed:=make(chan struct{});received:=make(chan consensus.EquivocationEvidence,1)
+	var mu sync.Mutex;voteCount:=0
+	for i:=range nodes{
+		_,transport:=keyPair(t);node,err:=NewNode(chainID,transport,nil);if err!=nil{t.Fatal(err)}
+		nodes[i]=node;cfg:=ServiceConfig{Node:node,Validators:set}
+		if i==0{
+			cfg.ProcessVote=func(v consensus.Vote)(*consensus.Vote,consensus.Action,error){
+				mu.Lock();defer mu.Unlock();voteCount++
+				if voteCount==1{close(firstProcessed);return nil,consensus.Action{},nil}
+				return nil,consensus.Action{},consensus.ErrEquivocation
+			}
+			cfg.LoadVoteEvidence=func()[]consensus.EquivocationEvidence{return []consensus.EquivocationEvidence{evidence}}
+		}
+		if i==2{cfg.ProcessVoteEvidence=func(e consensus.EquivocationEvidence)error{received<-e;return nil}}
+		services[i],err=NewService(cfg);if err!=nil{t.Fatal(err)}
+		if err=node.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
+	}
+	defer func(){for _,node:=range nodes{_ = node.Close()}}()
+	if err:=nodes[0].Connect(nodes[1].Addr());err!=nil{t.Fatal(err)}
+	if err:=nodes[1].Connect(nodes[2].Addr());err!=nil{t.Fatal(err)}
+	if err:=services[1].BroadcastVote(first);err!=nil{t.Fatal(err)}
+	select{case <-firstProcessed:case <-time.After(3*time.Second):t.Fatal("first vote was not processed")}
+	if err:=services[1].BroadcastVote(second);err!=nil{t.Fatal(err)}
+	select{case got:=<-received:
+		if got.First.BlockHash!=first.BlockHash||got.Second.BlockHash!=second.BlockHash{t.Fatal("automatic evidence relay delivered wrong votes")}
+	case <-time.After(3*time.Second):t.Fatal("persisted vote evidence was not automatically relayed")}
+}
