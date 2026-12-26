@@ -603,11 +603,30 @@ func (s *Service) SendValidatorTransitionHistory(peerID string, fromHeaderHeight
 
 // RetryValidatorTransitionCatchUp rate-limits history discovery to one request per maintenance interval.
 func (s *Service) RetryValidatorTransitionCatchUp() error {
+	// Do not consume the retry window when there is nobody to ask. Broadcast
+	// currently treats an empty peer set as a successful no-op, so checking
+	// the authenticated peer count first is essential for prompt recovery
+	// after a partition or a delayed seed connection.
+	if s.cfg.Node.PeerCount() == 0 {
+		return nil
+	}
+
 	s.transitionMu.Lock()
-	if !s.lastTransitionRequest.IsZero() && time.Since(s.lastTransitionRequest) < 10*time.Second { s.transitionMu.Unlock(); return nil }
+	if !s.lastTransitionRequest.IsZero() && time.Since(s.lastTransitionRequest) < 10*time.Second {
+		s.transitionMu.Unlock()
+		return nil
+	}
+	s.transitionMu.Unlock()
+
+	if err := s.RequestValidatorTransitionHistoryFromPeers(); err != nil {
+		return err
+	}
+
+	// Start the cooldown only after a request was actually sent successfully.
+	s.transitionMu.Lock()
 	s.lastTransitionRequest = time.Now()
 	s.transitionMu.Unlock()
-	return s.RequestValidatorTransitionHistoryFromPeers()
+	return nil
 }
 
 // RequestValidatorTransitionHistory asks one authenticated peer for missing committed transitions.
