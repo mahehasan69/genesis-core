@@ -80,7 +80,7 @@ func (s State) DistributeBlockReward(policy Policy,initialSupply uint64,shares [
 	credits:=make(map[string]uint64)
 	community:=distribution.CommunityPool
 	for _,allocation:=range distribution.Allocations{
-		validatorPub,err:=hex.DecodeString(allocation.ValidatorPublicKey);if err!=nil{return State{},BalanceChanges{},RewardDistribution{},ErrInvalidReward}
+		if _,err:=hex.DecodeString(allocation.ValidatorPublicKey);err!=nil{return State{},BalanceChanges{},RewardDistribution{},ErrInvalidReward}
 		validatorOwner:=allocation.ValidatorPublicKey
 		if allocation.Commission>0{credits[validatorOwner],err=addPower(credits[validatorOwner],allocation.Commission);if err!=nil{return State{},BalanceChanges{},RewardDistribution{},err}}
 		delegators:=make([]struct{owner string;amount uint64},0)
@@ -100,7 +100,6 @@ func (s State) DistributeBlockReward(policy Policy,initialSupply uint64,shares [
 			paid+=amount
 		}
 		if allocation.DelegatorPool-paid>0{community,err=addPower(community,allocation.DelegatorPool-paid);if err!=nil{return State{},BalanceChanges{},RewardDistribution{},err}}
-		_ = validatorPub
 	}
 	if math.MaxUint64-next.CommunityPool<community{return State{},BalanceChanges{},RewardDistribution{},ErrArithmeticOverflow}
 	next.CommunityPool+=community
