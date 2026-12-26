@@ -46,6 +46,17 @@ func NewLedger(genesisAllocations map[string]uint64) *Ledger {
 // the configured chain identifier.
 var ErrEconomicRewardsNotIntegrated = errors.New("canonical block rewards are not integrated yet")
 
+func validateEconomicPolicyForGenesis(allocations map[string]uint64,policy economics.Policy)error{
+	var supply uint64
+	for _,amount:=range allocations{
+		if math.MaxUint64-supply<amount{return ErrSupplyOverflow}
+		supply+=amount
+	}
+	if err:=policy.Validate(supply);err!=nil{return err}
+	if policy.BlockReward>0{return ErrEconomicRewardsNotIntegrated}
+	return nil
+}
+
 // NewLedgerWithEconomicPolicy creates a ledger whose canonical staking rules
 // are fixed by the supplied network policy.
 func NewLedgerWithEconomicPolicy(genesisAllocations map[string]uint64, policy economics.Policy) (*Ledger,error) {
