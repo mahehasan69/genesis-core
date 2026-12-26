@@ -65,3 +65,12 @@ func (l *Ledger) EconomicStateSnapshot()economics.State{
 	if l==nil{return economics.NewState()}
 	return l.economicState.Clone()
 }
+
+func validateEconomicPolicyForGenesis(allocations map[string]uint64,policy economics.Policy)error{
+	var supply uint64
+	for _,amount:=range allocations{
+		if math.MaxUint64-supply<amount{return economics.ErrArithmeticOverflow}
+		supply+=amount
+	}
+	return policy.Validate(supply)
+}
