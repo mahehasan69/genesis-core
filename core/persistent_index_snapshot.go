@@ -92,7 +92,7 @@ func (p *PersistentLedger) ExportSnapshot(path string) error {
 	defer p.mu.Unlock()
 	if p.poisoned { return ErrPersistentLedgerUnavailable }
 	if path=="" || path==p.path { return ErrSnapshotPath }
-	return persistLedgerState(path,persistentState(p.genesis,p.ledger,p.genesisHash))
+	return persistLedgerState(path,persistentState(p.genesis,p.ledger,p.genesisHash,p.genesisValidators))
 }
 
 // ImportSnapshot validates the complete history and state root before creating
@@ -115,12 +115,19 @@ func ImportSnapshotForGenesis(snapshotPath,destination,chainID,genesisHash strin
 // ImportSnapshotForGenesisWithPolicy imports a snapshot under the exact
 // economic policy committed by the destination network's genesis.
 func ImportSnapshotForGenesisWithPolicy(snapshotPath,destination,chainID,genesisHash string,genesis map[string]uint64,policy economics.Policy)(*PersistentLedger,error){
+	return ImportSnapshotForGenesisWithPolicyAndValidators(snapshotPath,destination,chainID,genesisHash,genesis,policy,nil)
+}
+
+// ImportSnapshotForGenesisWithPolicyAndValidators imports a snapshot while
+// verifying the exact genesis validator set committed by the destination.
+func ImportSnapshotForGenesisWithPolicyAndValidators(snapshotPath,destination,chainID,genesisHash string,genesis map[string]uint64,policy economics.Policy,validators []GenesisValidator)(*PersistentLedger,error){
 	if snapshotPath=="" || destination=="" || snapshotPath==destination || (genesisHash!=""&&!validHashString(genesisHash)) { return nil,ErrSnapshotPath }
 	if _,err:=os.Stat(destination); err==nil { return nil,fmt.Errorf("destination already exists") } else if !errors.Is(err,os.ErrNotExist) { return nil,err }
-	ledger,err:=recoverPersistentLedger(snapshotPath,chainID,genesisHash,cloneAllocations(genesis),policy)
+	validators=cloneGenesisValidators(validators)
+	ledger,err:=recoverPersistentLedger(snapshotPath,chainID,genesisHash,cloneAllocations(genesis),policy,validators)
 	if err!=nil { return nil,err }
-	if err=persistLedgerState(destination,persistentState(genesis,ledger,genesisHash));err!=nil{return nil,err}
-	return OpenPersistentLedgerForGenesisWithPolicy(destination,chainID,genesisHash,genesis,policy)
+	if err=persistLedgerState(destination,persistentState(genesis,ledger,genesisHash,validators));err!=nil{return nil,err}
+	return OpenPersistentLedgerForGenesisWithPolicyAndValidators(destination,chainID,genesisHash,genesis,policy,validators)
 }
 
 func (p *PersistentLedger) ReceiptByTxID(id string) (TransactionReceipt,error) {
