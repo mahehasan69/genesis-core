@@ -61,6 +61,7 @@ func run(args []string) error {
 	case "commission": return stakingAction(args[1:],core.ActionSetCommission)
 	case "proposal": return governanceAction(args[1:],core.ActionSubmitProposal)
 	case "vote": return governanceAction(args[1:],core.ActionVote)
+	case "report-double-sign": return reportDoubleSign(args[1:])
 	case "help","-h","--help": usage();return nil
 	default: usage();return fmt.Errorf("unknown command %q",args[0])
 	}
@@ -68,7 +69,7 @@ func run(args []string) error {
 
 func usage() {
 	fmt.Println("Genesis Core — experimental local node")
-	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, economics, account, proof, tx-proof, receipt-proof, verify-headers, verify-finality, block, block-header, blocks, transaction, receipt, block-summary, wallet, transfer, bond, unbond, withdraw, commission, proposal, vote")
+	fmt.Println("Commands: init, start, status, peers, sync, produce, fees, supply, economics, account, proof, tx-proof, receipt-proof, verify-headers, verify-finality, block, block-header, blocks, transaction, receipt, block-summary, wallet, transfer, bond, unbond, withdraw, commission, proposal, vote, report-double-sign")
 	fmt.Println("Use 'genesis <command> -h' for command flags.")
 }
 
