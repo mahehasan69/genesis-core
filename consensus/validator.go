@@ -50,6 +50,11 @@ func NewValidatorSet(validators []Validator) (*ValidatorSet, error) {
 }
 
 func (s *ValidatorSet) TotalPower() uint64 { return s.totalPower }
+
+// Validators returns a defensive copy in canonical public-key order.
+func (s *ValidatorSet) Validators() []Validator {
+	if s==nil{return nil};out:=make([]Validator,len(s.validators));for i,v:=range s.validators{out[i]=Validator{PublicKey:append(ed25519.PublicKey(nil),v.PublicKey...),Power:v.Power}};return out
+}
 func (s *ValidatorSet) Len() int { return len(s.validators) }
 
 func (s *ValidatorSet) Validator(publicKey []byte) (Validator, bool) {
