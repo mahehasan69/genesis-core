@@ -195,6 +195,12 @@ func (d *Driver) Reconcile(canonicalHeight uint64, canonicalHash string) error {
 	defer d.mu.Unlock()
 	return d.engine.ReconcileCommittedBlock(canonicalHeight, canonicalHash)
 }
+func (d *Driver) PublicKey() ed25519.PublicKey {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append(ed25519.PublicKey(nil), d.signer.publicKey...)
+}
+
 func (d *Driver) Snapshot() RoundSnapshot { return d.engine.Snapshot() }
 
 func (d *Driver) ProposalEvidence() []ProposalEquivocationEvidence { return d.engine.ProposalEvidence() }
