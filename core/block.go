@@ -21,8 +21,6 @@ type Block struct {
 	Receipts []TransactionReceipt
 }
 
-func cloneTransactionData(tx Transaction)Transaction{tx.Sender=append([]byte(nil),tx.Sender...);tx.Recipient=append([]byte(nil),tx.Recipient...);tx.Signature=append([]byte(nil),tx.Signature...);tx.Payload=append([]byte(nil),tx.Payload...);return tx}
-
 func NewBlock(height uint64, previousHash string, txs []Transaction) Block {
 	block := Block{
 		Height:       height,
