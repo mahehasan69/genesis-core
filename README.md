@@ -159,3 +159,8 @@ Validators that miss membership changes can request a bounded history of committ
 ### Nil prevote and precommit handling (v5.0 foundations)
 
 Consensus votes now support signed nil prevotes and nil precommits (an empty `BlockHash`). A nil-prevote quorum causes the validator driver to emit a nil precommit; nil precommit quorum never creates a lock or commits a block. `Driver.PrevoteNil` provides the local signing path, and the signer journal and durable consensus recovery preserve nil decisions without allowing a conflicting later vote. This is an incremental BFT foundation, not a claim that the consensus protocol is complete or formally proven. See [Genesis 5.0 Nil Vote Consensus Foundations](docs/NIL-VOTE-CONSENSUS-v5.0.md) for the protocol semantics and limitations.
+
+
+### Proof-carrying timeout locks (v5.1)
+
+Timeout messages that report a lock now carry the signed prevote quorum that established it. The proof is bound into the timeout signature, verified against the active validator set, and retrieved from durable consensus state by the validator driver. Equivalent lock reports with different valid proof subsets are treated as retries rather than false equivocation. See [Timeout Lock Proofs v5.1](docs/TIMEOUT-LOCK-PROOFS-v5.1.md). This hardens one round-change input; it is not a complete proof of BFT safety or public-launch readiness.
