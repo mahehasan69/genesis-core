@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/hex"
 	"math"
 
 	"github.com/mahehasan69/genesis-core/economics"
@@ -44,27 +45,82 @@ func applyEconomicBalanceChanges(accounts map[string]Account,changes economics.B
 	return nil
 }
 
-func economicStateForTransactions(state economics.State,policy economics.Policy,height uint64,transactions []Transaction)(economics.State,error){
-	operations,err:=economicOperationsFromTransactions(transactions)
-	if err!=nil{return economics.State{},err}
-	next,_,err:=economics.ApplyStakingBlock(state,policy,height,operations)
-	if err!=nil{return economics.State{},err}
-	return next,nil
+func mergeCoreEconomicChanges(total *economics.BalanceChanges,next economics.BalanceChanges)error{
+	if total.Debits==nil{total.Debits=make(map[string]uint64)}
+	if total.Credits==nil{total.Credits=make(map[string]uint64)}
+	for owner,amount:=range next.Debits{
+		if math.MaxUint64-total.Debits[owner]<amount{return ErrFeeOverflow}
+		total.Debits[owner]+=amount
+	}
+	for owner,amount:=range next.Credits{
+		if math.MaxUint64-total.Credits[owner]<amount{return ErrFeeOverflow}
+		total.Credits[owner]+=amount
+	}
+	return nil
 }
 
-// EconomicStateRootForTransactions computes the deterministic post-block
-// staking root without mutating the canonical ledger.
-func (l *Ledger) EconomicStateRootForTransactions(transactions []Transaction,height uint64)(string,error){
-	if l==nil{return "",ErrInvalidBlock}
+func genesisInitialSupply(allocations map[string]uint64)(uint64,error){
+	var supply uint64
+	for _,amount:=range allocations{
+		if math.MaxUint64-supply<amount{return 0,ErrSupplyOverflow}
+		supply+=amount
+	}
+	return supply,nil
+}
+
+func economicStateForTransactions(state economics.State,policy economics.Policy,height,initialSupply uint64,transactions []Transaction)(economics.State,economics.BalanceChanges,error){
+	operations,err:=economicOperationsFromTransactions(transactions)
+	if err!=nil{return economics.State{},economics.BalanceChanges{},err}
+	next,changes,err:=economics.ApplyStakingBlock(state,policy,height,operations)
+	if err!=nil{return economics.State{},economics.BalanceChanges{},err}
+	shares:=make([]economics.RewardShare,0)
+	if policy.BlockReward>0{
+		stakes,stakeErr:=next.ValidatorStakes()
+		if stakeErr!=nil{return economics.State{},economics.BalanceChanges{},stakeErr}
+		selected,selectErr:=economics.ValidatorSetFromStake(stakes,policy)
+		if selectErr!=nil{return economics.State{},economics.BalanceChanges{},selectErr}
+		for _,validator:=range selected{
+			publicKey,decodeErr:=hex.DecodeString(validator.PublicKey)
+			if decodeErr!=nil||len(publicKey)!=32{return economics.State{},economics.BalanceChanges{},economics.ErrInvalidReward}
+			shares=append(shares,economics.RewardShare{PublicKey:publicKey,Power:validator.Power,CommissionPPM:validator.CommissionPPM})
+		}
+	}
+	rewarded,rewardChanges,_,err:=next.DistributeBlockReward(policy,initialSupply,shares)
+	if err!=nil{return economics.State{},economics.BalanceChanges{},err}
+	if err=mergeCoreEconomicChanges(&changes,rewardChanges);err!=nil{return economics.State{},economics.BalanceChanges{},err}
+	return rewarded,changes,nil
+}
+
+func economicChangesAffect(changes economics.BalanceChanges,owner string)bool{
+	return changes.Debits[owner]>0||changes.Credits[owner]>0
+}
+
+func (l *Ledger) economicTransitionForTransactions(transactions []Transaction,height uint64)(economics.State,economics.BalanceChanges,error){
+	if l==nil{return economics.State{},economics.BalanceChanges{},ErrInvalidBlock}
 	currentRoot,err:=l.economicState.Root()
-	if err!=nil||currentRoot!=l.EconomicStateRoot(){return "",ErrInvalidBlock}
-	next,err:=economicStateForTransactions(l.economicState,l.economicPolicy,height,transactions)
-	if err!=nil{return "",err}
-	return next.Root()
+	if err!=nil||currentRoot!=l.EconomicStateRoot(){return economics.State{},economics.BalanceChanges{},ErrInvalidBlock}
+	initialSupply,err:=genesisInitialSupply(l.genesisAllocations)
+	if err!=nil{return economics.State{},economics.BalanceChanges{},err}
+	return economicStateForTransactions(l.economicState,l.economicPolicy,height,initialSupply,transactions)
+}
+
+// EconomicExecutionForTransactions previews both the committed post-block
+// economic root and the liquid balance changes required by canonical execution.
+func (l *Ledger) EconomicExecutionForTransactions(transactions []Transaction,height uint64)(string,economics.BalanceChanges,error){
+	next,changes,err:=l.economicTransitionForTransactions(transactions,height)
+	if err!=nil{return "",economics.BalanceChanges{},err}
+	root,err:=next.Root()
+	if err!=nil{return "",economics.BalanceChanges{},err}
+	return root,changes,nil
+}
+
+// EconomicStateRootForTransactions is the root-only compatibility wrapper.
+func (l *Ledger) EconomicStateRootForTransactions(transactions []Transaction,height uint64)(string,error){
+	root,_,err:=l.EconomicExecutionForTransactions(transactions,height)
+	return root,err
 }
 
 func (l *Ledger) EconomicStateSnapshot()economics.State{
 	if l==nil{return economics.NewState()}
 	return l.economicState.Clone()
 }
-
