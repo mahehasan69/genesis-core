@@ -107,9 +107,12 @@ func TestRuntimeMempoolAcceptsSignedDoubleSignEvidence(t *testing.T){
 		return vote
 	}
 	first:=makeVote(strings.Repeat("a",64));second:=makeVote(strings.Repeat("b",64))
+	entries:=[]economics.ValidatorSetEntry{{PublicKey:append([]byte(nil),validatorPub...),Power:1}}
+	fingerprint,err:=economics.CalculateValidatorSetFingerprint(entries);if err!=nil{t.Fatal(err)}
 	evidence:=economics.DoubleSignEvidence{
 		First:economics.SignedVoteEvidence{ChainID:first.ChainID,Height:first.Height,Round:first.Round,Step:uint8(first.Step),BlockHash:first.BlockHash,ValidatorPublicKey:validatorPub,Signature:first.Signature},
 		Second:economics.SignedVoteEvidence{ChainID:second.ChainID,Height:second.Height,Round:second.Round,Step:uint8(second.Step),BlockHash:second.BlockHash,ValidatorPublicKey:validatorPub,Signature:second.Signature},
+		ValidatorSet:entries,ValidatorSetFingerprint:fingerprint,
 	}
 	tx:=core.Transaction{Nonce:1}
 	if err:=tx.SignDoubleSignReportForChain(reporterKey,cfg.ChainID,evidence,1000,0);err!=nil{t.Fatal(err)}
