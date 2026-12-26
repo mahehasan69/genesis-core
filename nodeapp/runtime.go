@@ -47,7 +47,9 @@ func Open(cfg Config) (*Runtime,error) {
 	if validatorErr != nil { return nil,ErrInvalidConfig }
 	key,err:=readNodeKey(filepath.Join(cfg.DataDir,"node.key"));if err!=nil{return nil,err}
 	ledger,err:=core.OpenBoltLedgerForChain(filepath.Join(cfg.DataDir,"ledger.db"),cfg.ChainID,cfg.GenesisAllocations);if err!=nil{return nil,err}
-	economicStore,err:=economics.OpenStoreWithPolicy(filepath.Join(cfg.DataDir,"economics.json"),cfg.EconomicPolicy);if err!=nil{_ = ledger.Close();return nil,err}
+	economicPolicy:=cfg.EconomicPolicy
+	if economicPolicy.MaxValidators==0{economicPolicy=economics.NoIssuancePolicy()}
+	economicStore,err:=economics.OpenStoreWithPolicy(filepath.Join(cfg.DataDir,"economics.json"),economicPolicy);if err!=nil{_ = ledger.Close();return nil,err}
 	feePolicy := core.DefaultFeePolicy()
 	pool,err:=mempool.Open(filepath.Join(cfg.DataDir,"mempool.json"),cfg.PoolCapacity,func(tx core.Transaction) error {
 		if tx.Version != core.TransactionVersionChainBound || tx.ChainID != cfg.ChainID { return core.ErrTransactionChainMismatch }
