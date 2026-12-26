@@ -22,7 +22,7 @@ func CalculateGenesisHashWithEconomicPolicy(chainID string,allocations map[strin
 	base,err:=CalculateGenesisHashWithValidatorsAndFeePolicy(chainID,allocations,validators,feePolicy)
 	if err!=nil{return "",err}
 	baseBytes,err:=hex.DecodeString(base);if err!=nil||len(baseBytes)!=32{return "",ErrInvalidGenesisConfig}
-	data:=[]byte("GENESIS-GENESIS-ECONOMICS-v1")
+	data:=[]byte("GENESIS-GENESIS-ECONOMICS-v2")
 	data=append(data,baseBytes...)
 	data=append(data,[]byte(emptyEconomicStateRoot())...)
 	data=append(data,0)
