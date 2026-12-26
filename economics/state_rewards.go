@@ -76,14 +76,15 @@ func (s State) DistributeBlockReward(policy Policy,initialSupply uint64,shares [
 	if math.MaxUint64-s.MintedSupply<policy.BlockReward{return State{},BalanceChanges{},RewardDistribution{},ErrArithmeticOverflow}
 	nextMinted:=s.MintedSupply+policy.BlockReward
 	if policy.MaxSupply>0&&(math.MaxUint64-initialSupply<nextMinted||initialSupply+nextMinted>policy.MaxSupply){return State{},BalanceChanges{},RewardDistribution{},ErrMaximumSupplyExceeded}
-	commissions:=make(map[string]uint32,len(shares))
+	seenShares:=make(map[string]struct{},len(shares))
 	for _,share:=range shares{
 		if len(share.PublicKey)!=32||share.CommissionPPM>policy.MaxCommissionPPM{return State{},BalanceChanges{},RewardDistribution{},ErrInvalidReward}
 		key:=hex.EncodeToString(share.PublicKey)
-		if _,exists:=commissions[key];exists{return State{},BalanceChanges{},RewardDistribution{},ErrInvalidReward}
-		commissions[key]=share.CommissionPPM
+		if _,exists:=seenShares[key];exists{return State{},BalanceChanges{},RewardDistribution{},ErrInvalidReward}
+		seenShares[key]=struct{}{}
+		if share.CommissionPPM!=s.Commissions[key]{return State{},BalanceChanges{},RewardDistribution{},ErrInvalidReward}
 	}
-	stakes,err:=s.ValidatorStakes(commissions);if err!=nil{return State{},BalanceChanges{},RewardDistribution{},err}
+	stakes,err:=s.ValidatorStakes();if err!=nil{return State{},BalanceChanges{},RewardDistribution{},err}
 	selected,err:=ValidatorSetFromStake(stakes,policy);if err!=nil{return State{},BalanceChanges{},RewardDistribution{},err}
 	if len(selected)!=len(shares){return State{},BalanceChanges{},RewardDistribution{},ErrInvalidReward}
 	selectedByKey:=make(map[string]SelectedValidator,len(selected))
