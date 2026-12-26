@@ -131,7 +131,7 @@ func (l *Ledger) ApplyBlock(block Block) error {
 		if tx.Nonce != sender.Nonce+1 {
 			return ErrInvalidNonce
 		}
-		units := executionUnits(self)
+		units := EstimateResourceUnits(tx)
 		quote := FeeQuote{ResourceUnits:units}
 		if l.chainID != "" {
 			var feeErr error
@@ -161,7 +161,7 @@ func (l *Ledger) ApplyBlock(block Block) error {
 			Recipient: recipientID, Amount: tx.Amount, ResourceUnits: units,
 			FeeCharged: quote.EstimatedFee, BaseFeeBurned: quote.BaseFeePerUnit * units, PriorityFeePaid: quote.PriorityFee,
 			SenderBalanceBefore: sender.Balance, SenderBalanceAfter: sender.Balance,
-			RecipientBalanceBefore: recipient.Balance, RecipientBalanceAfter: recipient.Balance,
+			RecipientBalanceBefore: func()uint64{if tx.Action==ActionTransfer{return recipient.Balance};return 0}(), RecipientBalanceAfter: func()uint64{if tx.Action==ActionTransfer{return recipient.Balance};return 0}(),
 		}
 		if self { receipt.Code = ReceiptCodeSelfTransfer } else if tx.Action==ActionBond { receipt.Code=ReceiptCodeBond } else if tx.Action==ActionUnbond { receipt.Code=ReceiptCodeUnbond } else if tx.Action==ActionWithdraw { receipt.Code=ReceiptCodeWithdraw }
 		sender.Balance -= totalDebit
