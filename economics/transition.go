@@ -2,6 +2,7 @@ package economics
 
 import (
 	"crypto/ed25519"
+	"encoding/hex"
 )
 
 type StakingAction uint8
