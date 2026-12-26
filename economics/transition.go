@@ -58,3 +58,14 @@ func (s State) WithdrawAmount(owner string,validator ed25519.PublicKey,amount,he
 	return next,BalanceChanges{Debits:map[string]uint64{},Credits:map[string]uint64{owner:amount}},nil
 }
 
+
+
+// AdvanceHeight commits one completed block height into the economic state.
+// It must be called once after all economic actions for that block succeed.
+func (s State) AdvanceHeight(height uint64)(State,error){
+	if s.Height==^uint64(0)||height!=s.Height+1{return State{},ErrInvalidStake}
+	if err:=s.Validate();err!=nil{return State{},err}
+	next:=s.clone()
+	next.Height=height
+	return next,nil
+}
