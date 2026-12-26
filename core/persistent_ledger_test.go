@@ -51,7 +51,7 @@ func TestPersistentLedgerRejectsGenesisWithDifferentStateCommitment(t *testing.T
 	genesis := map[string]uint64{"alice": 10}
 	ledger, err := OpenPersistentLedger(path, genesis)
 	if err != nil { t.Fatal(err) }
-	state := persistentState(genesis, ledger.ledger,ledger.genesisHash)
+	state := persistentState(genesis, ledger.ledger,ledger.genesisHash,ledger.genesisValidators)
 	state.Blocks[0].GenesisStateRoot = "different-initial-state"
 	state.Blocks[0].Hash = state.Blocks[0].CalculateHash()
 	if err := persistLedgerState(path, state); err != nil { t.Fatal(err) }
