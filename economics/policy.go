@@ -24,6 +24,7 @@ type Policy struct {
 	UnbondingBlocks uint64
 	SlashDoubleSignPPM uint32
 	SlashDowntimePPM uint32
+	SlashBurnPPM uint32
 	BlockReward uint64
 	CommunityTaxPPM uint32
 	MaxCommissionPPM uint32
@@ -37,7 +38,7 @@ type Policy struct {
 
 func (p Policy) Validate(initialSupply uint64) error {
 	if p.MaxValidators==0 || p.MaxValidators>10000 || p.MinSelfBond==0 || p.UnbondingBlocks==0 ||
-		uint64(p.SlashDoubleSignPPM)>PartsPerMillion || uint64(p.SlashDowntimePPM)>PartsPerMillion ||
+		uint64(p.SlashDoubleSignPPM)>PartsPerMillion || uint64(p.SlashDowntimePPM)>PartsPerMillion || uint64(p.SlashBurnPPM)>PartsPerMillion ||
 		uint64(p.CommunityTaxPPM)>PartsPerMillion || uint64(p.MaxCommissionPPM)>PartsPerMillion {
 		return ErrInvalidPolicy
 	}
