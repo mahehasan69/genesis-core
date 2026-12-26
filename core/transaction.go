@@ -69,7 +69,7 @@ func (tx Transaction) signingBytes() []byte {
 		out = appendUint64(out, tx.FeeCapPerUnit)
 		out = appendUint64(out, tx.TipPerUnit)
 	} else if tx.Version == TransactionVersionEconomic || tx.Version == TransactionVersionGovernance || tx.Version == TransactionVersionEvidence {
-		if tx.Version==TransactionVersionGovernance { out=append(out,[]byte("GENESIS-TX-v4")...) } else { out = append(out, []byte("GENESIS-TX-v3")...) }
+		if tx.Version==TransactionVersionGovernance { out=append(out,[]byte("GENESIS-TX-v4")...) } else if tx.Version==TransactionVersionEvidence { out=append(out,[]byte("GENESIS-TX-v5")...) } else { out = append(out, []byte("GENESIS-TX-v3")...) }
 		out = append(out, tx.Version, byte(tx.Action))
 		out = appendUint64(out, uint64(len(tx.ChainID)))
 		out = append(out, []byte(tx.ChainID)...)
@@ -198,6 +198,7 @@ func (tx *Transaction) SignGovernanceForChain(privateKey ed25519.PrivateKey,chai
 // that submits cryptographically verifiable conflicting votes for slashing.
 func (tx *Transaction) SignDoubleSignReportForChain(privateKey ed25519.PrivateKey,chainID string,evidence economics.DoubleSignEvidence,feeCapPerUnit,tipPerUnit uint64)error{
 	if len(privateKey)!=ed25519.PrivateKeySize||chainID==""||len(chainID)>256||tipPerUnit>feeCapPerUnit{return ErrInvalidFeeFields}
+	if evidence.First.Height==^uint64(0){return ErrInvalidFeeFields}
 	if err:=economics.VerifyDoubleSignEvidence(evidence,chainID,evidence.First.Height+1);err!=nil{return err}
 	if string(evidence.First.ValidatorPublicKey)!=string(evidence.Second.ValidatorPublicKey){return ErrInvalidFeeFields}
 	payload,err:=json.Marshal(evidence);if err!=nil||len(payload)>65536{return ErrInvalidFeeFields}
