@@ -228,4 +228,6 @@ Chain-bound wallets can submit signed `bond`, `unbond`, and `withdraw` actions. 
 
 ## Canonical validator rewards (v8.5)
 
-The genesis economic policy can configure a per-block reward, community tax, commission ceiling, and maximum supply. The ledger derives the eligible validator set from post-staking state, distributes rewards deterministically to validators and delegators, credits the community pool, and commits the resulting economic state root. A block cannot mint above the configured maximum or mint without an eligible validator. See [Canonical Validator Rewards v8.5](docs/CANONICAL-VALIDATOR-REWARDS-v8.5.md).
+The genesis economic policy can configure a per-block reward, community tax, commission ceiling, and maximum supply. The ledger derives the eligible validator set from post-staking state, distributes rewards deterministically to validators and delegators, supports self-authorized validator commissions, credits the community pool, and commits the resulting economic state root. A block cannot mint above the configured maximum or mint without an eligible validator. See [Canonical Validator Rewards v8.5](docs/CANONICAL-VALIDATOR-REWARDS-v8.5.md).
+
+Validator commission can be updated with the encrypted-wallet command `genesis commission --validator <self-public-key-hex> --commission-ppm <value>`; the node enforces the genesis-configured ceiling. See [Canonical Validator Rewards v8.5](docs/CANONICAL-VALIDATOR-REWARDS-v8.5.md).
