@@ -100,7 +100,7 @@ func (g GovernanceState) Validate()error{
 		snapshot,hasSnapshot:=g.VotingPowerSnapshots[id]
 		if !hasSnapshot||len(snapshot)==0{return ErrInvalidGovernanceTally}
 		if id==""||id!=proposal.ID||id!=proposal.PayloadHash||hex.EncodeToString(sum[:])!=id||proposal.Proposer==""||len(proposal.Payload)==0||
-			proposal.Deposit==0||proposal.TotalBondedSnapshot==0||proposal.Window.StartHeight==0||proposal.Window.EndHeight<proposal.Window.StartHeight||
+			proposal.Deposit==0||proposal.Window.Deposit!=proposal.Deposit||proposal.TotalBondedSnapshot==0||proposal.Window.StartHeight==0||proposal.Window.EndHeight<proposal.Window.StartHeight||
 			proposal.Window.ActivationHeight<proposal.Window.EndHeight||proposal.Status<ProposalVoting||proposal.Status>ProposalActivated{return ErrInvalidGovernanceTally}
 		for voter,vote:=range g.Votes[id]{if voter==""||vote.Voter!=voter||vote.Power==0||vote.Power!=g.VotingPowerSnapshots[id][voter]||vote.Option<VoteYes||vote.Option>VoteAbstain{return ErrInvalidGovernanceTally}}
 	}
