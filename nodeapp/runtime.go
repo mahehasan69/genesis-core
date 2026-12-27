@@ -172,9 +172,9 @@ func _removeCandidate(store *p2p.CandidateStore,candidate p2p.Candidate)bool{
 // crash between those durable writes.
 func (r *Runtime) commitCertifiedBlock(certificate consensus.CommitCertificate) error {
 	if r.ValidatorSet==nil||certificate.ChainID!=r.Config.ChainID||certificate.Verify(r.ValidatorSet)!=nil{return consensus.ErrInvalidCommitCertificate}
-	if r.Driver!=nil { if err:=r.Driver.AcceptCommitCertificate(certificate);err!=nil{return err} }
 	height:=r.Ledger.Height()
 	if certificate.Height==height {
+		if r.Driver!=nil { if err:=r.Driver.AcceptCommitCertificate(certificate);err!=nil{return err} }
 		committed,err:=r.Ledger.BlockByHeight(height);if err!=nil{return err}
 		if committed.Hash!=certificate.BlockHash{return consensus.ErrCommitMismatch}
 		if err=persistCommitCertificate(r.finalityDir,certificate);err!=nil{return err}
@@ -189,6 +189,7 @@ func (r *Runtime) commitCertifiedBlock(certificate consensus.CommitCertificate) 
 	tip,err:=r.Ledger.BlockByHeight(height);if err!=nil{return err}
 	if block.Height!=certificate.Height||block.PreviousHash!=tip.Hash||!block.VerifyHash(){return core.ErrInvalidBlock}
 	if err=r.Ledger.ValidateBlock(block);err!=nil{return err}
+	if r.Driver!=nil { if err=r.Driver.AcceptCommitCertificate(certificate);err!=nil{return err} }
 	if err=persistCommitCertificate(r.finalityDir,certificate);err!=nil{return err}
 	if err=r.Ledger.ApplyBlock(block);err!=nil{return err}
 	if err=r.Pool.RemoveIncluded(block);err!=nil{return err}
