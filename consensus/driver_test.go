@@ -309,7 +309,7 @@ func TestDriverImportsAndRecoversVerifiedCommitCertificate(t *testing.T) {
 	cfg:=DriverConfig{ChainID:chainID,Height:1,ValidatorSet:set,PrivateKey:keys[0],EnginePath:filepath.Join(dir,"engine.json"),SignerJournalPath:filepath.Join(dir,"signer.jsonl"),ValidateBlock:func(string)error{return nil}}
 	driver,err:=OpenDriver(cfg);if err!=nil{t.Fatal(err)}
 	if err=driver.AcceptCommitCertificate(certificate);err!=nil{t.Fatalf("import verified certificate: %v",err)}
-	if got:=driver.Snapshot();got.CommittedHash!=blockHash||got.LockedRound!=2{t.Fatalf("certificate was not durably applied: %+v",got)}
+	if got:=driver.Snapshot();got.CommittedHash!=blockHash||got.LockedHash!=blockHash{t.Fatalf("certificate was not durably applied: %+v",got)}
 	if err=driver.Close();err!=nil{t.Fatal(err)}
 	reopened,err:=OpenDriver(cfg);if err!=nil{t.Fatal(err)}
 	defer reopened.Close()
