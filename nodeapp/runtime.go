@@ -26,6 +26,7 @@ type Runtime struct {
 	Pool *mempool.Pool
 	Economics *economics.Store
 	ProducerPublicKey []byte
+	Candidates *p2p.CandidateStore
 	API *APIServer
 	closeOnce sync.Once
 	closeErr error
@@ -33,7 +34,17 @@ type Runtime struct {
 	maintenance sync.WaitGroup
 }
 
+var ErrInsecureNodeKey = errors.New("node.key must be a regular file accessible only by its owner")
+
 func readNodeKey(path string) (ed25519.PrivateKey,error) {
+	info,err:=os.Lstat(path)
+	if err!=nil{return nil,err}
+	// Reject symlinks and permissive files. On Unix this prevents group/world
+	// access; on platforms with ACLs operators must additionally protect the
+	// data directory with native filesystem permissions.
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+		return nil,ErrInsecureNodeKey
+	}
 	raw,err:=os.ReadFile(path);if err!=nil{return nil,err}
 	decoded,err:=hex.DecodeString(string(raw));if err!=nil || len(decoded)!=ed25519.PrivateKeySize{return nil,errors.New("node.key must contain a hex-encoded Ed25519 private key")}
 	return ed25519.PrivateKey(decoded),nil
@@ -60,12 +71,15 @@ func Open(cfg Config) (*Runtime,error) {
 		return feePolicy.Validate(tx)
 	});if err!=nil{_ = ledger.Close();return nil,err}
 	node,err:=p2p.NewNodeWithGenesis(cfg.ChainID,cfg.GenesisHash,key,nil);if err!=nil{_ = ledger.Close();return nil,err}
-	service,err:=p2p.NewService(p2p.ServiceConfig{Node:node,Pool:pool,Ledger:ledger,AcceptBlock:func(block core.Block)error{
+	candidates,err:=p2p.NewCandidateStore(p2p.DefaultCandidateStoreOptions());if err!=nil{_ = node.Close();_ = ledger.Close();return nil,err}
+	service,err:=p2p.NewService(p2p.ServiceConfig{Node:node,Pool:pool,Ledger:ledger,AcceptCandidate:func(block core.Block)error{
+		return candidates.Add(cfg.ChainID,block,ledger.ValidateBlock)
+	},AcceptBlock:func(block core.Block)error{
 		if err:=ledger.ApplyBlock(block);err!=nil{return err}
 		return pool.RemoveIncluded(block)
 	}})
 	if err!=nil{_ = node.Close();_ = ledger.Close();return nil,err}
-	return &Runtime{Config:cfg,Node:node,Service:service,Ledger:ledger,Pool:pool,Economics:economicStore,ValidatorSet:validatorSet,ProducerPublicKey:append([]byte(nil),key.Public().(ed25519.PublicKey)...)},nil
+	return &Runtime{Config:cfg,Node:node,Service:service,Ledger:ledger,Pool:pool,Economics:economicStore,ValidatorSet:validatorSet,Candidates:candidates,ProducerPublicKey:append([]byte(nil),key.Public().(ed25519.PublicKey)...)},nil
 }
 
 func (r *Runtime) Start(ctx context.Context) error {
