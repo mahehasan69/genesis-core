@@ -64,9 +64,8 @@ func NewValidatorService(cfg ValidatorServiceConfig) (*Service,error) {
 			return certificate,nil
 		},
 		ProcessCommitCertificate:func(certificate consensus.CommitCertificate) error {
-			if err:=cfg.Driver.AcceptCommitCertificate(certificate);err!=nil{return err}
 			if cfg.ProcessCommitCertificate!=nil{return cfg.ProcessCommitCertificate(certificate)}
-			return nil
+			return cfg.Driver.AcceptCommitCertificate(certificate)
 		},
 		ProcessVoteEvidence:cfg.ProcessVoteEvidence,
 		ProcessProposalEvidence:cfg.ProcessProposalEvidence,
