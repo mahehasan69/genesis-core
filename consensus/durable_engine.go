@@ -369,6 +369,22 @@ func (d *DurableRoundEngine) ApplyCommitCertificate(cert CommitCertificate) erro
 	next.round = max(next.round, cert.Round)
 	next.lockedHash = cert.BlockHash
 	next.lockedRound = cert.Round
+	for _, vote := range cert.Votes {
+		key := voteKey(vote)
+		if previous, exists := next.seen[key]; exists && previous.BlockHash != vote.BlockHash {
+			return ErrEquivocation
+		}
+		next.seen[key] = cloneVote(vote)
+		found := false
+		for _, existing := range next.precommits[cert.Round] {
+			if string(existing.ValidatorPublicKey) == string(vote.ValidatorPublicKey) {
+				if existing.BlockHash != vote.BlockHash { return ErrEquivocation }
+				found = true
+				break
+			}
+		}
+		if !found { next.precommits[cert.Round] = append(next.precommits[cert.Round], cloneVote(vote)) }
+	}
 	next.committedHash = cert.BlockHash
 	if err := d.persistNext(next); err != nil { return err }
 	d.engine = next
