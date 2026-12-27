@@ -159,14 +159,14 @@ func recoverDurableState(path string, set *ValidatorSet) (*RoundEngine, error) {
 		s.ValidatorSet != set.Fingerprint() || s.LockedRound > s.Round ||
 		(s.LockedHash == "" && s.LockedRound != 0) ||
 		(s.CommittedHash != "" && s.CommittedHash != s.LockedHash) {
-		return nil, ErrDurableState
+		return nil, fmt.Errorf("%w: header invariants", ErrDurableState)
 	}
 	e, err := NewRoundEngine(s.ChainID, s.Height, set)
 	if err != nil { return nil, err }
 	e.round, e.lockedHash, e.lockedRound, e.committedHash = s.Round, s.LockedHash, s.LockedRound, s.CommittedHash
 	e.proposal = cloneProposal(s.Proposal)
 	if e.proposal != nil {
-		if e.proposal.Round != e.round || e.proposal.Verify(set, e.chainID, e.height) != nil { return nil, ErrDurableState }
+		if e.proposal.Round != e.round || e.proposal.Verify(set, e.chainID, e.height) != nil { return nil, fmt.Errorf("%w: recovered proposal", ErrDurableState) }
 	}
 	e.proposalEvidence = make([]ProposalEquivocationEvidence, len(s.ProposalEvidence))
 	for i, item := range s.ProposalEvidence {
@@ -174,13 +174,13 @@ func recoverDurableState(path string, set *ValidatorSet) (*RoundEngine, error) {
 		if a.Verify(set, e.chainID, e.height) != nil || b.Verify(set, e.chainID, e.height) != nil ||
 			a.Round != b.Round || string(a.ProposerPublicKey) != string(b.ProposerPublicKey) ||
 			a.BlockHash == b.BlockHash || a.Round > s.Round {
-			return nil, ErrDurableState
+			return nil, fmt.Errorf("%w: proposal evidence", ErrDurableState)
 		}
 		e.proposalEvidence[i] = ProposalEquivocationEvidence{First: cloneProposalValue(a), Second: cloneProposalValue(b)}
 	}
 	e.seen = make(map[string]Vote, len(s.Seen))
 	for k, v := range s.Seen {
-		if k != voteKey(v) || v.ChainID != e.chainID || v.Height != e.height || v.Verify(set) != nil { return nil, ErrDurableState }
+		if k != voteKey(v) || v.ChainID != e.chainID || v.Height != e.height || v.Verify(set) != nil { return nil, fmt.Errorf("%w: seen vote", ErrDurableState) }
 		e.seen[k] = cloneVote(v)
 	}
 	indexed := make(map[string]struct{})
@@ -191,7 +191,7 @@ func recoverDurableState(path string, set *ValidatorSet) (*RoundEngine, error) {
 			_, alreadyIndexed := indexed[k]
 			if round != v.Round || v.Step != Prevote || v.ChainID != e.chainID || v.Height != e.height ||
 				v.Verify(set) != nil || !ok || stored.BlockHash != v.BlockHash || alreadyIndexed {
-				return nil, ErrDurableState
+				return nil, fmt.Errorf("%w: prevote index", ErrDurableState)
 			}
 			indexed[k] = struct{}{}
 		}
@@ -203,28 +203,28 @@ func recoverDurableState(path string, set *ValidatorSet) (*RoundEngine, error) {
 			_, alreadyIndexed := indexed[k]
 			if round != v.Round || v.Step != Precommit || v.ChainID != e.chainID || v.Height != e.height ||
 				v.Verify(set) != nil || !ok || stored.BlockHash != v.BlockHash || alreadyIndexed {
-				return nil, ErrDurableState
+				return nil, fmt.Errorf("%w: precommit index round %d", ErrDurableState, round)
 			}
 			indexed[k] = struct{}{}
 		}
 	}
 	for k := range e.seen {
-		if _, ok := indexed[k]; !ok { return nil, ErrDurableState }
+		if _, ok := indexed[k]; !ok { return nil, fmt.Errorf("%w: unindexed seen vote", ErrDurableState) }
 	}
 	e.prevotes, e.precommits = cloneVoteMap(s.Prevotes), cloneVoteMap(s.Precommits)
 	e.timeouts = make(map[uint64][]TimeoutMessage, len(s.Timeouts))
 	e.timeoutCertificates = make(map[uint64]TimeoutCertificate, len(s.TimeoutCertificates))
 	for round, messages := range s.Timeouts {
-		if round > s.Round { return nil, ErrDurableState }
+		if round > s.Round { return nil, fmt.Errorf("%w: timeout round beyond current", ErrDurableState) }
 		seenTimeout := make(map[string]struct{})
 		for _, m := range messages {
-			if m.Round != round || m.Verify(set, s.ChainID, s.Height) != nil { return nil, ErrDurableState }
+			if m.Round != round || m.Verify(set, s.ChainID, s.Height) != nil { return nil, fmt.Errorf("%w: timeout journal", ErrDurableState) }
 			id := string(m.ValidatorPublicKey); if _, ok := seenTimeout[id]; ok { return nil, ErrDurableState }; seenTimeout[id] = struct{}{}
 		}
 		e.timeouts[round] = make([]TimeoutMessage, len(messages)); for i,m := range messages { e.timeouts[round][i] = cloneTimeoutMessage(m) }
 	}
 	for round, cert := range s.TimeoutCertificates {
-		if round != cert.Round || cert.Verify(set, s.ChainID, s.Height) != nil || round >= s.Round { return nil, ErrDurableState }
+		if round != cert.Round || cert.Verify(set, s.ChainID, s.Height) != nil || round >= s.Round { return nil, fmt.Errorf("%w: timeout certificate", ErrDurableState) }
 		// A recovered certificate must be backed by the exact signed timeout
 		// messages retained in the durable partial-message journal. Otherwise a
 		// checksummed but internally inconsistent state could invent a round
@@ -237,7 +237,7 @@ func recoverDurableState(path string, set *ValidatorSet) (*RoundEngine, error) {
 			stored, ok := partial[string(message.ValidatorPublicKey)]
 			if !ok || !bytes.Equal(stored.signingBytes(), message.signingBytes()) ||
 				!bytes.Equal(stored.Signature, message.Signature) {
-				return nil, ErrDurableState
+				return nil, fmt.Errorf("%w: timeout certificate journal mismatch", ErrDurableState)
 			}
 		}
 		e.timeoutCertificates[round] = cloneTimeoutCertificate(cert)
@@ -260,7 +260,7 @@ func recoverDurableState(path string, set *ValidatorSet) (*RoundEngine, error) {
 				break
 			}
 		}
-		if !found { return nil, ErrDurableState }
+		if !found { return nil, fmt.Errorf("%w: timeout evidence missing first decision", ErrDurableState) }
 		e.timeoutEvidence = append(e.timeoutEvidence, TimeoutEquivocationEvidence{
 			First: cloneTimeoutMessage(a), Second: cloneTimeoutMessage(b),
 		})
@@ -270,11 +270,11 @@ func recoverDurableState(path string, set *ValidatorSet) (*RoundEngine, error) {
 	// have exactly one durable certificate; partial messages may exist only for
 	// the current round.
 	if uint64(len(e.timeoutCertificates)) != s.Round {
-		return nil, ErrDurableState
+		return nil, fmt.Errorf("%w: timeout certificate count", ErrDurableState)
 	}
 	for round := range e.timeouts {
 		if round < s.Round {
-			if _, ok := e.timeoutCertificates[round]; !ok { return nil, ErrDurableState }
+			if _, ok := e.timeoutCertificates[round]; !ok { return nil, fmt.Errorf("%w: missing prior timeout certificate", ErrDurableState) }
 		}
 	}
 	for _, item := range s.Evidence {
@@ -283,7 +283,7 @@ func recoverDurableState(path string, set *ValidatorSet) (*RoundEngine, error) {
 		if a.Verify(set) != nil || b.Verify(set) != nil || voteKey(a) != voteKey(b) || !ok ||
 			first.BlockHash != a.BlockHash || a.ChainID != e.chainID || b.ChainID != e.chainID ||
 			a.Height != e.height || b.Height != e.height || a.BlockHash == b.BlockHash {
-			return nil, ErrDurableState
+			return nil, fmt.Errorf("%w: vote equivocation evidence", ErrDurableState)
 		}
 		e.evidence = append(e.evidence, EquivocationEvidence{First: cloneVote(a), Second: cloneVote(b)})
 	}
