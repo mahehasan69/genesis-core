@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -155,4 +156,67 @@ func TestRuntimeValidatorModeRequiresGenesisMembershipAndMatchingTransportKey(t 
 	runtime,err:=Open(cfg);if err!=nil{t.Fatalf("matching validator identity rejected: %v",err)}
 	if runtime.Node.ID()!=hex.EncodeToString(pub){t.Fatal("transport identity does not match configured validator")}
 	if err=runtime.Close();err!=nil{t.Fatal(err)}
+}
+
+func TestFourIndependentValidatorRuntimesCommitOnlyCertifiedCandidate(t *testing.T) {
+	const count=4
+	keys:=make([]ed25519.PrivateKey,count)
+	validators:=make([]consensus.Validator,count)
+	declarations:=make([]GenesisValidatorConfig,count)
+	for i:=0;i<count;i++ {
+		pub,priv,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+		keys[i]=priv
+		validators[i]=consensus.Validator{PublicKey:pub,Power:1}
+		declarations[i]=GenesisValidatorConfig{PublicKey:hex.EncodeToString(pub),Power:1}
+	}
+	set,err:=consensus.NewValidatorSet(validators);if err!=nil{t.Fatal(err)}
+	runtimes:=make([]*Runtime,count)
+	ctx,cancel:=context.WithCancel(context.Background());defer cancel()
+	for i:=0;i<count;i++ {
+		cfg:=Config{
+			ChainID:"four-runtime-validator-consensus",
+			DataDir:filepath.Join(t.TempDir(),fmt.Sprintf("validator-%d",i)),
+			ListenAddress:"127.0.0.1:0",APIAddress:"127.0.0.1:0",
+			PoolCapacity:100,GenesisAllocations:map[string]uint64{},
+			GenesisValidators:declarations,ValidatorEnabled:true,DevMode:false,
+		}
+		configPath:=filepath.Join(cfg.DataDir,"genesis.json")
+		if err=Init(configPath,cfg);err!=nil{t.Fatalf("init validator %d: %v",i,err)}
+		cfg,err=Load(configPath);if err!=nil{t.Fatalf("load validator %d: %v",i,err)}
+		keyPath:=filepath.Join(cfg.DataDir,"node.key")
+		if err=os.WriteFile(keyPath,[]byte(hex.EncodeToString(keys[i])),0600);err!=nil{t.Fatal(err)}
+		if err=os.Chmod(keyPath,0600);err!=nil{t.Fatal(err)}
+		runtimes[i],err=Open(cfg);if err!=nil{t.Fatalf("open validator runtime %d: %v",i,err)}
+		if runtimes[i].Driver==nil||runtimes[i].Service==nil{t.Fatalf("validator %d did not install live consensus service",i)}
+		if runtimes[i].Node.ID()!=hex.EncodeToString(keys[i].Public().(ed25519.PublicKey)){t.Fatalf("validator %d transport identity mismatch",i)}
+		if err=runtimes[i].Start(ctx);err!=nil{t.Fatalf("start validator %d: %v",i,err)}
+	}
+	defer func(){for _,runtime:=range runtimes{_ = runtime.Close()}}()
+	for i:=0;i<count;i++ {
+		for j:=i+1;j<count;j++ {
+			if err=runtimes[i].Node.Connect(runtimes[j].Node.Addr());err!=nil{t.Fatalf("connect validators %d and %d: %v",i,j,err)}
+		}
+	}
+	waitUntil(t,"four validator mesh",func()bool{
+		for _,runtime:=range runtimes{if runtime.Node.PeerCount()!=count-1{return false}}
+		return true
+	})
+	proposer:=set.Proposer(1,0)
+	proposerIndex:=-1
+	for i,key:=range keys{if string(key.Public().(ed25519.PublicKey))==string(proposer.PublicKey){proposerIndex=i;break}}
+	if proposerIndex<0{t.Fatal("deterministic proposer not found")}
+	block,err:=runtimes[proposerIndex].ProposePendingBlock();if err!=nil{t.Fatalf("propose candidate: %v",err)}
+	waitUntil(t,"four certified validator commits",func()bool{
+		for _,runtime:=range runtimes{if runtime.Ledger.Height()!=1{return false}}
+		return true
+	})
+	for i,runtime:=range runtimes {
+		committed,err:=runtime.Ledger.BlockByHeight(1);if err!=nil{t.Fatal(err)}
+		if committed.Hash!=block.Hash{t.Fatalf("validator %d committed unexpected block %s",i,committed.Hash)}
+		if runtime.Driver.Snapshot().CommittedHash!=block.Hash{t.Fatalf("validator %d durable driver did not record finality",i)}
+		certificate,err:=loadCommitCertificate(runtime.finalityDir,1);if err!=nil{t.Fatalf("validator %d finality archive: %v",i,err)}
+		if err=certificate.Verify(set);err!=nil{t.Fatalf("validator %d invalid archived certificate: %v",i,err)}
+		if runtime.Ledger.StateRoot()!=runtimes[0].Ledger.StateRoot(){t.Fatalf("validator %d state root diverged",i)}
+		if runtime.Candidates.Len()!=0{t.Fatalf("validator %d retained committed candidate",i)}
+	}
 }
