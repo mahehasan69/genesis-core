@@ -31,6 +31,8 @@ type Runtime struct {
 	Candidates *p2p.CandidateStore
 	API *APIServer
 	finalityDir string
+	commitMu sync.Mutex
+	proposeMu sync.Mutex
 	closeOnce sync.Once
 	closeErr error
 	cancel context.CancelFunc
@@ -171,6 +173,8 @@ func _removeCandidate(store *p2p.CandidateStore,candidate p2p.Candidate)bool{
 // already-staged, execution-validated block; startup recovery completes a
 // crash between those durable writes.
 func (r *Runtime) commitCertifiedBlock(certificate consensus.CommitCertificate) error {
+	r.commitMu.Lock()
+	defer r.commitMu.Unlock()
 	if r.ValidatorSet==nil||certificate.ChainID!=r.Config.ChainID||certificate.Verify(r.ValidatorSet)!=nil{return consensus.ErrInvalidCommitCertificate}
 	height:=r.Ledger.Height()
 	if certificate.Height==height {
@@ -201,6 +205,8 @@ func (r *Runtime) commitCertifiedBlock(certificate consensus.CommitCertificate) 
 // the durable driver to sign a proposal. It is callable only by the scheduled
 // proposer for the current round; it never directly applies the block.
 func (r *Runtime) ProposePendingBlock() (core.Block,error) {
+	r.proposeMu.Lock()
+	defer r.proposeMu.Unlock()
 	if !r.Config.ValidatorEnabled||r.Driver==nil||r.Service==nil{return core.Block{},errors.New("validator runtime is not enabled")}
 	snapshot:=r.Driver.Snapshot()
 	if snapshot.CommittedHash!=""{return core.Block{},consensus.ErrAlreadyCommitted}
