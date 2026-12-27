@@ -220,3 +220,51 @@ func TestFourIndependentValidatorRuntimesCommitOnlyCertifiedCandidate(t *testing
 		if runtime.Candidates.Len()!=0{t.Fatalf("validator %d retained committed candidate",i)}
 	}
 }
+
+func TestValidatorRuntimeRecoversCertificateFirstCommitAfterCrash(t *testing.T) {
+	const count=4
+	keys:=make([]ed25519.PrivateKey,count)
+	declarations:=make([]GenesisValidatorConfig,count)
+	validators:=make([]consensus.Validator,count)
+	for i:=0;i<count;i++ {
+		pub,priv,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+		keys[i]=priv
+		declarations[i]=GenesisValidatorConfig{PublicKey:hex.EncodeToString(pub),Power:1}
+		validators[i]=consensus.Validator{PublicKey:pub,Power:1}
+	}
+	set,err:=consensus.NewValidatorSet(validators);if err!=nil{t.Fatal(err)}
+	cfg:=Config{
+		ChainID:"validator-crash-recovery-chain",
+		DataDir:filepath.Join(t.TempDir(),"validator"),
+		ListenAddress:"127.0.0.1:0",APIAddress:"127.0.0.1:0",
+		PoolCapacity:100,GenesisAllocations:map[string]uint64{},
+		GenesisValidators:declarations,ValidatorEnabled:true,DevMode:false,
+	}
+	configPath:=filepath.Join(cfg.DataDir,"genesis.json")
+	if err=Init(configPath,cfg);err!=nil{t.Fatal(err)}
+	cfg,err=Load(configPath);if err!=nil{t.Fatal(err)}
+	keyPath:=filepath.Join(cfg.DataDir,"node.key")
+	if err=os.WriteFile(keyPath,[]byte(hex.EncodeToString(keys[0])),0600);err!=nil{t.Fatal(err)}
+	runtime,err:=Open(cfg);if err!=nil{t.Fatal(err)}
+	producer:=core.BlockProducer{Ledger:runtime.Ledger,ChainID:cfg.ChainID,ProducerPublicKey:runtime.ProducerPublicKey,FeePolicy:core.DefaultFeePolicy()}
+	block,err:=producer.Produce(nil,time.Now().Unix());if err!=nil{t.Fatal(err)}
+	if err=runtime.Candidates.Add(cfg.ChainID,block,runtime.Ledger.ValidateBlock);err!=nil{t.Fatal(err)}
+	votes:=make([]consensus.Vote,0,3)
+	for i:=0;i<3;i++ {
+		vote:=consensus.Vote{ChainID:cfg.ChainID,Height:1,Round:0,Step:consensus.Precommit,BlockHash:block.Hash}
+		if err=consensus.SignVote(&vote,keys[i]);err!=nil{t.Fatal(err)}
+		votes=append(votes,vote)
+	}
+	certificate,err:=consensus.BuildCommitCertificate(votes,set,cfg.ChainID,1,0,block.Hash);if err!=nil{t.Fatal(err)}
+	if err=persistCommitCertificate(runtime.finalityDir,certificate);err!=nil{t.Fatal(err)}
+	// Simulate a crash after the certificate archive is durable but before the
+	// canonical Bolt ledger transaction begins.
+	if err=runtime.Close();err!=nil{t.Fatal(err)}
+	recovered,err:=Open(cfg);if err!=nil{t.Fatalf("recover certificate-first commit: %v",err)}
+	defer recovered.Close()
+	if recovered.Ledger.Height()!=1{t.Fatalf("recovery height=%d, want 1",recovered.Ledger.Height())}
+	committed,err:=recovered.Ledger.BlockByHeight(1);if err!=nil{t.Fatal(err)}
+	if committed.Hash!=block.Hash{t.Fatalf("recovered wrong block %s",committed.Hash)}
+	if recovered.Candidates.Len()!=0{t.Fatal("recovery retained already committed candidate")}
+	if recovered.Driver==nil||recovered.Driver.Snapshot().Height!=2{t.Fatal("validator did not open the next height after recovery")}
+}
