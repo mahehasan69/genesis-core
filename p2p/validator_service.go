@@ -16,6 +16,7 @@ type ValidatorServiceConfig struct {
 	Node *Node
 	Driver *consensus.Driver
 	Validators *consensus.ValidatorSet
+	AcceptCandidate func(core.Block) error
 	OnConsensusCommit func(consensus.Action) error
 	ProcessCommitCertificate func(consensus.CommitCertificate) error
 	ProcessVoteEvidence func(consensus.EquivocationEvidence) error
@@ -38,6 +39,7 @@ func NewValidatorService(cfg ValidatorServiceConfig) (*Service,error) {
 	return NewService(ServiceConfig{
 		Node:cfg.Node,
 		Validators:cfg.Validators,
+		AcceptCandidate:cfg.AcceptCandidate,
 		ProcessProposal:func(proposal consensus.Proposal)(*consensus.Vote,error){
 			vote,err:=cfg.Driver.HandleProposal(proposal)
 			if err!=nil{return nil,err}
@@ -58,7 +60,11 @@ func NewValidatorService(cfg ValidatorServiceConfig) (*Service,error) {
 			if certificate.Height!=height || certificate.BlockHash!=blockHash { return consensus.CommitCertificate{},consensus.ErrInvalidCommitCertificate }
 			return certificate,nil
 		},
-		ProcessCommitCertificate:cfg.ProcessCommitCertificate,
+		ProcessCommitCertificate:func(certificate consensus.CommitCertificate) error {
+			if err:=cfg.Driver.AcceptCommitCertificate(certificate);err!=nil{return err}
+			if cfg.ProcessCommitCertificate!=nil{return cfg.ProcessCommitCertificate(certificate)}
+			return nil
+		},
 		ProcessVoteEvidence:cfg.ProcessVoteEvidence,
 		ProcessProposalEvidence:cfg.ProcessProposalEvidence,
 		ProcessTimeoutEvidence:cfg.ProcessTimeoutEvidence,
