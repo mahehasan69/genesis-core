@@ -119,3 +119,16 @@ func TestRuntimeMempoolAcceptsSignedDoubleSignEvidence(t *testing.T){
 	if err:=runtime.Pool.Add(tx);err!=nil{t.Fatalf("runtime mempool rejected evidence report: %v",err)}
 	if runtime.Pool.Len()!=1{t.Fatalf("expected one pending evidence transaction, got %d",runtime.Pool.Len())}
 }
+
+func TestReadNodeKeyRejectsPermissiveAndNonRegularFiles(t *testing.T) {
+	dir:=t.TempDir()
+	path:=filepath.Join(dir,"node.key")
+	_,privateKey,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	if err=os.WriteFile(path,[]byte(hex.EncodeToString(privateKey)),0600);err!=nil{t.Fatal(err)}
+	if _,err=readNodeKey(path);err!=nil{t.Fatalf("secure key rejected: %v",err)}
+	if err=os.Chmod(path,0644);err!=nil{t.Fatal(err)}
+	if _,err=readNodeKey(path);!errors.Is(err,ErrInsecureNodeKey){t.Fatalf("permissive key accepted: %v",err)}
+	if err=os.Remove(path);err!=nil{t.Fatal(err)}
+	if err=os.Mkdir(path,0700);err!=nil{t.Fatal(err)}
+	if _,err=readNodeKey(path);!errors.Is(err,ErrInsecureNodeKey){t.Fatalf("directory accepted as key: %v",err)}
+}
