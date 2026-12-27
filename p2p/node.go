@@ -3,6 +3,7 @@ package p2p
 import (
 	"bufio"
 	"crypto/ed25519"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -32,6 +33,9 @@ var (
 	ErrPeerExists = errors.New("peer is already connected")
 	ErrGenesisMismatch = errors.New("peer belongs to a different genesis configuration")
 	ErrPeerLimit = errors.New("peer admission limit reached")
+	ErrOutboundRateLimit = errors.New("outbound peer dial rate limit reached")
+	ErrMessageRateLimit = errors.New("peer message rate limit reached")
+	ErrUnknownMessageType = errors.New("unsupported p2p message type")
 )
 
 type Message struct {
@@ -62,14 +66,32 @@ type helloPayload struct {
 type NodeOptions struct {
  MaxPeers int
  MaxInboundConnections int
+ MaxInboundAttemptsPerIP int
+ MaxInboundAttemptsPerSubnet int
+ AdmissionWindow time.Duration
+ MaxTrackedAdmissionSources int
+ MaxOutboundAttemptsPerIP int
+ MaxOutboundAttemptsPerSubnet int
+ MaxMessagesPerPeer int
+ MaxMessagesGlobal int
+ MessageRateWindow time.Duration
 }
-func DefaultNodeOptions() NodeOptions { return NodeOptions{MaxPeers:64,MaxInboundConnections:32} }
+func DefaultNodeOptions() NodeOptions {
+ return NodeOptions{
+  MaxPeers:64, MaxInboundConnections:32,
+  MaxInboundAttemptsPerIP:20, MaxInboundAttemptsPerSubnet:128,
+  AdmissionWindow:time.Minute, MaxTrackedAdmissionSources:8192,
+  MaxOutboundAttemptsPerIP:20, MaxOutboundAttemptsPerSubnet:128,
+  MaxMessagesPerPeer:120, MaxMessagesGlobal:2000, MessageRateWindow:time.Second,
+ }
+}
 
 type Node struct {
 	chainID string
 	genesisHash string
 	privateKey ed25519.PrivateKey
 	publicKey ed25519.PublicKey
+	tlsCertificate tls.Certificate
 	listener net.Listener
 	lifecycleMu sync.Mutex
 	handler Handler
@@ -77,6 +99,9 @@ type Node struct {
 	peers map[string]*peer
 	maxPeers int
 	inboundSlots chan struct{}
+	admission *AdmissionLimiter
+	outboundAdmission *AdmissionLimiter
+	messageLimiter *MessageLimiter
 	closeOnce sync.Once
 	closed chan struct{}
 	wg sync.WaitGroup
@@ -99,12 +124,39 @@ func NewNodeWithOptions(chainID, genesisHash string, privateKey ed25519.PrivateK
  if options.MaxPeers <= 0 { options.MaxPeers = defaults.MaxPeers }
  if options.MaxInboundConnections <= 0 { options.MaxInboundConnections = defaults.MaxInboundConnections }
  if options.MaxInboundConnections > options.MaxPeers { options.MaxInboundConnections = options.MaxPeers }
+ if options.MaxInboundAttemptsPerIP <= 0 { options.MaxInboundAttemptsPerIP = defaults.MaxInboundAttemptsPerIP }
+ if options.MaxInboundAttemptsPerSubnet <= 0 { options.MaxInboundAttemptsPerSubnet = defaults.MaxInboundAttemptsPerSubnet }
+ if options.AdmissionWindow <= 0 { options.AdmissionWindow = defaults.AdmissionWindow }
+ if options.MaxTrackedAdmissionSources <= 0 { options.MaxTrackedAdmissionSources = defaults.MaxTrackedAdmissionSources }
+ admission, err := NewAdmissionLimiter(AdmissionLimits{
+  PerIP:options.MaxInboundAttemptsPerIP,
+  PerSubnet:options.MaxInboundAttemptsPerSubnet,
+  Window:options.AdmissionWindow,
+  MaxTrackedSources:options.MaxTrackedAdmissionSources,
+ })
+ if err != nil { return nil, err }
+ if options.MaxOutboundAttemptsPerIP <= 0 { options.MaxOutboundAttemptsPerIP = defaults.MaxOutboundAttemptsPerIP }
+ if options.MaxOutboundAttemptsPerSubnet <= 0 { options.MaxOutboundAttemptsPerSubnet = defaults.MaxOutboundAttemptsPerSubnet }
+ outboundAdmission, err := NewAdmissionLimiter(AdmissionLimits{
+  PerIP:options.MaxOutboundAttemptsPerIP,
+  PerSubnet:options.MaxOutboundAttemptsPerSubnet,
+  Window:options.AdmissionWindow,
+  MaxTrackedSources:options.MaxTrackedAdmissionSources,
+ })
+ if err != nil { return nil, err }
+ if options.MaxMessagesPerPeer <= 0 { options.MaxMessagesPerPeer = defaults.MaxMessagesPerPeer }
+ if options.MaxMessagesGlobal <= 0 { options.MaxMessagesGlobal = defaults.MaxMessagesGlobal }
+ if options.MessageRateWindow <= 0 { options.MessageRateWindow = defaults.MessageRateWindow }
+ messageLimiter, err := NewMessageLimiter(MessageRateLimits{PerPeer:options.MaxMessagesPerPeer, Global:options.MaxMessagesGlobal, Window:options.MessageRateWindow})
+ if err != nil { return nil, err }
 	if genesisHash != "" {
 		raw, err := hex.DecodeString(genesisHash)
 		if err != nil || len(raw) != 32 || hex.EncodeToString(raw) != genesisHash { return nil,ErrInvalidMessage }
 	}
 	pub:=append(ed25519.PublicKey(nil),privateKey.Public().(ed25519.PublicKey)...)
-	return &Node{chainID:chainID,genesisHash:genesisHash,privateKey:append(ed25519.PrivateKey(nil),privateKey...),publicKey:pub,handler:handler,peers:make(map[string]*peer),maxPeers:options.MaxPeers,inboundSlots:make(chan struct{},options.MaxInboundConnections),closed:make(chan struct{})},nil
+	certificate, certErr := makeNodeTLSCertificate(privateKey)
+	if certErr != nil { return nil, certErr }
+	return &Node{chainID:chainID,genesisHash:genesisHash,privateKey:append(ed25519.PrivateKey(nil),privateKey...),publicKey:pub,tlsCertificate:certificate,handler:handler,peers:make(map[string]*peer),maxPeers:options.MaxPeers,inboundSlots:make(chan struct{},options.MaxInboundConnections),admission:admission,outboundAdmission:outboundAdmission,messageLimiter:messageLimiter,closed:make(chan struct{})},nil
 }
 
 func (n *Node) ID() string { return hex.EncodeToString(n.publicKey) }
@@ -115,7 +167,7 @@ func (n *Node) Start(address string) error {
 	select {case <-n.closed:return errors.New("node is closed");default:}
 	if n.listener!=nil { return errors.New("node already started") }
 	ln,err:=net.Listen("tcp",address); if err!=nil { return err }
-	n.listener=ln
+	n.listener=tls.NewListener(ln,n.serverTLSConfig())
 	n.wg.Add(1)
 	go n.acceptLoop()
 	return nil
@@ -158,6 +210,8 @@ func writeMessage(p *peer,m Message) error {
 	data,err:=json.Marshal(m); if err!=nil { return err }
 	if len(data)>maxFrameBytes { return ErrInvalidMessage }
 	p.mu.Lock(); defer p.mu.Unlock()
+	_ = p.conn.SetWriteDeadline(time.Now().Add(5*time.Second))
+	defer p.conn.SetWriteDeadline(time.Time{})
 	if _,err=p.writer.Write(data);err!=nil{return err}
 	if err=p.writer.WriteByte('\n');err!=nil{return err}
 	return p.writer.Flush()
@@ -190,6 +244,10 @@ func (n *Node) acceptLoop() {
 			select {case <-n.closed:return;default:}
 			continue
 		}
+        if n.admission == nil || !n.admission.Allow(conn.RemoteAddr().String()) {
+            _ = conn.Close()
+            continue
+        }
         select {
         case n.inboundSlots <- struct{}{}:
             n.wg.Add(1)
@@ -204,10 +262,12 @@ func (n *Node) handleInbound(conn net.Conn) {
 	defer n.wg.Done()
     defer func(){ <-n.inboundSlots }()
 	_ = conn.SetDeadline(time.Now().Add(5*time.Second))
+	tlsConn, ok := conn.(*tls.Conn)
+	if !ok || tlsConn.Handshake() != nil { _ = conn.Close(); return }
 	r:=bufio.NewReaderSize(conn,4096)
 	msg,err:=readMessage(r)
 	if err!=nil || msg.Type!="hello" { conn.Close();return }
-	if msg.ChainID!=n.chainID { conn.Close();return }
+	if msg.ChainID!=n.chainID || verifyTLSPeerIdentity(tlsConn,msg.From)!=nil { conn.Close();return }
 	var remoteHello helloPayload
 	if json.Unmarshal(msg.Payload,&remoteHello)!=nil || remoteHello.Version!=protocolVersion { conn.Close();return }
 	p:=&peer{conn:conn,writer:bufio.NewWriter(conn),id:msg.From,remoteAddress:conn.RemoteAddr().String(),lastSeen:time.Now()}
@@ -225,7 +285,16 @@ func (n *Node) Connect(address string) error {
 	n.lifecycleMu.Lock()
 	defer n.lifecycleMu.Unlock()
 	select {case <-n.closed:return errors.New("node is closed");default:}
-	conn,err:=net.DialTimeout("tcp",address,5*time.Second);if err!=nil{return err}
+	resolved, resolveErr := net.ResolveTCPAddr("tcp", address)
+	if resolveErr != nil || resolved == nil || resolved.IP == nil || resolved.Port <= 0 {
+		if resolveErr != nil { return resolveErr }
+		return ErrInvalidRemoteAddress
+	}
+	if n.outboundAdmission == nil || !n.outboundAdmission.Allow(resolved.String()) {
+		return ErrOutboundRateLimit
+	}
+	dialer := &net.Dialer{Timeout:5*time.Second}
+	conn,err:=tls.DialWithDialer(dialer,"tcp",resolved.String(),n.clientTLSConfig());if err!=nil{return err}
 	_ = conn.SetDeadline(time.Now().Add(5*time.Second))
 	p:=&peer{conn:conn,writer:bufio.NewWriter(conn),remoteAddress:address}
 	hello,err:=n.hello();if err!=nil{conn.Close();return err}
@@ -234,6 +303,7 @@ func (n *Node) Connect(address string) error {
 	response,err:=readMessage(r)
 	if err!=nil || response.Type!="hello" {conn.Close();if err!=nil{return err};return ErrInvalidMessage}
 	if response.ChainID!=n.chainID {conn.Close();return ErrChainMismatch}
+	if verifyTLSPeerIdentity(conn,response.From)!=nil { conn.Close(); return ErrInvalidMessage }
 	var remoteHello helloPayload
 	if json.Unmarshal(response.Payload,&remoteHello)!=nil || remoteHello.Version!=protocolVersion {conn.Close();return ErrInvalidMessage}
 	if remoteHello.GenesisHash != n.genesisHash {conn.Close();return ErrGenesisMismatch}
@@ -257,7 +327,10 @@ func (n *Node) register(p *peer) error {
 
 func (n *Node) remove(p *peer) {
 	n.mu.Lock()
-	if n.peers[p.id]==p {delete(n.peers,p.id)}
+	if n.peers[p.id]==p {
+		delete(n.peers,p.id)
+		if n.messageLimiter != nil { n.messageLimiter.RemovePeer(p.id) }
+	}
 	n.mu.Unlock()
 	_ = p.conn.Close()
 }
@@ -265,9 +338,12 @@ func (n *Node) remove(p *peer) {
 func (n *Node) readLoop(p *peer,r *bufio.Reader) {
 	defer n.remove(p)
 	for {
+		_ = p.conn.SetReadDeadline(time.Now().Add(90*time.Second))
 		msg,err:=readMessage(r)
 		if err!=nil {return}
 		if msg.ChainID!=n.chainID || msg.From!=p.id || msg.Type=="hello" {return}
+		if !allowedMessageType(msg.Type) { return }
+		if n.messageLimiter == nil || !n.messageLimiter.Allow(p.id, time.Now()) { return }
 		n.mu.Lock()
 		if n.peers[p.id]==p {p.lastSeen=time.Now()}
 		n.mu.Unlock()
@@ -284,7 +360,7 @@ func (n *Node) readLoop(p *peer,r *bufio.Reader) {
 }
 
 func (n *Node) Broadcast(kind string,payload any) error {
-	if kind=="" || kind=="hello" {return ErrInvalidMessage}
+	if !allowedMessageType(kind) {return ErrUnknownMessageType}
 	m,err:=n.signMessage(kind,payload);if err!=nil{return err}
 	n.mu.RLock()
 	peers:=make([]*peer,0,len(n.peers))
@@ -299,7 +375,7 @@ func (n *Node) Broadcast(kind string,payload any) error {
 // SendToPeer sends one signed application message to a specific authenticated
 // peer. The peer ID is the Ed25519 public-key hex from the completed handshake.
 func (n *Node) SendToPeer(peerID, kind string, payload any) error {
-	if peerID=="" || kind=="" || kind=="hello" { return ErrInvalidMessage }
+	if peerID=="" || !allowedMessageType(kind) { return ErrUnknownMessageType }
 	m,err:=n.signMessage(kind,payload);if err!=nil{return err}
 	n.mu.RLock()
 	p:=n.peers[peerID]
