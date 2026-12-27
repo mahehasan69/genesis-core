@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"path/filepath"
