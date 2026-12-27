@@ -102,7 +102,7 @@ func Open(cfg Config) (*Runtime,error) {
 			},
 			OnConsensusCommit:func(action consensus.Action)error{
 				certificate,certErr:=driver.CommitCertificate();if certErr!=nil{return certErr}
-				if certificate.Height!=action.Height||certificate.Round!=action.Round||certificate.BlockHash!=action.BlockHash{return consensus.ErrInvalidCommitCertificate}
+				if certificate.Height!=action.Height||certificate.BlockHash!=action.BlockHash{return consensus.ErrInvalidCommitCertificate}
 				return runtime.commitCertifiedBlock(certificate)
 			},
 			ProcessCommitCertificate:func(certificate consensus.CommitCertificate)error{return runtime.commitCertifiedBlock(certificate)},
@@ -208,7 +208,6 @@ func (r *Runtime) ProposePendingBlock() (core.Block,error) {
 	} else {
 		selected,selectErr:=r.Pool.SelectCandidates(r.Ledger.Account,core.DefaultFeePolicy(),mempool.SelectionLimits{MaxTransactions:100,MaxResourceUnits:100000,MaxBytes:1<<20})
 		if selectErr!=nil{return core.Block{},selectErr}
-		if len(selected.Transactions)==0{return core.Block{},errors.New("no eligible transactions available for proposal")}
 		tip,tipErr:=r.Ledger.BlockByHeight(r.Ledger.Height());if tipErr!=nil{return core.Block{},tipErr}
 		timestamp:=time.Now().Unix();if timestamp<tip.Timestamp{timestamp=tip.Timestamp}
 		producer:=core.BlockProducer{Ledger:r.Ledger,ChainID:r.Config.ChainID,ProducerPublicKey:r.ProducerPublicKey,FeePolicy:core.DefaultFeePolicy(),Limits:core.BlockProductionLimits{MaxTransactions:100,MaxResourceUnits:100000,MaxEncodedBytes:1<<20}}
