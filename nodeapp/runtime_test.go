@@ -284,7 +284,7 @@ func TestValidatorRuntimeAutomaticallyTimesOutAndRotatesProposer(t *testing.T) {
 	ctx,cancel:=context.WithCancel(context.Background());defer cancel()
 	runtimes:=make([]*Runtime,count)
 	for i:=0;i<count;i++ {
-		cfg:=Config{ChainID:"automatic-round-scheduler",DataDir:filepath.Join(t.TempDir(),fmt.Sprintf("validator-%d",i)),ListenAddress:"127.0.0.1:0",APIAddress:"127.0.0.1:0",PoolCapacity:100,GenesisAllocations:map[string]uint64{},GenesisValidators:declarations,ValidatorEnabled:true,RoundTimeoutMS:200}
+		cfg:=Config{ChainID:"automatic-round-scheduler",DataDir:filepath.Join(t.TempDir(),fmt.Sprintf("validator-%d",i)),ListenAddress:"127.0.0.1:0",APIAddress:"127.0.0.1:0",PoolCapacity:100,GenesisAllocations:map[string]uint64{},GenesisValidators:declarations,ValidatorEnabled:true,RoundTimeoutMS:1000}
 		configPath:=filepath.Join(cfg.DataDir,"genesis.json")
 		if err=Init(configPath,cfg);err!=nil{t.Fatal(err)}
 		cfg,err=Load(configPath);if err!=nil{t.Fatal(err)}
