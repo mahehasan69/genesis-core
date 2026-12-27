@@ -141,9 +141,14 @@ func (r *Runtime) recoverFinality() error {
 		if candidate.ChainID!=r.Config.ChainID{continue}
 		if candidate.Block.Height<=r.Ledger.Height(){
 			committed,err:=r.Ledger.BlockByHeight(candidate.Block.Height);if err!=nil{return err}
-			if committed.Hash!=candidate.Block.Hash { _ = r.Candidates.Remove(candidate.ChainID,candidate.Block.Height,candidate.Block.Hash) } else if !_removeCandidate(r.Candidates,candidate) { return errors.New("could not durably remove committed candidate") }
+			if committed.Hash!=candidate.Block.Hash {
+				if !_removeCandidate(r.Candidates,candidate) { return errors.New("could not durably remove stale candidate") }
+			} else {
+				if err=r.Pool.RemoveIncluded(committed);err!=nil{return err}
+				if !_removeCandidate(r.Candidates,candidate){return errors.New("could not durably remove committed candidate")}
+			}
 		} else if candidate.Block.Height>r.Ledger.Height()+1 {
-			_ = r.Candidates.Remove(candidate.ChainID,candidate.Block.Height,candidate.Block.Hash)
+			if !_removeCandidate(r.Candidates,candidate){return errors.New("could not durably remove future candidate")}
 		}
 	}
 	if r.ValidatorSet==nil{return nil}
@@ -173,7 +178,10 @@ func (r *Runtime) commitCertifiedBlock(certificate consensus.CommitCertificate) 
 		committed,err:=r.Ledger.BlockByHeight(height);if err!=nil{return err}
 		if committed.Hash!=certificate.BlockHash{return consensus.ErrCommitMismatch}
 		if err=persistCommitCertificate(r.finalityDir,certificate);err!=nil{return err}
-		_ = r.Candidates.Remove(r.Config.ChainID,height,certificate.BlockHash)
+		if err=r.Pool.RemoveIncluded(committed);err!=nil{return err}
+		if staged,stagedErr:=r.Candidates.Get(r.Config.ChainID,height,certificate.BlockHash);stagedErr==nil {
+			if !_removeCandidate(r.Candidates,p2p.Candidate{ChainID:r.Config.ChainID,Block:staged}){return errors.New("could not durably remove committed candidate")}
+		}
 		return nil
 	}
 	if certificate.Height!=height+1{return consensus.ErrCommitMismatch}
