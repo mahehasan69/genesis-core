@@ -7,6 +7,7 @@ import (
 
 	"github.com/mahehasan69/genesis-core/consensus"
 	"github.com/mahehasan69/genesis-core/core"
+	"github.com/mahehasan69/genesis-core/mempool"
 )
 
 // ValidatorServiceConfig wires a durable validator driver to authenticated P2P.
@@ -14,6 +15,7 @@ import (
 // archiving verified finality certificates.
 type ValidatorServiceConfig struct {
 	Node *Node
+	Pool *mempool.Pool
 	Driver *consensus.Driver
 	Validators *consensus.ValidatorSet
 	AcceptCandidate func(core.Block) error
@@ -38,6 +40,7 @@ func NewValidatorService(cfg ValidatorServiceConfig) (*Service,error) {
 	if _,ok:=cfg.Validators.Validator(publicKey);!ok { return nil,errors.New("driver key is not in the configured validator set") }
 	return NewService(ServiceConfig{
 		Node:cfg.Node,
+		Pool:cfg.Pool,
 		Validators:cfg.Validators,
 		AcceptCandidate:cfg.AcceptCandidate,
 		ProcessProposal:func(proposal consensus.Proposal)(*consensus.Vote,error){
