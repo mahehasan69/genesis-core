@@ -6,8 +6,11 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"fmt"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -118,4 +121,150 @@ func TestRuntimeMempoolAcceptsSignedDoubleSignEvidence(t *testing.T){
 	if err:=tx.SignDoubleSignReportForChain(reporterKey,cfg.ChainID,evidence,1000,0);err!=nil{t.Fatal(err)}
 	if err:=runtime.Pool.Add(tx);err!=nil{t.Fatalf("runtime mempool rejected evidence report: %v",err)}
 	if runtime.Pool.Len()!=1{t.Fatalf("expected one pending evidence transaction, got %d",runtime.Pool.Len())}
+}
+
+func TestReadNodeKeyRejectsPermissiveAndNonRegularFiles(t *testing.T) {
+	dir:=t.TempDir()
+	path:=filepath.Join(dir,"node.key")
+	_,privateKey,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	if err=os.WriteFile(path,[]byte(hex.EncodeToString(privateKey)),0600);err!=nil{t.Fatal(err)}
+	if _,err=readNodeKey(path);err!=nil{t.Fatalf("secure key rejected: %v",err)}
+	if err=os.Chmod(path,0644);err!=nil{t.Fatal(err)}
+	if _,err=readNodeKey(path);!errors.Is(err,ErrInsecureNodeKey){t.Fatalf("permissive key accepted: %v",err)}
+	if err=os.Remove(path);err!=nil{t.Fatal(err)}
+	if err=os.Mkdir(path,0700);err!=nil{t.Fatal(err)}
+	if _,err=readNodeKey(path);!errors.Is(err,ErrInsecureNodeKey){t.Fatalf("directory accepted as key: %v",err)}
+}
+
+func TestRuntimeValidatorModeRequiresGenesisMembershipAndMatchingTransportKey(t *testing.T) {
+	pub,privateKey,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	cfg:=Config{
+		ChainID:"runtime-validator-identity",
+		DataDir:filepath.Join(t.TempDir(),"validator"),
+		ListenAddress:"127.0.0.1:0",
+		APIAddress:"127.0.0.1:0",
+		PoolCapacity:10,
+		GenesisAllocations:map[string]uint64{},
+		GenesisValidators:[]GenesisValidatorConfig{{PublicKey:hex.EncodeToString(pub),Power:1}},
+		ValidatorEnabled:true,
+	}
+	path:=filepath.Join(cfg.DataDir,"genesis.json")
+	if err=Init(path,cfg);err!=nil{t.Fatal(err)}
+	cfg,err=Load(path);if err!=nil{t.Fatal(err)}
+	if _,err=Open(cfg);!errors.Is(err,consensus.ErrNotValidator){t.Fatalf("validator accepted unrelated transport identity: %v",err)}
+	if err=os.WriteFile(filepath.Join(cfg.DataDir,"node.key"),[]byte(hex.EncodeToString(privateKey)),0600);err!=nil{t.Fatal(err)}
+	runtime,err:=Open(cfg);if err!=nil{t.Fatalf("matching validator identity rejected: %v",err)}
+	if runtime.Node.ID()!=hex.EncodeToString(pub){t.Fatal("transport identity does not match configured validator")}
+	if err=runtime.Close();err!=nil{t.Fatal(err)}
+}
+
+func TestFourIndependentValidatorRuntimesCommitOnlyCertifiedCandidate(t *testing.T) {
+	const count=4
+	keys:=make([]ed25519.PrivateKey,count)
+	validators:=make([]consensus.Validator,count)
+	declarations:=make([]GenesisValidatorConfig,count)
+	for i:=0;i<count;i++ {
+		pub,priv,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+		keys[i]=priv
+		validators[i]=consensus.Validator{PublicKey:pub,Power:1}
+		declarations[i]=GenesisValidatorConfig{PublicKey:hex.EncodeToString(pub),Power:1}
+	}
+	set,err:=consensus.NewValidatorSet(validators);if err!=nil{t.Fatal(err)}
+	runtimes:=make([]*Runtime,count)
+	ctx,cancel:=context.WithCancel(context.Background());defer cancel()
+	for i:=0;i<count;i++ {
+		cfg:=Config{
+			ChainID:"four-runtime-validator-consensus",
+			DataDir:filepath.Join(t.TempDir(),fmt.Sprintf("validator-%d",i)),
+			ListenAddress:"127.0.0.1:0",APIAddress:"127.0.0.1:0",
+			PoolCapacity:100,GenesisAllocations:map[string]uint64{},
+			GenesisValidators:declarations,ValidatorEnabled:true,DevMode:false,
+		}
+		configPath:=filepath.Join(cfg.DataDir,"genesis.json")
+		if err=Init(configPath,cfg);err!=nil{t.Fatalf("init validator %d: %v",i,err)}
+		cfg,err=Load(configPath);if err!=nil{t.Fatalf("load validator %d: %v",i,err)}
+		keyPath:=filepath.Join(cfg.DataDir,"node.key")
+		if err=os.WriteFile(keyPath,[]byte(hex.EncodeToString(keys[i])),0600);err!=nil{t.Fatal(err)}
+		if err=os.Chmod(keyPath,0600);err!=nil{t.Fatal(err)}
+		runtimes[i],err=Open(cfg);if err!=nil{t.Fatalf("open validator runtime %d: %v",i,err)}
+		if runtimes[i].Driver==nil||runtimes[i].Service==nil{t.Fatalf("validator %d did not install live consensus service",i)}
+		if runtimes[i].Node.ID()!=hex.EncodeToString(keys[i].Public().(ed25519.PublicKey)){t.Fatalf("validator %d transport identity mismatch",i)}
+		if err=runtimes[i].Start(ctx);err!=nil{t.Fatalf("start validator %d: %v",i,err)}
+	}
+	defer func(){for _,runtime:=range runtimes{_ = runtime.Close()}}()
+	for i:=0;i<count;i++ {
+		for j:=i+1;j<count;j++ {
+			if err=runtimes[i].Node.Connect(runtimes[j].Node.Addr());err!=nil{t.Fatalf("connect validators %d and %d: %v",i,j,err)}
+		}
+	}
+	waitUntil(t,"four validator mesh",func()bool{
+		for _,runtime:=range runtimes{if runtime.Node.PeerCount()!=count-1{return false}}
+		return true
+	})
+	proposer:=set.Proposer(1,0)
+	proposerIndex:=-1
+	for i,key:=range keys{if string(key.Public().(ed25519.PublicKey))==string(proposer.PublicKey){proposerIndex=i;break}}
+	if proposerIndex<0{t.Fatal("deterministic proposer not found")}
+	block,err:=runtimes[proposerIndex].ProposePendingBlock();if err!=nil{t.Fatalf("propose candidate: %v",err)}
+	waitUntil(t,"four certified validator commits",func()bool{
+		for _,runtime:=range runtimes{if runtime.Ledger.Height()!=1{return false}}
+		return true
+	})
+	for i,runtime:=range runtimes {
+		committed,err:=runtime.Ledger.BlockByHeight(1);if err!=nil{t.Fatal(err)}
+		if committed.Hash!=block.Hash{t.Fatalf("validator %d committed unexpected block %s",i,committed.Hash)}
+		if runtime.Driver.Snapshot().CommittedHash!=block.Hash{t.Fatalf("validator %d durable driver did not record finality",i)}
+		certificate,err:=loadCommitCertificate(runtime.finalityDir,1);if err!=nil{t.Fatalf("validator %d finality archive: %v",i,err)}
+		if err=certificate.Verify(set);err!=nil{t.Fatalf("validator %d invalid archived certificate: %v",i,err)}
+		if runtime.Ledger.StateRoot()!=runtimes[0].Ledger.StateRoot(){t.Fatalf("validator %d state root diverged",i)}
+		if runtime.Candidates.Len()!=0{t.Fatalf("validator %d retained committed candidate",i)}
+	}
+}
+
+func TestValidatorRuntimeRecoversCertificateFirstCommitAfterCrash(t *testing.T) {
+	const count=4
+	keys:=make([]ed25519.PrivateKey,count)
+	declarations:=make([]GenesisValidatorConfig,count)
+	validators:=make([]consensus.Validator,count)
+	for i:=0;i<count;i++ {
+		pub,priv,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+		keys[i]=priv
+		declarations[i]=GenesisValidatorConfig{PublicKey:hex.EncodeToString(pub),Power:1}
+		validators[i]=consensus.Validator{PublicKey:pub,Power:1}
+	}
+	set,err:=consensus.NewValidatorSet(validators);if err!=nil{t.Fatal(err)}
+	cfg:=Config{
+		ChainID:"validator-crash-recovery-chain",
+		DataDir:filepath.Join(t.TempDir(),"validator"),
+		ListenAddress:"127.0.0.1:0",APIAddress:"127.0.0.1:0",
+		PoolCapacity:100,GenesisAllocations:map[string]uint64{},
+		GenesisValidators:declarations,ValidatorEnabled:true,DevMode:false,
+	}
+	configPath:=filepath.Join(cfg.DataDir,"genesis.json")
+	if err=Init(configPath,cfg);err!=nil{t.Fatal(err)}
+	cfg,err=Load(configPath);if err!=nil{t.Fatal(err)}
+	keyPath:=filepath.Join(cfg.DataDir,"node.key")
+	if err=os.WriteFile(keyPath,[]byte(hex.EncodeToString(keys[0])),0600);err!=nil{t.Fatal(err)}
+	runtime,err:=Open(cfg);if err!=nil{t.Fatal(err)}
+	producer:=core.BlockProducer{Ledger:runtime.Ledger,ChainID:cfg.ChainID,ProducerPublicKey:runtime.ProducerPublicKey,FeePolicy:core.DefaultFeePolicy()}
+	block,err:=producer.Produce(nil,time.Now().Unix());if err!=nil{t.Fatal(err)}
+	if err=runtime.Candidates.Add(cfg.ChainID,block,runtime.Ledger.ValidateBlock);err!=nil{t.Fatal(err)}
+	votes:=make([]consensus.Vote,0,3)
+	for i:=0;i<3;i++ {
+		vote:=consensus.Vote{ChainID:cfg.ChainID,Height:1,Round:0,Step:consensus.Precommit,BlockHash:block.Hash}
+		if err=consensus.SignVote(&vote,keys[i]);err!=nil{t.Fatal(err)}
+		votes=append(votes,vote)
+	}
+	certificate,err:=consensus.BuildCommitCertificate(votes,set,cfg.ChainID,1,0,block.Hash);if err!=nil{t.Fatal(err)}
+	if err=persistCommitCertificate(runtime.finalityDir,certificate);err!=nil{t.Fatal(err)}
+	// Simulate a crash after the certificate archive is durable but before the
+	// canonical Bolt ledger transaction begins.
+	if err=runtime.Close();err!=nil{t.Fatal(err)}
+	recovered,err:=Open(cfg);if err!=nil{t.Fatalf("recover certificate-first commit: %v",err)}
+	defer recovered.Close()
+	if recovered.Ledger.Height()!=1{t.Fatalf("recovery height=%d, want 1",recovered.Ledger.Height())}
+	committed,err:=recovered.Ledger.BlockByHeight(1);if err!=nil{t.Fatal(err)}
+	if committed.Hash!=block.Hash{t.Fatalf("recovered wrong block %s",committed.Hash)}
+	if recovered.Candidates.Len()!=0{t.Fatal("recovery retained already committed candidate")}
+	if recovered.Driver==nil||recovered.Driver.Snapshot().Height!=2{t.Fatal("validator did not open the next height after recovery")}
 }

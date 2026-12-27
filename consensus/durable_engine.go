@@ -347,6 +347,49 @@ func (d *DurableRoundEngine) AddVote(v Vote) (Action, error) {
 
 // ApplyTimeoutCertificate durably accepts a verified quorum certificate and
 // publishes the resulting one-round advancement only after persistence.
+// ApplyCommitCertificate imports independently verified finality into the
+// durable engine. A quorum certificate is sufficient proof to commit even when
+// this process did not observe every preceding vote; the engine is persisted
+// before the application is allowed to mutate canonical state.
+func (d *DurableRoundEngine) ApplyCommitCertificate(cert CommitCertificate) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.poisoned { return ErrDurableUnavailable }
+	if cert.ChainID != d.engine.chainID || cert.Height != d.engine.height || cert.Verify(d.engine.set) != nil {
+		return ErrInvalidCommitCertificate
+	}
+	if d.engine.committedHash != "" {
+		if d.engine.committedHash == cert.BlockHash { return nil }
+		return ErrCommitMismatch
+	}
+	if d.engine.lockedHash != "" && cert.Round < d.engine.lockedRound {
+		return ErrCommitMismatch
+	}
+	next := cloneRoundEngine(d.engine)
+	next.lockedHash = cert.BlockHash
+	next.lockedRound = next.round
+	for _, vote := range cert.Votes {
+		key := voteKey(vote)
+		if previous, exists := next.seen[key]; exists && previous.BlockHash != vote.BlockHash {
+			return ErrEquivocation
+		}
+		next.seen[key] = cloneVote(vote)
+		found := false
+		for _, existing := range next.precommits[cert.Round] {
+			if string(existing.ValidatorPublicKey) == string(vote.ValidatorPublicKey) {
+				if existing.BlockHash != vote.BlockHash { return ErrEquivocation }
+				found = true
+				break
+			}
+		}
+		if !found { next.precommits[cert.Round] = append(next.precommits[cert.Round], cloneVote(vote)) }
+	}
+	next.committedHash = cert.BlockHash
+	if err := d.persistNext(next); err != nil { return err }
+	d.engine = next
+	return nil
+}
+
 func (d *DurableRoundEngine) ApplyTimeoutCertificate(cert TimeoutCertificate) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()

@@ -5,35 +5,46 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
-	"github.com/mahehasan69/genesis-core/core"
 	"github.com/mahehasan69/genesis-core/consensus"
+	"github.com/mahehasan69/genesis-core/core"
+	"github.com/mahehasan69/genesis-core/economics"
 	"github.com/mahehasan69/genesis-core/mempool"
 	"github.com/mahehasan69/genesis-core/p2p"
-	"github.com/mahehasan69/genesis-core/economics"
 )
 
 type Runtime struct {
 	Config Config
 	Node *p2p.Node
 	Service *p2p.Service
+	Driver *consensus.Driver
 	Ledger *core.BoltLedger
 	ValidatorSet *consensus.ValidatorSet
 	Pool *mempool.Pool
 	Economics *economics.Store
 	ProducerPublicKey []byte
+	Candidates *p2p.CandidateStore
 	API *APIServer
+	finalityDir string
+	commitMu sync.Mutex
+	proposeMu sync.Mutex
 	closeOnce sync.Once
 	closeErr error
 	cancel context.CancelFunc
 	maintenance sync.WaitGroup
 }
 
+var ErrInsecureNodeKey = errors.New("node.key must be a regular file accessible only by its owner")
+
 func readNodeKey(path string) (ed25519.PrivateKey,error) {
+	info,err:=os.Lstat(path)
+	if err!=nil{return nil,err}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 { return nil,ErrInsecureNodeKey }
 	raw,err:=os.ReadFile(path);if err!=nil{return nil,err}
 	decoded,err:=hex.DecodeString(string(raw));if err!=nil || len(decoded)!=ed25519.PrivateKeySize{return nil,errors.New("node.key must contain a hex-encoded Ed25519 private key")}
 	return ed25519.PrivateKey(decoded),nil
@@ -43,42 +54,195 @@ func Open(cfg Config) (*Runtime,error) {
 	expectedGenesis,genesisErr:=calculateConfigGenesisHash(cfg)
 	if genesisErr!=nil||cfg.GenesisHash==""||cfg.GenesisHash!=expectedGenesis{return nil,ErrInvalidConfig}
 	if cfg.ChainID=="" || cfg.GenesisHash=="" || cfg.DataDir=="" {return nil,ErrInvalidConfig}
-	genesisHash, hashErr := calculateConfigGenesisHash(cfg)
-	if hashErr != nil || genesisHash != cfg.GenesisHash { return nil,ErrInvalidConfig }
-	validatorSet, validatorErr := cfg.InitialValidatorSet()
-	if validatorErr != nil { return nil,ErrInvalidConfig }
+	if cfg.ValidatorEnabled && cfg.DevMode {return nil,ErrInvalidConfig}
+	validatorSet,validatorErr:=cfg.InitialValidatorSet()
+	if validatorErr!=nil{return nil,ErrInvalidConfig}
 	key,err:=readNodeKey(filepath.Join(cfg.DataDir,"node.key"));if err!=nil{return nil,err}
+	if cfg.ValidatorEnabled {
+		if validatorSet==nil{return nil,consensus.ErrNotValidator}
+		if _,ok:=validatorSet.Validator(key.Public().(ed25519.PublicKey));!ok{return nil,consensus.ErrNotValidator}
+	}
 	economicPolicy:=cfg.EconomicPolicy
 	if economicPolicy.MaxValidators==0{economicPolicy=economics.NoIssuancePolicy()}
 	initialValidators:=make([]core.GenesisValidator,0)
 	if validatorSet!=nil{for _,validator:=range validatorSet.Validators(){initialValidators=append(initialValidators,core.GenesisValidator{PublicKey:append([]byte(nil),validator.PublicKey...),Power:validator.Power})}}
 	ledger,err:=core.OpenBoltLedgerForGenesisWithEconomicPolicyAndValidators(filepath.Join(cfg.DataDir,"ledger.db"),cfg.ChainID,cfg.GenesisHash,cfg.GenesisAllocations,economicPolicy,initialValidators);if err!=nil{return nil,err}
-	economicStore,err:=economics.OpenStoreWithPolicy(filepath.Join(cfg.DataDir,"economics.json"),economicPolicy);if err!=nil{_ = ledger.Close();return nil,err}
-	feePolicy := core.DefaultFeePolicy()
-	pool,err:=mempool.Open(filepath.Join(cfg.DataDir,"mempool.json"),cfg.PoolCapacity,func(tx core.Transaction) error {
-		if (tx.Version != core.TransactionVersionChainBound && tx.Version != core.TransactionVersionEconomic && tx.Version != core.TransactionVersionGovernance && tx.Version != core.TransactionVersionEvidence) || tx.ChainID != cfg.ChainID { return core.ErrTransactionChainMismatch }
+	failLedger:=func(e error)(*Runtime,error){_ = ledger.Close();return nil,e}
+	economicStore,err:=economics.OpenStoreWithPolicy(filepath.Join(cfg.DataDir,"economics.json"),economicPolicy);if err!=nil{return failLedger(err)}
+	feePolicy:=core.DefaultFeePolicy()
+	pool,err:=mempool.Open(filepath.Join(cfg.DataDir,"mempool.json"),cfg.PoolCapacity,func(tx core.Transaction)error{
+		if (tx.Version!=core.TransactionVersionChainBound&&tx.Version!=core.TransactionVersionEconomic&&tx.Version!=core.TransactionVersionGovernance&&tx.Version!=core.TransactionVersionEvidence)||tx.ChainID!=cfg.ChainID{return core.ErrTransactionChainMismatch}
 		return feePolicy.Validate(tx)
-	});if err!=nil{_ = ledger.Close();return nil,err}
-	node,err:=p2p.NewNodeWithGenesis(cfg.ChainID,cfg.GenesisHash,key,nil);if err!=nil{_ = ledger.Close();return nil,err}
-	service,err:=p2p.NewService(p2p.ServiceConfig{Node:node,Pool:pool,Ledger:ledger,AcceptBlock:func(block core.Block)error{
-		if err:=ledger.ApplyBlock(block);err!=nil{return err}
-		return pool.RemoveIncluded(block)
-	}})
-	if err!=nil{_ = node.Close();_ = ledger.Close();return nil,err}
-	return &Runtime{Config:cfg,Node:node,Service:service,Ledger:ledger,Pool:pool,Economics:economicStore,ValidatorSet:validatorSet,ProducerPublicKey:append([]byte(nil),key.Public().(ed25519.PublicKey)...)},nil
+	});if err!=nil{return failLedger(err)}
+	node,err:=p2p.NewNodeWithGenesis(cfg.ChainID,cfg.GenesisHash,key,nil);if err!=nil{return failLedger(err)}
+	candidates,err:=p2p.OpenCandidateStore(filepath.Join(cfg.DataDir,"consensus","candidates.json"),p2p.DefaultCandidateStoreOptions())
+	if err!=nil{_ = node.Close();return failLedger(err)}
+	runtime:=&Runtime{Config:cfg,Node:node,Ledger:ledger,Pool:pool,Economics:economicStore,ValidatorSet:validatorSet,Candidates:candidates,ProducerPublicKey:append([]byte(nil),key.Public().(ed25519.PublicKey)...),finalityDir:filepath.Join(cfg.DataDir,"finality")}
+	if err=runtime.recoverFinality();err!=nil{_ = node.Close();return failLedger(err)}
+	if cfg.ValidatorEnabled {
+		consensusDir:=filepath.Join(cfg.DataDir,"consensus")
+		if err=os.MkdirAll(consensusDir,0700);err!=nil{_ = node.Close();return failLedger(err)}
+		height:=ledger.Height()+1
+		enginePath:=filepath.Join(consensusDir,fmt.Sprintf("engine-%020d.json",height))
+		signerPath:=filepath.Join(consensusDir,"signer.jsonl")
+		driver,driverErr:=consensus.OpenDriver(consensus.DriverConfig{
+			ChainID:cfg.ChainID,Height:height,ValidatorSet:validatorSet,PrivateKey:key,
+			EnginePath:enginePath,SignerJournalPath:signerPath,
+			ValidateBlock:func(hash string)error{
+				block,getErr:=candidates.Get(cfg.ChainID,height,hash);if getErr!=nil{return getErr}
+				if block.Height!=height||block.Hash!=hash{return consensus.ErrInvalidProposal}
+				return ledger.ValidateBlock(block)
+			},
+		})
+		if driverErr!=nil{_ = node.Close();return failLedger(driverErr)}
+		runtime.Driver=driver
+		service,serviceErr:=p2p.NewValidatorService(p2p.ValidatorServiceConfig{
+			Node:node,Pool:pool,Driver:driver,Validators:validatorSet,
+			AcceptCandidate:func(block core.Block)error{
+				if block.Height!=ledger.Height()+1{return p2p.ErrInvalidCandidate}
+				return candidates.Add(cfg.ChainID,block,ledger.ValidateBlock)
+			},
+			OnConsensusCommit:func(action consensus.Action)error{
+				certificate,certErr:=driver.CommitCertificate();if certErr!=nil{return certErr}
+				if certificate.Height!=action.Height||certificate.BlockHash!=action.BlockHash{return consensus.ErrInvalidCommitCertificate}
+				return runtime.commitCertifiedBlock(certificate)
+			},
+			ProcessCommitCertificate:func(certificate consensus.CommitCertificate)error{return runtime.commitCertifiedBlock(certificate)},
+			ValidatorSetForHeight:func(height uint64)(*consensus.ValidatorSet,error){
+				if height==0||height>ledger.Height()+1{return nil,consensus.ErrUnknownValidator}
+				return validatorSet,nil
+			},
+		})
+		if serviceErr!=nil{_ = driver.Close();_ = node.Close();return failLedger(serviceErr)}
+		runtime.Service=service
+		if driver.Snapshot().CommittedHash!=""{
+			certificate,certErr:=driver.CommitCertificate()
+			if certErr!=nil{_ = driver.Close();_ = node.Close();return failLedger(certErr)}
+			if certErr=runtime.commitCertifiedBlock(certificate);certErr!=nil{_ = driver.Close();_ = node.Close();return failLedger(certErr)}
+		}
+	} else {
+		service,serviceErr:=p2p.NewService(p2p.ServiceConfig{
+			Node:node,Pool:pool,Ledger:ledger,
+			AcceptCandidate:func(block core.Block)error{return candidates.Add(cfg.ChainID,block,ledger.ValidateBlock)},
+			AcceptBlock:func(block core.Block)error{
+				if err:=ledger.ApplyBlock(block);err!=nil{return err}
+				return pool.RemoveIncluded(block)
+			},
+		})
+		if serviceErr!=nil{_ = node.Close();return failLedger(serviceErr)}
+		runtime.Service=service
+	}
+	return runtime,nil
+}
+
+// recoverFinality completes an interrupted certificate-first commit before a
+// new validator driver is opened. A persisted certificate without its staged
+// block is a hard startup failure, never permission to sign another height.
+func (r *Runtime) recoverFinality() error {
+	for _,candidate:=range r.Candidates.List(){
+		if candidate.ChainID!=r.Config.ChainID{continue}
+		if candidate.Block.Height<=r.Ledger.Height(){
+			committed,err:=r.Ledger.BlockByHeight(candidate.Block.Height);if err!=nil{return err}
+			if committed.Hash!=candidate.Block.Hash {
+				if !_removeCandidate(r.Candidates,candidate) { return errors.New("could not durably remove stale candidate") }
+			} else {
+				if err=r.Pool.RemoveIncluded(committed);err!=nil{return err}
+				if !_removeCandidate(r.Candidates,candidate){return errors.New("could not durably remove committed candidate")}
+			}
+		} else if candidate.Block.Height>r.Ledger.Height()+1 {
+			if !_removeCandidate(r.Candidates,candidate){return errors.New("could not durably remove future candidate")}
+		}
+	}
+	if r.ValidatorSet==nil{return nil}
+	for {
+		nextHeight:=r.Ledger.Height()+1
+		certificate,err:=loadCommitCertificate(r.finalityDir,nextHeight)
+		if errors.Is(err,os.ErrNotExist){return nil}
+		if err!=nil{return err}
+		if certificate.ChainID!=r.Config.ChainID||certificate.Verify(r.ValidatorSet)!=nil{return consensus.ErrInvalidCommitCertificate}
+		if err=r.commitCertifiedBlock(certificate);err!=nil{return err}
+	}
+}
+
+func _removeCandidate(store *p2p.CandidateStore,candidate p2p.Candidate)bool{
+	return store.Remove(candidate.ChainID,candidate.Block.Height,candidate.Block.Hash)
+}
+
+// commitCertifiedBlock is the only validator-mode path that mutates canonical
+// state. It archives the verified quorum certificate before applying the
+// already-staged, execution-validated block; startup recovery completes a
+// crash between those durable writes.
+func (r *Runtime) commitCertifiedBlock(certificate consensus.CommitCertificate) error {
+	r.commitMu.Lock()
+	defer r.commitMu.Unlock()
+	if r.ValidatorSet==nil||certificate.ChainID!=r.Config.ChainID||certificate.Verify(r.ValidatorSet)!=nil{return consensus.ErrInvalidCommitCertificate}
+	height:=r.Ledger.Height()
+	if certificate.Height==height {
+		if r.Driver!=nil { if err:=r.Driver.AcceptCommitCertificate(certificate);err!=nil{return err} }
+		committed,err:=r.Ledger.BlockByHeight(height);if err!=nil{return err}
+		if committed.Hash!=certificate.BlockHash{return consensus.ErrCommitMismatch}
+		if err=persistCommitCertificate(r.finalityDir,certificate);err!=nil{return err}
+		if err=r.Pool.RemoveIncluded(committed);err!=nil{return err}
+		if staged,stagedErr:=r.Candidates.Get(r.Config.ChainID,height,certificate.BlockHash);stagedErr==nil {
+			if !_removeCandidate(r.Candidates,p2p.Candidate{ChainID:r.Config.ChainID,Block:staged}){return errors.New("could not durably remove committed candidate")}
+		}
+		return nil
+	}
+	if certificate.Height!=height+1{return consensus.ErrCommitMismatch}
+	block,err:=r.Candidates.Get(r.Config.ChainID,certificate.Height,certificate.BlockHash);if err!=nil{return err}
+	tip,err:=r.Ledger.BlockByHeight(height);if err!=nil{return err}
+	if block.Height!=certificate.Height||block.PreviousHash!=tip.Hash||!block.VerifyHash(){return core.ErrInvalidBlock}
+	if err=r.Ledger.ValidateBlock(block);err!=nil{return err}
+	if r.Driver!=nil { if err=r.Driver.AcceptCommitCertificate(certificate);err!=nil{return err} }
+	if err=persistCommitCertificate(r.finalityDir,certificate);err!=nil{return err}
+	if err=r.Ledger.ApplyBlock(block);err!=nil{return err}
+	if err=r.Pool.RemoveIncluded(block);err!=nil{return err}
+	if !_removeCandidate(r.Candidates,p2p.Candidate{ChainID:r.Config.ChainID,Block:block}){return errors.New("block committed but candidate cleanup was not durable")}
+	return nil
+}
+
+// ProposePendingBlock creates and stages a deterministic candidate, then asks
+// the durable driver to sign a proposal. It is callable only by the scheduled
+// proposer for the current round; it never directly applies the block.
+func (r *Runtime) ProposePendingBlock() (core.Block,error) {
+	r.proposeMu.Lock()
+	defer r.proposeMu.Unlock()
+	if !r.Config.ValidatorEnabled||r.Driver==nil||r.Service==nil{return core.Block{},errors.New("validator runtime is not enabled")}
+	snapshot:=r.Driver.Snapshot()
+	if snapshot.CommittedHash!=""{return core.Block{},consensus.ErrAlreadyCommitted}
+	height:=r.Ledger.Height()+1
+	proposer:=r.ValidatorSet.Proposer(height,snapshot.Round)
+	if string(proposer.PublicKey)!=string(r.ProducerPublicKey){return core.Block{},consensus.ErrInvalidProposal}
+	validRound,proof,err:=r.Driver.ProposalContext();if err!=nil{return core.Block{},err}
+	var block core.Block
+	if validRound>=0 {
+		timeoutCert,ok:=r.Driver.TimeoutCertificate(snapshot.Round-1);if !ok{return core.Block{},consensus.ErrInvalidTimeout}
+		lockedHash,lockedRound,lockErr:=timeoutCert.HighestLock();if lockErr!=nil||lockedRound!=validRound{return core.Block{},consensus.ErrInvalidTimeout}
+		block,err=r.Candidates.Get(r.Config.ChainID,height,lockedHash);if err!=nil{return core.Block{},err}
+		if err=r.Ledger.ValidateBlock(block);err!=nil{return core.Block{},err}
+	} else {
+		selected,selectErr:=r.Pool.SelectCandidates(r.Ledger.Account,core.DefaultFeePolicy(),mempool.SelectionLimits{MaxTransactions:100,MaxResourceUnits:100000,MaxBytes:1<<20})
+		if selectErr!=nil{return core.Block{},selectErr}
+		tip,tipErr:=r.Ledger.BlockByHeight(r.Ledger.Height());if tipErr!=nil{return core.Block{},tipErr}
+		timestamp:=time.Now().Unix();if timestamp<tip.Timestamp{timestamp=tip.Timestamp}
+		producer:=core.BlockProducer{Ledger:r.Ledger,ChainID:r.Config.ChainID,ProducerPublicKey:r.ProducerPublicKey,FeePolicy:core.DefaultFeePolicy(),Limits:core.BlockProductionLimits{MaxTransactions:100,MaxResourceUnits:100000,MaxEncodedBytes:1<<20}}
+		block,err=producer.Produce(selected.Transactions,timestamp);if err!=nil{return core.Block{},err}
+		if err=r.Candidates.Add(r.Config.ChainID,block,r.Ledger.ValidateBlock);err!=nil{return core.Block{},err}
+	}
+	proposal,vote,err:=r.Driver.ProposeWithValidRound(block.Hash,validRound,proof);if err!=nil{return core.Block{},err}
+	if err=r.Service.BroadcastCandidateBlock(block);err!=nil{return core.Block{},err}
+	if err=r.Service.BroadcastProposal(proposal);err!=nil{return core.Block{},err}
+	if err=r.Service.BroadcastVote(vote);err!=nil{return core.Block{},err}
+	return block,nil
 }
 
 func (r *Runtime) Start(ctx context.Context) error {
 	if err:=r.Node.Start(r.Config.ListenAddress);err!=nil{return err}
-	if len(r.Config.Seeds)>0 {
-		// Seeds may start later than this process. Maintenance retries failed dials.
-		_ = r.Service.Bootstrap(r.Config.Seeds)
-	}
+	if len(r.Config.Seeds)>0{_ = r.Service.Bootstrap(r.Config.Seeds)}
 	api:=NewAPIServer(r)
 	if err:=api.Start(r.Config.APIAddress);err!=nil{_ = r.Node.Close();return err}
 	r.API=api
-	maintenanceCtx,cancel:=context.WithCancel(ctx)
-	r.cancel=cancel
+	maintenanceCtx,cancel:=context.WithCancel(ctx);r.cancel=cancel
 	r.maintenance.Add(1)
 	go func(){defer r.maintenance.Done();_ = r.Service.RunPeerMaintenance(maintenanceCtx,r.Config.Seeds,5*time.Second,30*time.Second)}()
 	return nil
@@ -86,11 +250,12 @@ func (r *Runtime) Start(ctx context.Context) error {
 
 func (r *Runtime) Close() error {
 	r.closeOnce.Do(func(){
-		if r.cancel!=nil {r.cancel()}
-		if r.API!=nil {r.closeErr=errors.Join(r.closeErr,r.API.Close(context.Background()))}
-		if r.Node!=nil {r.closeErr=errors.Join(r.closeErr,r.Node.Close())}
+		if r.cancel!=nil{r.cancel()}
+		if r.API!=nil{r.closeErr=errors.Join(r.closeErr,r.API.Close(context.Background()))}
+		if r.Node!=nil{r.closeErr=errors.Join(r.closeErr,r.Node.Close())}
 		r.maintenance.Wait()
-		if r.Ledger!=nil {r.closeErr=errors.Join(r.closeErr,r.Ledger.Close())}
+		if r.Driver!=nil{r.closeErr=errors.Join(r.closeErr,r.Driver.Close())}
+		if r.Ledger!=nil{r.closeErr=errors.Join(r.closeErr,r.Ledger.Close())}
 	})
 	return r.closeErr
 }

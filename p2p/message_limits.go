@@ -64,7 +64,7 @@ func (l *MessageLimiter) RemovePeer(peerID string) {
 
 func allowedMessageType(kind string) bool {
 	switch kind {
-	case MessageTransaction, MessageBlock, MessageVote, MessageProposal, MessageTimeout,
+	case MessageTransaction, MessageBlock, MessageCandidateBlock, MessageVote, MessageProposal, MessageTimeout,
 		MessageBlockRequest, MessageBlockBatch, MessageSyncStatusRequest, MessageSyncStatus,
 		MessageTimeoutEvidence, MessageProposalEvidence, MessageVoteEvidence,
 		MessageCommitCertificate, MessageValidatorSetTransition,

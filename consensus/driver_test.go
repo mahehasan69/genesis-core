@@ -287,3 +287,33 @@ func TestDriverVoteEvidenceIncludesExactValidatorSetSnapshot(t *testing.T){
 	if err=economics.VerifyDoubleSignEvidence(decoded,chainID,2);err!=nil{t.Fatalf("CLI evidence JSON did not preserve verifiable offence: %v",err)}
 
 }
+
+func TestDriverImportsAndRecoversVerifiedCommitCertificate(t *testing.T) {
+	const chainID="driver-import-certificate"
+	blockHash:=strings.Repeat("c",64)
+	keys:=make([]ed25519.PrivateKey,4)
+	validators:=make([]Validator,4)
+	for i:=range keys {
+		pub,priv,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+		keys[i]=priv;validators[i]=Validator{PublicKey:pub,Power:1}
+	}
+	set,err:=NewValidatorSet(validators);if err!=nil{t.Fatal(err)}
+	votes:=make([]Vote,0,3)
+	for i:=0;i<3;i++ {
+		vote:=Vote{ChainID:chainID,Height:1,Round:2,Step:Precommit,BlockHash:blockHash}
+		if err=SignVote(&vote,keys[i]);err!=nil{t.Fatal(err)}
+		votes=append(votes,vote)
+	}
+	certificate,err:=BuildCommitCertificate(votes,set,chainID,1,2,blockHash);if err!=nil{t.Fatal(err)}
+	dir:=t.TempDir()
+	cfg:=DriverConfig{ChainID:chainID,Height:1,ValidatorSet:set,PrivateKey:keys[0],EnginePath:filepath.Join(dir,"engine.json"),SignerJournalPath:filepath.Join(dir,"signer.jsonl"),ValidateBlock:func(string)error{return nil}}
+	driver,err:=OpenDriver(cfg);if err!=nil{t.Fatal(err)}
+	if err=driver.AcceptCommitCertificate(certificate);err!=nil{t.Fatalf("import verified certificate: %v",err)}
+	if got:=driver.Snapshot();got.CommittedHash!=blockHash||got.LockedHash!=blockHash{t.Fatalf("certificate was not durably applied: %+v",got)}
+	if err=driver.Close();err!=nil{t.Fatal(err)}
+	reopened,err:=OpenDriver(cfg);if err!=nil{t.Fatal(err)}
+	defer reopened.Close()
+	if got:=reopened.Snapshot();got.CommittedHash!=blockHash||got.LockedHash!=blockHash{t.Fatalf("imported finality did not survive restart: %+v",got)}
+	restored,err:=reopened.CommitCertificate();if err!=nil{t.Fatal(err)}
+	if restored.BlockHash!=blockHash||restored.Round!=2{t.Fatalf("wrong recovered certificate: %+v",restored)}
+}

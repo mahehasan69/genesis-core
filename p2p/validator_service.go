@@ -7,6 +7,7 @@ import (
 
 	"github.com/mahehasan69/genesis-core/consensus"
 	"github.com/mahehasan69/genesis-core/core"
+	"github.com/mahehasan69/genesis-core/mempool"
 )
 
 // ValidatorServiceConfig wires a durable validator driver to authenticated P2P.
@@ -14,8 +15,10 @@ import (
 // archiving verified finality certificates.
 type ValidatorServiceConfig struct {
 	Node *Node
+	Pool *mempool.Pool
 	Driver *consensus.Driver
 	Validators *consensus.ValidatorSet
+	AcceptCandidate func(core.Block) error
 	OnConsensusCommit func(consensus.Action) error
 	ProcessCommitCertificate func(consensus.CommitCertificate) error
 	ProcessVoteEvidence func(consensus.EquivocationEvidence) error
@@ -37,7 +40,9 @@ func NewValidatorService(cfg ValidatorServiceConfig) (*Service,error) {
 	if _,ok:=cfg.Validators.Validator(publicKey);!ok { return nil,errors.New("driver key is not in the configured validator set") }
 	return NewService(ServiceConfig{
 		Node:cfg.Node,
+		Pool:cfg.Pool,
 		Validators:cfg.Validators,
+		AcceptCandidate:cfg.AcceptCandidate,
 		ProcessProposal:func(proposal consensus.Proposal)(*consensus.Vote,error){
 			vote,err:=cfg.Driver.HandleProposal(proposal)
 			if err!=nil{return nil,err}
@@ -58,7 +63,10 @@ func NewValidatorService(cfg ValidatorServiceConfig) (*Service,error) {
 			if certificate.Height!=height || certificate.BlockHash!=blockHash { return consensus.CommitCertificate{},consensus.ErrInvalidCommitCertificate }
 			return certificate,nil
 		},
-		ProcessCommitCertificate:cfg.ProcessCommitCertificate,
+		ProcessCommitCertificate:func(certificate consensus.CommitCertificate) error {
+			if cfg.ProcessCommitCertificate!=nil{return cfg.ProcessCommitCertificate(certificate)}
+			return cfg.Driver.AcceptCommitCertificate(certificate)
+		},
 		ProcessVoteEvidence:cfg.ProcessVoteEvidence,
 		ProcessProposalEvidence:cfg.ProcessProposalEvidence,
 		ProcessTimeoutEvidence:cfg.ProcessTimeoutEvidence,

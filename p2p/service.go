@@ -28,6 +28,7 @@ const (
 	MessageValidatorTransitionRequest = "validator_transition_request"
 	MessageValidatorTransitionBatch = "validator_transition_batch"
 	MessageValidatorTransitionAck = "validator_transition_ack"
+	MessageCandidateBlock = "consensus_candidate_block"
 	maxValidatorTransitionBatch = 100
 	maxSyncBatch = 100
 	defaultSeenLimit = 10000
@@ -46,6 +47,8 @@ type ServiceConfig struct {
 	Validators *consensus.ValidatorSet
 	ValidateTransaction func(core.Transaction) error
 	AcceptBlock func(core.Block) error
+	// AcceptCandidate validates and stages a candidate without mutating canonical state.
+	AcceptCandidate func(core.Block) error
 	HandleVote func(consensus.Vote) error
 	HandleProposal func(consensus.Proposal) error
 	// ProcessProposal and ProcessVote connect a local validator driver to the
@@ -240,7 +243,7 @@ func payloadID(kind string, raw json.RawMessage) string {
 }
 
 func (s *Service) handle(m Message) {
-	if m.Type==MessageTransaction || m.Type==MessageBlock || m.Type==MessageProposal || m.Type==MessageVote || m.Type==MessageTimeout || m.Type==MessageTimeoutEvidence || m.Type==MessageProposalEvidence || m.Type==MessageVoteEvidence || m.Type==MessageCommitCertificate {
+	if m.Type==MessageTransaction || m.Type==MessageBlock || m.Type==MessageCandidateBlock || m.Type==MessageProposal || m.Type==MessageVote || m.Type==MessageTimeout || m.Type==MessageTimeoutEvidence || m.Type==MessageProposalEvidence || m.Type==MessageVoteEvidence || m.Type==MessageCommitCertificate {
 		id:=payloadID(m.Type,m.Payload)
 		if !s.remember(id) { return }
 	}
@@ -250,6 +253,11 @@ func (s *Service) handle(m Message) {
 		if json.Unmarshal(m.Payload,&tx)!=nil || tx.Verify()!=nil { return }
 		if s.cfg.Pool!=nil { if s.cfg.Pool.Add(tx)!=nil { return } } else if s.cfg.ValidateTransaction!=nil && s.cfg.ValidateTransaction(tx)!=nil { return }
 		_ = s.cfg.Node.Broadcast(m.Type,tx)
+	case MessageCandidateBlock:
+		var block core.Block
+		if json.Unmarshal(m.Payload,&block)!=nil || !block.VerifyHash() || s.cfg.AcceptCandidate==nil { return }
+		if s.cfg.AcceptCandidate(block)!=nil { return }
+		_ = s.cfg.Node.Broadcast(m.Type,block)
 	case MessageBlock:
 		var block core.Block
 		if json.Unmarshal(m.Payload,&block)!=nil || !block.VerifyHash() || s.cfg.AcceptBlock==nil { return }
@@ -474,6 +482,14 @@ func (s *Service) BroadcastTransaction(tx core.Transaction) error {
 	id:=payloadID(MessageTransaction,mustJSON(tx))
 	if !s.remember(id){return ErrDuplicateMessage}
 	return s.cfg.Node.BroadcastTransaction(tx)
+}
+
+func (s *Service) BroadcastCandidateBlock(block core.Block) error {
+	if !block.VerifyHash() { return core.ErrInvalidBlock }
+	if len(mustJSON(block)) > maxFrameBytes-(64<<10) { return ErrInvalidPayload }
+	id:=payloadID(MessageCandidateBlock,mustJSON(block))
+	if !s.remember(id) { return ErrDuplicateMessage }
+	return s.cfg.Node.Broadcast(MessageCandidateBlock,block)
 }
 
 func (s *Service) BroadcastBlock(block core.Block) error {

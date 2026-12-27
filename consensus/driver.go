@@ -181,6 +181,39 @@ func (d *Driver) OpenNextHeight(cfg DriverConfig,header core.BlockHeader,transit
 	return OpenDriver(cfg)
 }
 
+// AcceptCommitCertificate durably imports a quorum certificate received from
+// another authenticated validator. It never creates signatures.
+func (d *Driver) AcceptCommitCertificate(certificate CommitCertificate) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if certificate.ChainID != d.chainID || certificate.Height != d.height || certificate.Verify(d.set) != nil {
+		return ErrInvalidCommitCertificate
+	}
+	return d.engine.ApplyCommitCertificate(certificate)
+}
+
+// ProposalContext returns the timeout-certificate lock proof required for a
+// safe proposal in the current round. A nil lock is represented by validRound -1.
+func (d *Driver) ProposalContext() (int64, []Vote, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	snapshot := d.engine.Snapshot()
+	if snapshot.Round == 0 { return -1, nil, nil }
+	certificate, ok := d.engine.TimeoutCertificate(snapshot.Round-1)
+	if !ok { return -1, nil, ErrInvalidProposal }
+	hash, round, err := certificate.HighestLock()
+	if err != nil { return -1, nil, err }
+	if round < 0 { return -1, nil, nil }
+	for _, message := range certificate.Messages {
+		if message.LockedRound == round && message.LockedHash == hash {
+			proof := make([]Vote, len(message.LockProof))
+			for i, vote := range message.LockProof { proof[i] = cloneVote(vote) }
+			return round, proof, nil
+		}
+	}
+	return -1, nil, ErrInvalidTimeout
+}
+
 // CommitCertificate returns the durable signed precommit quorum for the
 // block this driver committed, suitable for independent light-client checks.
 func (d *Driver) CommitCertificate() (CommitCertificate,error) {
@@ -272,6 +305,14 @@ func (d *Driver) HandleTimeout(m TimeoutMessage) (TimeoutCertificate, bool, erro
 }
 
  
+// TimeoutCertificate returns the durable quorum proof that advanced the
+// specified round. Proposers use its highest lock proof in later-round proposals.
+func (d *Driver) TimeoutCertificate(round uint64) (TimeoutCertificate, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.engine.TimeoutCertificate(round)
+}
+
 // TimeoutEvidence exposes defensive copies of the durable timeout equivocation
 // records for operator reporting and network evidence propagation.
 func (d *Driver) TimeoutEvidence() []TimeoutEquivocationEvidence {
