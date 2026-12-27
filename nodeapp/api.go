@@ -290,6 +290,13 @@ func (a *APIServer) handler() http.Handler {
 		if err:=a.runtime.Service.SyncWithPeers();err!=nil{http.Error(w,err.Error(),http.StatusConflict);return}
 		writeJSON(w,map[string]string{"status":"sync_requested"})
 	})
+	mux.HandleFunc("/propose",func(w http.ResponseWriter,r *http.Request){
+		if r.Method!="POST"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+		if !a.runtime.Config.ValidatorEnabled{http.Error(w,"validator mode is disabled",http.StatusForbidden);return}
+		block,err:=a.runtime.ProposePendingBlock()
+		if err!=nil{http.Error(w,err.Error(),http.StatusConflict);return}
+		writeJSON(w,map[string]any{"height":block.Height,"hash":block.Hash,"transactions":len(block.Transactions),"status":"proposal_broadcast"})
+	})
 	mux.HandleFunc("/produce",func(w http.ResponseWriter,r *http.Request){
 		if r.Method!="POST"{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
 		if !a.runtime.Config.DevMode{http.Error(w,"manual block production is disabled",http.StatusForbidden);return}
