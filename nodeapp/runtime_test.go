@@ -6,8 +6,10 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -118,4 +120,39 @@ func TestRuntimeMempoolAcceptsSignedDoubleSignEvidence(t *testing.T){
 	if err:=tx.SignDoubleSignReportForChain(reporterKey,cfg.ChainID,evidence,1000,0);err!=nil{t.Fatal(err)}
 	if err:=runtime.Pool.Add(tx);err!=nil{t.Fatalf("runtime mempool rejected evidence report: %v",err)}
 	if runtime.Pool.Len()!=1{t.Fatalf("expected one pending evidence transaction, got %d",runtime.Pool.Len())}
+}
+
+func TestReadNodeKeyRejectsPermissiveAndNonRegularFiles(t *testing.T) {
+	dir:=t.TempDir()
+	path:=filepath.Join(dir,"node.key")
+	_,privateKey,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	if err=os.WriteFile(path,[]byte(hex.EncodeToString(privateKey)),0600);err!=nil{t.Fatal(err)}
+	if _,err=readNodeKey(path);err!=nil{t.Fatalf("secure key rejected: %v",err)}
+	if err=os.Chmod(path,0644);err!=nil{t.Fatal(err)}
+	if _,err=readNodeKey(path);!errors.Is(err,ErrInsecureNodeKey){t.Fatalf("permissive key accepted: %v",err)}
+	if err=os.Remove(path);err!=nil{t.Fatal(err)}
+	if err=os.Mkdir(path,0700);err!=nil{t.Fatal(err)}
+	if _,err=readNodeKey(path);!errors.Is(err,ErrInsecureNodeKey){t.Fatalf("directory accepted as key: %v",err)}
+}
+
+func TestRuntimeValidatorModeRequiresGenesisMembershipAndMatchingTransportKey(t *testing.T) {
+	pub,privateKey,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	cfg:=Config{
+		ChainID:"runtime-validator-identity",
+		DataDir:filepath.Join(t.TempDir(),"validator"),
+		ListenAddress:"127.0.0.1:0",
+		APIAddress:"127.0.0.1:0",
+		PoolCapacity:10,
+		GenesisAllocations:map[string]uint64{},
+		GenesisValidators:[]GenesisValidatorConfig{{PublicKey:hex.EncodeToString(pub),Power:1}},
+		ValidatorEnabled:true,
+	}
+	path:=filepath.Join(cfg.DataDir,"genesis.json")
+	if err=Init(path,cfg);err!=nil{t.Fatal(err)}
+	cfg,err=Load(path);if err!=nil{t.Fatal(err)}
+	if _,err=Open(cfg);!errors.Is(err,consensus.ErrNotValidator){t.Fatalf("validator accepted unrelated transport identity: %v",err)}
+	if err=os.WriteFile(filepath.Join(cfg.DataDir,"node.key"),[]byte(hex.EncodeToString(privateKey)),0600);err!=nil{t.Fatal(err)}
+	runtime,err:=Open(cfg);if err!=nil{t.Fatalf("matching validator identity rejected: %v",err)}
+	if runtime.Node.ID()!=hex.EncodeToString(pub){t.Fatal("transport identity does not match configured validator")}
+	if err=runtime.Close();err!=nil{t.Fatal(err)}
 }
