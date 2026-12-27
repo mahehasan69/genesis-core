@@ -138,3 +138,23 @@ func (s *CandidateStore) Remove(chainID string,height uint64,hash string) bool {
 }
 func (s *CandidateStore) Len()int{if s==nil{return 0};s.mu.RLock();defer s.mu.RUnlock();return len(s.items)}
 func (s *CandidateStore) Bytes()int{if s==nil{return 0};s.mu.RLock();defer s.mu.RUnlock();return s.bytes}
+
+type Candidate struct { ChainID string; Block core.Block }
+
+// List returns defensive copies of every staged candidate for startup recovery.
+func (s *CandidateStore) List() []Candidate {
+	if s==nil{return nil}
+	s.mu.RLock()
+	out:=make([]Candidate,0,len(s.items))
+	for key,item:=range s.items{
+		block,_,err:=cloneCandidate(item.block)
+		if err==nil{out=append(out,Candidate{ChainID:key.chainID,Block:block})}
+	}
+	s.mu.RUnlock()
+	sort.Slice(out,func(i,j int)bool{
+		if out[i].ChainID!=out[j].ChainID{return out[i].ChainID<out[j].ChainID}
+		if out[i].Block.Height!=out[j].Block.Height{return out[i].Block.Height<out[j].Block.Height}
+		return out[i].Block.Hash<out[j].Block.Hash
+	})
+	return out
+}
