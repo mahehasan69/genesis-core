@@ -33,6 +33,7 @@ type Config struct {
 	GenesisAllocations map[string]uint64 `json:"genesis_allocations"`
 	PoolCapacity int `json:"pool_capacity"`
 	DevMode bool `json:"dev_mode"`
+	ValidatorEnabled bool `json:"validator_enabled,omitempty"`
 	EconomicPolicy economics.Policy `json:"economic_policy,omitempty"`
 }
 
