@@ -305,6 +305,14 @@ func (d *Driver) HandleTimeout(m TimeoutMessage) (TimeoutCertificate, bool, erro
 }
 
  
+// TimeoutCertificate returns the durable quorum proof that advanced the
+// specified round. Proposers use its highest lock proof in later-round proposals.
+func (d *Driver) TimeoutCertificate(round uint64) (TimeoutCertificate, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.engine.TimeoutCertificate(round)
+}
+
 // TimeoutEvidence exposes defensive copies of the durable timeout equivocation
 // records for operator reporting and network evidence propagation.
 func (d *Driver) TimeoutEvidence() []TimeoutEquivocationEvidence {
