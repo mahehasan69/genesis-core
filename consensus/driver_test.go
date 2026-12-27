@@ -313,7 +313,7 @@ func TestDriverImportsAndRecoversVerifiedCommitCertificate(t *testing.T) {
 	if err=driver.Close();err!=nil{t.Fatal(err)}
 	reopened,err:=OpenDriver(cfg);if err!=nil{t.Fatal(err)}
 	defer reopened.Close()
-	if got:=reopened.Snapshot();got.CommittedHash!=blockHash||got.LockedRound!=2{t.Fatalf("imported finality did not survive restart: %+v",got)}
+	if got:=reopened.Snapshot();got.CommittedHash!=blockHash||got.LockedHash!=blockHash{t.Fatalf("imported finality did not survive restart: %+v",got)}
 	restored,err:=reopened.CommitCertificate();if err!=nil{t.Fatal(err)}
 	if restored.BlockHash!=blockHash||restored.Round!=2{t.Fatalf("wrong recovered certificate: %+v",restored)}
 }
