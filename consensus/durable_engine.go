@@ -366,9 +366,8 @@ func (d *DurableRoundEngine) ApplyCommitCertificate(cert CommitCertificate) erro
 		return ErrCommitMismatch
 	}
 	next := cloneRoundEngine(d.engine)
-	next.round = max(next.round, cert.Round)
 	next.lockedHash = cert.BlockHash
-	next.lockedRound = cert.Round
+	next.lockedRound = next.round
 	for _, vote := range cert.Votes {
 		key := voteKey(vote)
 		if previous, exists := next.seen[key]; exists && previous.BlockHash != vote.BlockHash {
