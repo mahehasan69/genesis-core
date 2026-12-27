@@ -59,6 +59,10 @@ func Open(cfg Config) (*Runtime,error) {
 	validatorSet, validatorErr := cfg.InitialValidatorSet()
 	if validatorErr != nil { return nil,ErrInvalidConfig }
 	key,err:=readNodeKey(filepath.Join(cfg.DataDir,"node.key"));if err!=nil{return nil,err}
+	if cfg.ValidatorEnabled {
+		if validatorSet==nil { return nil,consensus.ErrNotValidator }
+		if _,ok:=validatorSet.Validator(key.Public().(ed25519.PublicKey));!ok { return nil,consensus.ErrNotValidator }
+	}
 	economicPolicy:=cfg.EconomicPolicy
 	if economicPolicy.MaxValidators==0{economicPolicy=economics.NoIssuancePolicy()}
 	initialValidators:=make([]core.GenesisValidator,0)
