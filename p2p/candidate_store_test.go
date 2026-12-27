@@ -2,6 +2,7 @@ package p2p
 
 import (
 	"testing"
+	"path/filepath"
 
 	"github.com/mahehasan69/genesis-core/core"
 )
@@ -28,4 +29,18 @@ func TestCandidateStoreRejectsInvalidCandidateAndValidationFailure(t *testing.T)
 	block.Hash="bad"
 	if err=store.Add("chain",block,func(core.Block)error{return nil});err!=ErrInvalidCandidate{t.Fatalf("expected invalid candidate error, got %v",err)}
 	if store.Len()!=0{t.Fatal("invalid candidate was staged")}
+}
+
+func TestPersistentCandidateStoreRecoversCandidateAfterRestart(t *testing.T) {
+	path:=filepath.Join(t.TempDir(),"candidates.json")
+	opts:=CandidateStoreOptions{MaxCandidates:4,MaxBytes:1<<20,MaxBlockBytes:1<<19}
+	store,err:=OpenCandidateStore(path,opts);if err!=nil{t.Fatal(err)}
+	block:=core.NewBlock(1,"parent",nil)
+	if err=store.Add("persistent-chain",block,func(core.Block)error{return nil});err!=nil{t.Fatal(err)}
+	reopened,err:=OpenCandidateStore(path,opts);if err!=nil{t.Fatal(err)}
+	got,err:=reopened.Get("persistent-chain",1,block.Hash);if err!=nil{t.Fatal(err)}
+	if got.Hash!=block.Hash||reopened.Len()!=1{t.Fatal("candidate was not recovered exactly")}
+	if !reopened.Remove("persistent-chain",1,block.Hash){t.Fatal("failed to persist candidate removal")}
+	again,err:=OpenCandidateStore(path,opts);if err!=nil{t.Fatal(err)}
+	if again.Len()!=0{t.Fatal("removed candidate reappeared after restart")}
 }
