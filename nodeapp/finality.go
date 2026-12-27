@@ -27,6 +27,12 @@ func persistCommitCertificate(dir string,certificate consensus.CommitCertificate
 	data,err:=json.Marshal(certificateEnvelope{Payload:payload,SHA256:hex.EncodeToString(sum[:])});if err!=nil{return err}
 	if err=os.MkdirAll(dir,0700);err!=nil{return err}
 	path:=certificatePath(dir,certificate.Height)
+	if existing,readErr:=loadCommitCertificate(dir,certificate.Height);readErr==nil {
+		if existing.ChainID!=certificate.ChainID||existing.BlockHash!=certificate.BlockHash||existing.ValidatorSetFingerprint!=certificate.ValidatorSetFingerprint {
+			return consensus.ErrCommitMismatch
+		}
+		return nil
+	} else if !errors.Is(readErr,os.ErrNotExist) { return readErr }
 	tmp,err:=os.CreateTemp(dir,".genesis-finality-*");if err!=nil{return err}
 	name:=tmp.Name();defer os.Remove(name)
 	if err=tmp.Chmod(0600);err!=nil{_ = tmp.Close();return err}
