@@ -34,6 +34,7 @@ type Config struct {
 	PoolCapacity int `json:"pool_capacity"`
 	DevMode bool `json:"dev_mode"`
 	ValidatorEnabled bool `json:"validator_enabled,omitempty"`
+	RoundTimeoutMS int `json:"round_timeout_ms,omitempty"`
 	EconomicPolicy economics.Policy `json:"economic_policy,omitempty"`
 }
 
@@ -82,7 +83,7 @@ func DefaultConfig(dataDir string) Config {
 // Init creates a node identity and an explicit configuration. Genesis account
 // allocations are supplied by the operator so every node can share one genesis.
 func Init(configPath string, cfg Config) error {
-	if cfg.ChainID=="" || cfg.DataDir=="" || configPath=="" { return ErrInvalidConfig }
+	if cfg.ChainID=="" || cfg.DataDir=="" || configPath=="" || (cfg.RoundTimeoutMS!=0 && (cfg.RoundTimeoutMS<100 || cfg.RoundTimeoutMS>300000)) { return ErrInvalidConfig }
 	if cfg.GenesisAllocations == nil { cfg.GenesisAllocations = map[string]uint64{} }
 	if cfg.EconomicPolicy.MaxValidators==0 { cfg.EconomicPolicy=economics.NoIssuancePolicy() }
 	if _,policyErr:=core.NewLedgerForChainWithEconomicPolicy(cfg.ChainID,cfg.GenesisAllocations,cfg.EconomicPolicy);policyErr!=nil{return policyErr}
@@ -111,7 +112,7 @@ func Load(configPath string) (Config,error) {
 	data,err:=os.ReadFile(configPath);if err!=nil{return Config{},err}
 	var cfg Config
 	if err=json.Unmarshal(data,&cfg);err!=nil{return Config{},err}
-	if cfg.ChainID=="" || cfg.GenesisHash=="" || cfg.DataDir=="" || cfg.ListenAddress=="" || cfg.APIAddress=="" || cfg.PoolCapacity<=0 {return Config{},ErrInvalidConfig}
+	if cfg.ChainID=="" || cfg.GenesisHash=="" || cfg.DataDir=="" || cfg.ListenAddress=="" || cfg.APIAddress=="" || cfg.PoolCapacity<=0 || (cfg.RoundTimeoutMS!=0 && (cfg.RoundTimeoutMS<100 || cfg.RoundTimeoutMS>300000)) {return Config{},ErrInvalidConfig}
 	genesisHash, hashErr := calculateConfigGenesisHash(cfg)
 	if hashErr != nil || genesisHash != cfg.GenesisHash { return Config{},ErrInvalidConfig }
 	return cfg,nil

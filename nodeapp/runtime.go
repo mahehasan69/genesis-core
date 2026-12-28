@@ -37,6 +37,7 @@ type Runtime struct {
 	closeErr error
 	cancel context.CancelFunc
 	maintenance sync.WaitGroup
+	consensusRoundTimeout time.Duration
 }
 
 var ErrInsecureNodeKey = errors.New("node.key must be a regular file accessible only by its owner")
@@ -77,7 +78,9 @@ func Open(cfg Config) (*Runtime,error) {
 	node,err:=p2p.NewNodeWithGenesis(cfg.ChainID,cfg.GenesisHash,key,nil);if err!=nil{return failLedger(err)}
 	candidates,err:=p2p.OpenCandidateStore(filepath.Join(cfg.DataDir,"consensus","candidates.json"),p2p.DefaultCandidateStoreOptions())
 	if err!=nil{_ = node.Close();return failLedger(err)}
-	runtime:=&Runtime{Config:cfg,Node:node,Ledger:ledger,Pool:pool,Economics:economicStore,ValidatorSet:validatorSet,Candidates:candidates,ProducerPublicKey:append([]byte(nil),key.Public().(ed25519.PublicKey)...),finalityDir:filepath.Join(cfg.DataDir,"finality")}
+	roundTimeout:=5*time.Second
+	if cfg.RoundTimeoutMS>0{roundTimeout=time.Duration(cfg.RoundTimeoutMS)*time.Millisecond}
+	runtime:=&Runtime{Config:cfg,Node:node,Ledger:ledger,Pool:pool,Economics:economicStore,ValidatorSet:validatorSet,Candidates:candidates,ProducerPublicKey:append([]byte(nil),key.Public().(ed25519.PublicKey)...),finalityDir:filepath.Join(cfg.DataDir,"finality"),consensusRoundTimeout:roundTimeout}
 	if err=runtime.recoverFinality();err!=nil{_ = node.Close();return failLedger(err)}
 	if cfg.ValidatorEnabled {
 		consensusDir:=filepath.Join(cfg.DataDir,"consensus")
@@ -245,7 +248,52 @@ func (r *Runtime) Start(ctx context.Context) error {
 	maintenanceCtx,cancel:=context.WithCancel(ctx);r.cancel=cancel
 	r.maintenance.Add(1)
 	go func(){defer r.maintenance.Done();_ = r.Service.RunPeerMaintenance(maintenanceCtx,r.Config.Seeds,5*time.Second,30*time.Second)}()
+	if r.Config.ValidatorEnabled {
+		r.maintenance.Add(1)
+		go func(){defer r.maintenance.Done();r.runConsensusRounds(maintenanceCtx)}()
+	}
 	return nil
+}
+
+// runConsensusRounds drives proposer attempts and signed timeout progression.
+// The durable Driver remains the authority for round changes and signer safety;
+// this loop only schedules one proposal attempt and one timeout per observed round.
+func (r *Runtime) runConsensusRounds(ctx context.Context) {
+	interval:=r.consensusRoundTimeout/10
+	if interval<25*time.Millisecond{interval=25*time.Millisecond}
+	ticker:=time.NewTicker(interval)
+	defer ticker.Stop()
+	observedRound:=uint64(^uint64(0))
+	var roundStarted time.Time
+	proposalAttempted:=false
+	timeoutAttempted:=false
+	for {
+		select {
+		case <-ctx.Done(): return
+		case <-ticker.C:
+		}
+		if r.Driver==nil||r.Service==nil{return}
+		snapshot:=r.Driver.Snapshot()
+		if snapshot.CommittedHash!=""{return}
+		if snapshot.Round!=observedRound {
+			observedRound=snapshot.Round
+			roundStarted=time.Now()
+			proposalAttempted=false
+			timeoutAttempted=false
+		}
+		if !proposalAttempted {
+			proposer:=r.ValidatorSet.Proposer(r.Ledger.Height()+1,snapshot.Round)
+			if string(proposer.PublicKey)==string(r.ProducerPublicKey) {
+				proposalAttempted=true
+				_,_ = r.ProposePendingBlock()
+			}
+		}
+		if !timeoutAttempted&&time.Since(roundStarted)>=r.consensusRoundTimeout {
+			timeoutAttempted=true
+			message,_,_,err:=r.Driver.Timeout()
+			if err==nil{_ = r.Service.BroadcastTimeout(message)}
+		}
+	}
 }
 
 func (r *Runtime) Close() error {

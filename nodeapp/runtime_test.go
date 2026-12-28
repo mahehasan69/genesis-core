@@ -268,3 +268,53 @@ func TestValidatorRuntimeRecoversCertificateFirstCommitAfterCrash(t *testing.T) 
 	if recovered.Candidates.Len()!=0{t.Fatal("recovery retained already committed candidate")}
 	if recovered.Driver==nil||recovered.Driver.Snapshot().Height!=2{t.Fatal("validator did not open the next height after recovery")}
 }
+
+func TestValidatorRuntimeAutomaticallyTimesOutAndRotatesProposer(t *testing.T) {
+	const count=4
+	keys:=make([]ed25519.PrivateKey,count)
+	validators:=make([]consensus.Validator,count)
+	declarations:=make([]GenesisValidatorConfig,count)
+	for i:=0;i<count;i++ {
+		pub,priv,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+		keys[i]=priv
+		validators[i]=consensus.Validator{PublicKey:pub,Power:1}
+		declarations[i]=GenesisValidatorConfig{PublicKey:hex.EncodeToString(pub),Power:1}
+	}
+	set,err:=consensus.NewValidatorSet(validators);if err!=nil{t.Fatal(err)}
+	ctx,cancel:=context.WithCancel(context.Background());defer cancel()
+	runtimes:=make([]*Runtime,count)
+	for i:=0;i<count;i++ {
+		cfg:=Config{ChainID:"automatic-round-scheduler",DataDir:filepath.Join(t.TempDir(),fmt.Sprintf("validator-%d",i)),ListenAddress:"127.0.0.1:0",APIAddress:"127.0.0.1:0",PoolCapacity:100,GenesisAllocations:map[string]uint64{},GenesisValidators:declarations,ValidatorEnabled:true,RoundTimeoutMS:1000}
+		configPath:=filepath.Join(cfg.DataDir,"genesis.json")
+		if err=Init(configPath,cfg);err!=nil{t.Fatal(err)}
+		cfg,err=Load(configPath);if err!=nil{t.Fatal(err)}
+		if err=os.WriteFile(filepath.Join(cfg.DataDir,"node.key"),[]byte(hex.EncodeToString(keys[i])),0600);err!=nil{t.Fatal(err)}
+		if err=os.Chmod(filepath.Join(cfg.DataDir,"node.key"),0600);err!=nil{t.Fatal(err)}
+		runtimes[i],err=Open(cfg);if err!=nil{t.Fatal(err)}
+	}
+	defer func(){for _,runtime:=range runtimes{_ = runtime.Close()}}()
+	initialProposer:=set.Proposer(1,0)
+	offline:=-1
+	for i,key:=range keys{if string(key.Public().(ed25519.PublicKey))==string(initialProposer.PublicKey){offline=i;break}}
+	if offline<0{t.Fatal("initial proposer not found")}
+	// Keep the round-zero proposer offline. The remaining three validators
+	// must independently time out, advance to round one, and elect a new proposer.
+	active:=make([]*Runtime,0,count-1)
+	for i,runtime:=range runtimes{if i==offline{continue};if err=runtime.Start(ctx);err!=nil{t.Fatal(err)};active=append(active,runtime)}
+	for i:=0;i<len(active);i++{for j:=i+1;j<len(active);j++{if err=active[i].Node.Connect(active[j].Node.Addr());err!=nil{t.Fatal(err)}}}
+	waitUntil(t,"three-validator mesh",func()bool{for _,runtime:=range active{if runtime.Node.PeerCount()!=2{return false}};return true})
+	waitUntil(t,"automatic timeout quorum advances round",func()bool{for _,runtime:=range active{if runtime.Driver.Snapshot().Round<1{return false}};return true})
+	waitUntil(t,"rotated proposer commits without manual API call",func()bool{for _,runtime:=range active{if runtime.Ledger.Height()!=1{return false}};return true})
+	block,err:=active[0].Ledger.BlockByHeight(1);if err!=nil{t.Fatal(err)}
+	for i,runtime:=range active {
+		committed,readErr:=runtime.Ledger.BlockByHeight(1);if readErr!=nil||committed.Hash!=block.Hash{t.Fatalf("active validator %d did not converge on same block",i)}
+		if runtime.Driver.Snapshot().Round<1{t.Fatalf("active validator %d lost round advancement",i)}
+	}
+}
+
+func TestRoundTimeoutConfigurationBounds(t *testing.T) {
+	for _,value:=range []int{1,99,300001} {
+		cfg:=DefaultConfig(t.TempDir());cfg.RoundTimeoutMS=value
+		if err:=Init(filepath.Join(cfg.DataDir,"genesis.json"),cfg);!errors.Is(err,ErrInvalidConfig){t.Fatalf("timeout %d accepted: %v",value,err)}
+	}
+}
