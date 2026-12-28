@@ -83,12 +83,14 @@ func mustCloneValidatorSet(set *ValidatorSet) *ValidatorSet {
 
 func cloneValidatorSetHistoryRecord(record ValidatorSetHistoryRecord) ValidatorSetHistoryRecord {
 	record.Header.ProducerPublicKey = append([]byte(nil), record.Header.ProducerPublicKey...)
-	record.Transition.Validators = make([]Validator, len(record.Transition.Validators))
-	for i, validator := range record.Transition.Validators {
+	validators := record.Transition.Validators
+	record.Transition.Validators = make([]Validator, len(validators))
+	for i, validator := range validators {
 		record.Transition.Validators[i] = Validator{PublicKey:append([]byte(nil), validator.PublicKey...), Power:validator.Power}
 	}
-	record.Certificate.Votes = make([]Vote, len(record.Certificate.Votes))
-	for i, vote := range record.Certificate.Votes { record.Certificate.Votes[i] = cloneCertificateVote(vote) }
+	votes := record.Certificate.Votes
+	record.Certificate.Votes = make([]Vote, len(votes))
+	for i, vote := range votes { record.Certificate.Votes[i] = cloneCertificateVote(vote) }
 	return record
 }
 
@@ -172,6 +174,9 @@ func (h *ValidatorSetHistory) Append(record ValidatorSetHistoryRecord) error {
 	h.records = append(h.records, record)
 	if err = h.persistLocked(); err != nil {
 		h.records = h.records[:len(h.records)-1]
+		// A failed fsync after rename can leave disk state uncertain. Require
+		// reopen/recovery rather than accepting another transition in memory.
+		h.closed = true
 		return err
 	}
 	h.active = next
@@ -196,7 +201,9 @@ func (h *ValidatorSetHistory) SetForHeight(height uint64) (*ValidatorSet, error)
 	set := h.initial
 	for _, record := range h.records {
 		if record.Transition.ActivationHeight > height { break }
-		set, _ = NewValidatorSet(record.Transition.Validators)
+		var err error
+		set, err = NewValidatorSet(record.Transition.Validators)
+		if err != nil { return nil, ErrValidatorSetHistory }
 	}
 	return mustCloneValidatorSet(set), nil
 }
