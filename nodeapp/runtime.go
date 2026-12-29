@@ -25,6 +25,7 @@ type Runtime struct {
 	Driver *consensus.Driver
 	Ledger *core.BoltLedger
 	ValidatorSet *consensus.ValidatorSet
+	NextValidatorSet *consensus.ValidatorSet
 	ValidatorHistory *consensus.ValidatorSetHistory
 	Pool *mempool.Pool
 	Economics *economics.Store
@@ -88,6 +89,7 @@ func Open(cfg Config) (*Runtime,error) {
 		runtime.ValidatorHistory = history
 	}
 	if err=runtime.recoverFinality();err!=nil{if runtime.ValidatorHistory != nil { _ = runtime.ValidatorHistory.Close() }; _ = node.Close();return failLedger(err)}
+	if err=runtime.refreshNextValidatorSet();err!=nil{if runtime.ValidatorHistory != nil { _ = runtime.ValidatorHistory.Close() }; _ = node.Close();return failLedger(err)}
 	if cfg.ValidatorEnabled {
 		consensusDir:=filepath.Join(cfg.DataDir,"consensus")
 		if err=os.MkdirAll(consensusDir,0700);err!=nil{_ = node.Close();return failLedger(err)}
@@ -199,10 +201,27 @@ func _removeCandidate(store *p2p.CandidateStore,candidate p2p.Candidate)bool{
 // state. It archives the verified quorum certificate before applying the
 // already-staged, execution-validated block; startup recovery completes a
 // crash between those durable writes.
+func (r *Runtime) validatorSetForHeight(height uint64) (*consensus.ValidatorSet,error) {
+	if r.ValidatorHistory != nil { return r.ValidatorHistory.SetForHeight(height) }
+	if r.ValidatorSet == nil || height == 0 { return nil, consensus.ErrUnknownValidator }
+	return r.ValidatorSet, nil
+}
+
+// refreshNextValidatorSet selects the set scheduled for the next uncommitted
+// height. A transition in block H therefore cannot affect H's certificate.
+func (r *Runtime) refreshNextValidatorSet() error {
+	if r.ValidatorSet == nil { r.NextValidatorSet = nil; return nil }
+	set, err := r.validatorSetForHeight(r.Ledger.Height()+1)
+	if err != nil { return err }
+	r.NextValidatorSet = set
+	return nil
+}
+
 func (r *Runtime) commitCertifiedBlock(certificate consensus.CommitCertificate) error {
 	r.commitMu.Lock()
 	defer r.commitMu.Unlock()
-	if r.ValidatorSet==nil||certificate.ChainID!=r.Config.ChainID||certificate.Verify(r.ValidatorSet)!=nil{return consensus.ErrInvalidCommitCertificate}
+	set, setErr := r.validatorSetForHeight(certificate.Height)
+	if setErr != nil || set == nil || certificate.ChainID!=r.Config.ChainID||certificate.Verify(set)!=nil{return consensus.ErrInvalidCommitCertificate}
 	height:=r.Ledger.Height()
 	if certificate.Height==height {
 		if r.Driver!=nil { if err:=r.Driver.AcceptCommitCertificate(certificate);err!=nil{return err} }
@@ -223,6 +242,7 @@ func (r *Runtime) commitCertifiedBlock(certificate consensus.CommitCertificate) 
 	if r.Driver!=nil { if err=r.Driver.AcceptCommitCertificate(certificate);err!=nil{return err} }
 	if err=persistCommitCertificate(r.finalityDir,certificate);err!=nil{return err}
 	if err=r.Ledger.ApplyBlock(block);err!=nil{return err}
+	if err=r.refreshNextValidatorSet();err!=nil{return err}
 	if err=r.Pool.RemoveIncluded(block);err!=nil{return err}
 	if !_removeCandidate(r.Candidates,p2p.Candidate{ChainID:r.Config.ChainID,Block:block}){return errors.New("block committed but candidate cleanup was not durable")}
 	return nil
