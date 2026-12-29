@@ -160,10 +160,9 @@ func (d *Driver) HandleVote(v Vote) (*Vote, Action, error) {
 	return nil, Action{}, nil
 }
 
-// OpenNextHeight opens a fresh durable driver under an authenticated next
-// validator set. It requires the current driver to have committed and the
-// canonical ledger tip to match that decision. The caller supplies a distinct
-// engine path and the new validator's key/journal path.
+// OpenNextHeight opens a fresh durable driver under the validator set proven
+// by the committed transition. The caller may omit cfg.ValidatorSet: the
+// authenticated transition, not caller configuration, is authoritative.
 func (d *Driver) OpenNextHeight(cfg DriverConfig,header core.BlockHeader,transition ValidatorSetTransition,certificate CommitCertificate,canonicalHeight uint64,canonicalHash string)(*Driver,error){
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -174,10 +173,12 @@ func (d *Driver) OpenNextHeight(cfg DriverConfig,header core.BlockHeader,transit
 	if err:=d.engine.ReconcileCommittedBlock(canonicalHeight,canonicalHash);err!=nil{return nil,err}
 	nextSet,err:=transition.Verify(header,certificate,d.chainID,d.set)
 	if err!=nil{return nil,err}
-	if cfg.ChainID!=d.chainID || cfg.Height!=transition.ActivationHeight || cfg.ValidatorSet==nil ||
-		cfg.ValidatorSet.Fingerprint()!=nextSet.Fingerprint() || cfg.EnginePath=="" || cfg.EnginePath==d.engine.path {
+	if cfg.ChainID!=d.chainID || cfg.Height!=transition.ActivationHeight ||
+		(cfg.ValidatorSet!=nil && cfg.ValidatorSet.Fingerprint()!=nextSet.Fingerprint()) ||
+		cfg.EnginePath=="" || cfg.EnginePath==d.engine.path {
 		return nil,ErrInvalidValidatorSetTransition
 	}
+	cfg.ValidatorSet=nextSet
 	return OpenDriver(cfg)
 }
 
@@ -223,7 +224,6 @@ func (d *Driver) CommitCertificate() (CommitCertificate,error) {
 }
 
 // Snapshot exposes a copy of the durable consensus safety summary.
-
 func (d *Driver) Reconcile(canonicalHeight uint64, canonicalHash string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -262,13 +262,11 @@ func (d *Driver) VoteEvidence() []EquivocationEvidence {
 	return out
 }
 
-
 func (d *Driver) Close() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.signer.Close()
 }
-
 
 // Timeout signs and durably records this validator's timeout for the current
 // round. The returned message should be broadcast to peers.
@@ -304,7 +302,6 @@ func (d *Driver) HandleTimeout(m TimeoutMessage) (TimeoutCertificate, bool, erro
 	return d.engine.AddTimeout(m)
 }
 
- 
 // TimeoutCertificate returns the durable quorum proof that advanced the
 // specified round. Proposers use its highest lock proof in later-round proposals.
 func (d *Driver) TimeoutCertificate(round uint64) (TimeoutCertificate, bool) {
