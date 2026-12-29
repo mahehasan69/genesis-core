@@ -125,10 +125,7 @@ func Open(cfg Config) (*Runtime,error) {
 				return runtime.commitCertifiedBlock(certificate)
 			},
 			ProcessCommitCertificate:func(certificate consensus.CommitCertificate)error{return runtime.commitCertifiedBlock(certificate)},
-			ValidatorSetForHeight:func(height uint64)(*consensus.ValidatorSet,error){
-				if height==0||height>ledger.Height()+1{return nil,consensus.ErrUnknownValidator}
-				return runtime.ValidatorHistory.SetForHeight(height)
-			},
+			ValidatorSetForHeight:runtime.validatorSetForHeight,
 			ProcessValidatorSetTransition:func(next *consensus.ValidatorSet, header core.BlockHeader, certificate consensus.CommitCertificate, transition consensus.ValidatorSetTransition) error {
 				if runtime.ValidatorHistory == nil || next == nil { return consensus.ErrInvalidValidatorSetTransition }
 				if err := runtime.ValidatorHistory.Append(consensus.ValidatorSetHistoryRecord{Header:header, Certificate:certificate, Transition:transition}); err != nil { return err }
