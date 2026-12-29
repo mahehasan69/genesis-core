@@ -56,6 +56,7 @@ type LedgerStore interface {
 	EconomicExecutionForTransactions([]Transaction,uint64)(string,economics.BalanceChanges,error)
 	ValidatorSetForTransactions([]Transaction,uint64)([]GenesisValidator,string,error)
 	StateRoot() string
+	PreviewStateRoot(Block) (string,error)
 	BlockByHeight(uint64) (Block,error)
 	BlocksRange(uint64,uint64) ([]Block,error)
 	TransactionByID(string) (Transaction,TransactionLocation,error)
@@ -423,6 +424,13 @@ func (p *BoltLedger) Height() uint64 {
 	if p.ledger==nil || len(p.ledger.blocks)==0{return 0}
 	return p.ledger.blocks[len(p.ledger.blocks)-1].Height
 }
+
+func (p *BoltLedger) PreviewStateRoot(block Block) (string,error) {
+	p.mu.Lock(); defer p.mu.Unlock()
+	if err:=p.available();err!=nil{return "",err}
+	return p.ledger.PreviewStateRoot(block)
+}
+
 func (p *BoltLedger) StateRoot() string {
 	p.mu.Lock();defer p.mu.Unlock()
 	if p.ledger==nil{return ""}
