@@ -80,6 +80,8 @@ type ServiceConfig struct {
 	LoadValidatorTransitionAcks func() ([]ValidatorTransitionAckRecord, error)
 	BlocksFrom func(uint64, int) ([]core.Block, error)
 	ApplySyncedBlock func(core.Block) error
+	RequireCertifiedSync bool
+	ApplyCertifiedBatch func([]CertifiedBlock) error
 	// SyncAnchor returns the next expected height and its parent hash before a batch is applied.
 	SyncAnchor func() (uint64, string, error)
 	Ledger core.LedgerStore
@@ -91,6 +93,15 @@ type SyncStatus struct {
 	Height uint64 `json:"height"`
 	TipHash string `json:"tip_hash"`
 	StateRoot string `json:"state_root"`
+}
+
+type CertifiedBlock struct {
+	Block core.Block `json:"block"`
+	Certificate consensus.CommitCertificate `json:"certificate"`
+}
+
+type certifiedBlockBatch struct {
+	Blocks []CertifiedBlock `json:"blocks"`
 }
 
 // ValidatorSetTransitionRecord is the complete proof-carrying record needed to verify one activation.
@@ -443,30 +454,47 @@ func (s *Service) handle(m Message) {
 			blocks,err=s.cfg.BlocksFrom(request.FromHeight,maxSyncBatch)
 		} else { return }
 		if err!=nil || len(blocks)>maxSyncBatch { return }
+		if s.cfg.RequireCertifiedSync || s.cfg.ApplyCertifiedBatch != nil {
+			if s.cfg.LoadCommitCertificate == nil { return }
+			batch := certifiedBlockBatch{Blocks:make([]CertifiedBlock,0,len(blocks))}
+			for _, block := range blocks {
+				certificate, certErr := s.cfg.LoadCommitCertificate(block.Height, block.Hash)
+				if certErr != nil || certificate.Height != block.Height || certificate.BlockHash != block.Hash { return }
+				batch.Blocks = append(batch.Blocks, CertifiedBlock{Block:block, Certificate:certificate})
+			}
+			_ = s.cfg.Node.SendToPeer(m.From,MessageBlockBatch,batch)
+			return
+		}
 		_ = s.cfg.Node.SendToPeer(m.From,MessageBlockBatch,blocks)
 	case MessageBlockBatch:
+		anchor:=s.cfg.SyncAnchor
+		if s.cfg.Ledger!=nil && anchor==nil { anchor=func()(uint64,string,error){h:=s.cfg.Ledger.Height();tip,e:=s.cfg.Ledger.BlockByHeight(h);return h+1,tip.Hash,e} }
+		if anchor==nil { return }
+		expectedHeight, parentHash, err := anchor()
+		if err!=nil || expectedHeight==0 || parentHash=="" { return }
+		var certified certifiedBlockBatch
+		if json.Unmarshal(m.Payload,&certified)==nil && len(certified.Blocks)>0 {
+			if len(certified.Blocks)>maxSyncBatch || s.cfg.ValidatorSetForHeight==nil || s.cfg.ApplyCertifiedBatch==nil { return }
+			for _, item := range certified.Blocks {
+				block, certificate := item.Block, item.Certificate
+				if block.Height!=expectedHeight || block.PreviousHash!=parentHash || !block.VerifyHash() || certificate.Height!=block.Height || certificate.BlockHash!=block.Hash || certificate.ChainID!=s.cfg.Node.chainID { return }
+				set, setErr := s.cfg.ValidatorSetForHeight(block.Height)
+				if setErr!=nil || set==nil || certificate.Verify(set)!=nil { return }
+				expectedHeight++; parentHash=block.Hash
+			}
+			if s.cfg.ApplyCertifiedBatch(certified.Blocks)!=nil { return }
+			if len(certified.Blocks)==maxSyncBatch { _ = s.cfg.Node.SendToPeer(m.From,MessageBlockRequest,struct { FromHeight uint64 }{expectedHeight}) } else { _ = s.cfg.Node.SendToPeer(m.From,MessageSyncStatusRequest,struct{}{}) }
+			return
+		}
+		if s.cfg.RequireCertifiedSync { return }
 		var blocks []core.Block
 		apply:=s.cfg.ApplySyncedBlock
 		applyBatch:=func(batch []core.Block)error{for _,b:=range batch{if err:=apply(b);err!=nil{return err}};return nil}
-		anchor:=s.cfg.SyncAnchor
-		if s.cfg.Ledger!=nil {
-			applyBatch=s.cfg.Ledger.ApplyBlocks
-			if anchor==nil { anchor=func()(uint64,string,error){h:=s.cfg.Ledger.Height();tip,e:=s.cfg.Ledger.BlockByHeight(h);return h+1,tip.Hash,e} }
-		}
-		if json.Unmarshal(m.Payload,&blocks)!=nil || len(blocks)==0 || len(blocks)>maxSyncBatch || (apply==nil && s.cfg.Ledger==nil) || anchor==nil { return }
-		expectedHeight, parentHash, err := anchor()
-		if err!=nil || expectedHeight==0 || parentHash=="" { return }
-		for _,block:=range blocks {
-			if block.Height!=expectedHeight || block.PreviousHash!=parentHash || !block.VerifyHash() { return }
-			expectedHeight++
-			parentHash=block.Hash
-		}
+		if s.cfg.Ledger!=nil { applyBatch=s.cfg.Ledger.ApplyBlocks }
+		if json.Unmarshal(m.Payload,&blocks)!=nil || len(blocks)==0 || len(blocks)>maxSyncBatch || (apply==nil && s.cfg.Ledger==nil) { return }
+		for _,block:=range blocks { if block.Height!=expectedHeight || block.PreviousHash!=parentHash || !block.VerifyHash() { return }; expectedHeight++; parentHash=block.Hash }
 		if applyBatch(blocks)!=nil { return }
-		if len(blocks)==maxSyncBatch {
-			_ = s.cfg.Node.SendToPeer(m.From,MessageBlockRequest,struct { FromHeight uint64 }{expectedHeight})
-		} else {
-			_ = s.cfg.Node.SendToPeer(m.From,MessageSyncStatusRequest,struct{}{})
-		}
+		if len(blocks)==maxSyncBatch { _ = s.cfg.Node.SendToPeer(m.From,MessageBlockRequest,struct { FromHeight uint64 }{expectedHeight}) } else { _ = s.cfg.Node.SendToPeer(m.From,MessageSyncStatusRequest,struct{}{}) }
 	}
 }
 
