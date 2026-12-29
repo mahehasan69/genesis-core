@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -113,6 +114,7 @@ func Open(cfg Config) (*Runtime,error) {
 		runtime.Driver=driver
 		service,serviceErr:=p2p.NewValidatorService(p2p.ValidatorServiceConfig{
 			Node:node,Pool:pool,Driver:driver,Validators:validatorSet,
+			Ledger:ledger,RequireCertifiedSync:true,ApplyCertifiedBatch:runtime.applyCertifiedBatch,SyncAnchor:runtime.syncAnchor,LoadCommitCertificate:runtime.loadCommitCertificate,
 			AcceptCandidate:func(block core.Block)error{
 				if block.Height!=ledger.Height()+1{return p2p.ErrInvalidCandidate}
 				return candidates.Add(cfg.ChainID,block,ledger.ValidateBlock)
@@ -156,7 +158,8 @@ func Open(cfg Config) (*Runtime,error) {
 		}
 	} else {
 		service,serviceErr:=p2p.NewService(p2p.ServiceConfig{
-			Node:node,Pool:pool,Ledger:ledger,
+			Node:node,Pool:pool,Ledger:ledger,Validators:validatorSet,RequireCertifiedSync:true,ApplyCertifiedBatch:runtime.applyCertifiedBatch,SyncAnchor:runtime.syncAnchor,LoadCommitCertificate:runtime.loadCommitCertificate,
+			ValidatorSetForHeight:runtime.validatorSetForHeight,
 			AcceptCandidate:func(block core.Block)error{return candidates.Add(cfg.ChainID,block,ledger.ValidateBlock)},
 			AcceptBlock:func(block core.Block)error{
 				if err:=ledger.ApplyBlock(block);err!=nil{return err}
@@ -222,16 +225,73 @@ func (r *Runtime) refreshNextValidatorSet() error {
 	return nil
 }
 
+// syncAnchor exposes the next canonical height and parent hash to P2P.
+func (r *Runtime) syncAnchor() (uint64,string,error) {
+	height:=r.Ledger.Height()
+	tip,err:=r.Ledger.BlockByHeight(height)
+	if err!=nil{return 0,"",err}
+	return height+1,tip.Hash,nil
+}
+
+// loadCommitCertificate prefers the atomic Bolt record and falls back to the
+// legacy finality archive for blocks committed before certified storage existed.
+func (r *Runtime) loadCommitCertificate(height uint64, blockHash string) (consensus.CommitCertificate,error) {
+	if raw,storedHash,err:=r.Ledger.LoadCommitCertificate(height);err==nil {
+		var certificate consensus.CommitCertificate
+		if storedHash!=blockHash || json.Unmarshal(raw,&certificate)!=nil { return consensus.CommitCertificate{},consensus.ErrInvalidCommitCertificate }
+		return certificate,nil
+	}
+	certificate,err:=loadCommitCertificate(r.finalityDir,height)
+	if err!=nil{return consensus.CommitCertificate{},err}
+	if certificate.BlockHash!=blockHash{return consensus.CommitCertificate{},consensus.ErrInvalidCommitCertificate}
+	return certificate,nil
+}
+
+// applyCertifiedBatch verifies every certificate against the historical set,
+// then delegates deterministic execution and the all-or-nothing write to Bolt.
+func (r *Runtime) applyCertifiedBatch(batch []p2p.CertifiedBlock) error {
+	if len(batch)==0 || len(batch)>100{return p2p.ErrInvalidPayload}
+	r.commitMu.Lock()
+	defer r.commitMu.Unlock()
+	expected,parent,err:=r.syncAnchor()
+	if err!=nil{return err}
+	blocks:=make([]core.Block,len(batch))
+	certificates:=make([][]byte,len(batch))
+	for i,item:=range batch {
+		block,certificate:=item.Block,item.Certificate
+		if block.Height!=expected || block.PreviousHash!=parent || !block.VerifyHash() || certificate.Height!=block.Height || certificate.BlockHash!=block.Hash || certificate.ChainID!=r.Config.ChainID{return core.ErrInvalidBlock}
+		set,setErr:=r.validatorSetForHeight(block.Height)
+		if setErr!=nil || set==nil || certificate.Verify(set)!=nil{return consensus.ErrInvalidCommitCertificate}
+		certificates[i],err=json.Marshal(certificate)
+		if err!=nil{return err}
+		blocks[i]=block
+		expected++
+		parent=block.Hash
+	}
+	if err=r.Ledger.ApplyCertifiedBlocks(blocks,certificates);err!=nil{return err}
+	if err=r.refreshNextValidatorSet();err!=nil{return err}
+	for _,block:=range blocks {
+		if err=r.Pool.RemoveIncluded(block);err!=nil{return err}
+		if staged,stagedErr:=r.Candidates.Get(r.Config.ChainID,block.Height,block.Hash);stagedErr==nil {
+			if !_removeCandidate(r.Candidates,p2p.Candidate{ChainID:r.Config.ChainID,Block:staged}){return errors.New("could not durably remove synchronized candidate")}
+		}
+	}
+	return nil
+}
+
 func (r *Runtime) commitCertifiedBlock(certificate consensus.CommitCertificate) error {
 	r.commitMu.Lock()
 	defer r.commitMu.Unlock()
 	set, setErr := r.validatorSetForHeight(certificate.Height)
 	if setErr != nil || set == nil || certificate.ChainID!=r.Config.ChainID||certificate.Verify(set)!=nil{return consensus.ErrInvalidCommitCertificate}
 	height:=r.Ledger.Height()
+	rawCertificate,marshalErr:=json.Marshal(certificate)
+	if marshalErr!=nil{return marshalErr}
 	if certificate.Height==height {
 		if r.Driver!=nil { if err:=r.Driver.AcceptCommitCertificate(certificate);err!=nil{return err} }
 		committed,err:=r.Ledger.BlockByHeight(height);if err!=nil{return err}
 		if committed.Hash!=certificate.BlockHash{return consensus.ErrCommitMismatch}
+		if err=r.Ledger.StoreCommitCertificate(height,committed.Hash,rawCertificate);err!=nil{return err}
 		if err=persistCommitCertificate(r.finalityDir,certificate);err!=nil{return err}
 		if err=r.Pool.RemoveIncluded(committed);err!=nil{return err}
 		if staged,stagedErr:=r.Candidates.Get(r.Config.ChainID,height,certificate.BlockHash);stagedErr==nil {
@@ -245,8 +305,8 @@ func (r *Runtime) commitCertifiedBlock(certificate consensus.CommitCertificate) 
 	if block.Height!=certificate.Height||block.PreviousHash!=tip.Hash||!block.VerifyHash(){return core.ErrInvalidBlock}
 	if err=r.Ledger.ValidateBlock(block);err!=nil{return err}
 	if r.Driver!=nil { if err=r.Driver.AcceptCommitCertificate(certificate);err!=nil{return err} }
+	if err=r.Ledger.ApplyCertifiedBlocks([]core.Block{block},[][]byte{rawCertificate});err!=nil{return err}
 	if err=persistCommitCertificate(r.finalityDir,certificate);err!=nil{return err}
-	if err=r.Ledger.ApplyBlock(block);err!=nil{return err}
 	if err=r.refreshNextValidatorSet();err!=nil{return err}
 	if err=r.Pool.RemoveIncluded(block);err!=nil{return err}
 	if !_removeCandidate(r.Candidates,p2p.Candidate{ChainID:r.Config.ChainID,Block:block}){return errors.New("block committed but candidate cleanup was not durable")}
