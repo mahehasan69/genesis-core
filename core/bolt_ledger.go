@@ -328,7 +328,7 @@ func (p *BoltLedger) applyBlocks(blocks []Block, certificates [][]byte) error {
 				if txBucket.Get(id)!=nil{return ErrDuplicateStoredTransaction}
 				if err:=txBucket.Put(id,encodeTransactionLocation(TransactionLocation{Height:block.Height,Index:txIndex}));err!=nil{return err}
 				receipt,e:=next.ReceiptByTxID(transaction.ID());if e!=nil{return e}
-				if err:=putJSON(receiptBucket,id,receipt);err!=nil{return e}
+				if err:=putJSON(receiptBucket,id,receipt);err!=nil{return err}
 			}
 		}
 		if err:=replaceBucketContents(tx.Bucket(boltAccountsBucket),next.accounts);err!=nil{return err}
