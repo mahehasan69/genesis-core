@@ -68,7 +68,7 @@ func accountMerkleRoot(accounts map[string]Account) string {
 	return hex.EncodeToString(level[0][:])
 }
 
-func (l *Ledger) StateRoot() string { return accountMerkleRoot(l.accounts) }
+// AccountStateRoot computes the canonical account-state Merkle root for a snapshot.\nfunc AccountStateRoot(accounts map[string]Account) string { return accountMerkleRoot(accounts) }\n\nfunc (l *Ledger) StateRoot() string { return accountMerkleRoot(l.accounts) }
 
 // AccountProof builds a deterministic Merkle membership proof for an account.
 func (l *Ledger) AccountProof(id string) (AccountProof,error) {
