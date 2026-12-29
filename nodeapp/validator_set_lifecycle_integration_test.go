@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/mahehasan69/genesis-core/consensus"
 	"github.com/mahehasan69/genesis-core/core"
@@ -144,5 +143,4 @@ func TestValidatorSetTransitionCommitsAcrossNetworkAndSurvivesRestart(t *testing
 	if recovered.Driver.Snapshot().Height != 2 { t.Fatalf("recovered driver height=%d, want 2", recovered.Driver.Snapshot().Height) }
 	if string(recovered.Driver.PublicKey()) != string(replacementPub) { t.Fatal("recovered driver is not using replacement validator identity") }
 
-	_ = time.Second // keep test timing imports explicit for clear wait semantics
 }
