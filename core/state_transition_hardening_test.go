@@ -129,7 +129,7 @@ func TestValidateBlockIsNonMutatingAcrossLedgerBackends(t *testing.T) {
 	defer bolt.Close()
 	backends:=[]LedgerStore{memory,persistent,bolt}
 	genesisBlock,err:=memory.BlockByHeight(0);if err!=nil{t.Fatal(err)}
-	valid:=NewBlock(1,genesisBlock.Hash,nil);valid.BaseFeePerUnit=DefaultFeePolicy().BaseFeePerUnit;valid.Hash=valid.CalculateHash()
+	valid:=NewBlock(1,genesisBlock.Hash,nil);valid.BaseFeePerUnit=DefaultFeePolicy().BaseFeePerUnit;valid.AccountStateRoot,err=memory.PreviewStateRoot(valid);if err!=nil{t.Fatal(err)};valid.Hash=valid.CalculateHash()
 	invalid:=NewBlock(1,genesisBlock.Hash,[]Transaction{{}});invalid.BaseFeePerUnit=DefaultFeePolicy().BaseFeePerUnit;invalid.Hash=invalid.CalculateHash()
 	for i,backend:=range backends{
 		beforeRoot:=backend.StateRoot()

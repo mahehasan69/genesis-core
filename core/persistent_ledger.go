@@ -203,6 +203,12 @@ func (p *PersistentLedger) Blocks() []Block {
 	return p.ledger.Blocks()
 }
 
+func (p *PersistentLedger) PreviewStateRoot(block Block) (string,error) {
+	p.mu.Lock(); defer p.mu.Unlock()
+	if p.poisoned{return "",ErrPersistentLedgerUnavailable}
+	return p.ledger.PreviewStateRoot(block)
+}
+
 func (p *PersistentLedger) ValidateBlock(block Block) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()

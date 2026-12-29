@@ -18,6 +18,7 @@ type Block struct {
 	BaseFeePerUnit uint64
 	NextValidatorSetFingerprint string
 	EconomicStateRoot string
+	AccountStateRoot string
 	Receipts []TransactionReceipt
 }
 
@@ -49,6 +50,7 @@ type BlockHeader struct {
 	BaseFeePerUnit uint64 `json:"base_fee_per_unit"`
 	NextValidatorSetFingerprint string `json:"next_validator_set_fingerprint,omitempty"`
 	EconomicStateRoot string `json:"economic_state_root"`
+	AccountStateRoot string `json:"account_state_root,omitempty"`
 }
 
 func emptyEconomicStateRoot()string{root,_:=economics.NewState().Root();return root}
@@ -60,7 +62,7 @@ func (b Block) Header() BlockHeader {
 	return BlockHeader{Height:b.Height,PreviousHash:b.PreviousHash,Timestamp:b.Timestamp,
 		TransactionCount:uint32(len(b.Transactions)),TransactionRoot:transactionMerkleRoot(b.Transactions),ReceiptRoot:blockReceiptRoot(b),
 		Hash:b.Hash,GenesisStateRoot:b.GenesisStateRoot,ProducerPublicKey:append([]byte(nil),b.ProducerPublicKey...),
-		BaseFeePerUnit:b.BaseFeePerUnit,NextValidatorSetFingerprint:b.NextValidatorSetFingerprint,EconomicStateRoot:economicRoot}
+		BaseFeePerUnit:b.BaseFeePerUnit,NextValidatorSetFingerprint:b.NextValidatorSetFingerprint,EconomicStateRoot:economicRoot,AccountStateRoot:b.AccountStateRoot}
 }
 
 func (h BlockHeader) CalculateHash() string {
@@ -88,6 +90,12 @@ func (h BlockHeader) CalculateHash() string {
 	data = append(data,0)
 	data = append(data,[]byte(h.EconomicStateRoot)...)
 	data = append(data,0)
+	if h.AccountStateRoot!="" {
+		data = append(data,[]byte("GENESIS-ACCOUNT-STATE-ROOT-v1")...)
+		data = append(data,0)
+		data = append(data,[]byte(h.AccountStateRoot)...)
+		data = append(data,0)
+	}
 	return hashBytes(data)
 }
 
@@ -96,7 +104,7 @@ func validHashString(value string) bool { raw,err:=hex.DecodeString(value); retu
 func (h BlockHeader) VerifyHash() bool {
 	root,err:=hex.DecodeString(h.TransactionRoot)
 	receiptRoot,receiptErr:=hex.DecodeString(h.ReceiptRoot)
-	if (h.NextValidatorSetFingerprint!="" && !validHashString(h.NextValidatorSetFingerprint)) || !validHashString(h.EconomicStateRoot) || h.Hash=="" || err!=nil || len(root)!=32 || hex.EncodeToString(root)!=h.TransactionRoot || receiptErr!=nil || len(receiptRoot)!=32 || hex.EncodeToString(receiptRoot)!=h.ReceiptRoot ||
+	if (h.NextValidatorSetFingerprint!="" && !validHashString(h.NextValidatorSetFingerprint)) || !validHashString(h.EconomicStateRoot) || (h.AccountStateRoot!="" && !validHashString(h.AccountStateRoot)) || h.Hash=="" || err!=nil || len(root)!=32 || hex.EncodeToString(root)!=h.TransactionRoot || receiptErr!=nil || len(receiptRoot)!=32 || hex.EncodeToString(receiptRoot)!=h.ReceiptRoot ||
 		(h.TransactionCount==0 && h.TransactionRoot!=transactionMerkleRoot(nil)) ||
 		(h.TransactionCount==0 && h.ReceiptRoot!=receiptRootForReceipts(nil)) ||
 		(h.TransactionCount>0 && h.TransactionRoot==transactionMerkleRoot(nil)) ||

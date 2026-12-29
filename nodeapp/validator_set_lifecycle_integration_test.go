@@ -88,6 +88,8 @@ func TestValidatorSetTransitionCommitsAcrossNetworkAndSurvivesRestart(t *testing
 	block := core.NewBlock(1, genesis.Hash, nil)
 	block.BaseFeePerUnit = core.DefaultFeePolicy().BaseFeePerUnit
 	block.NextValidatorSetFingerprint = nextSet.Fingerprint()
+	block.AccountStateRoot, err = runtimes[0].Ledger.PreviewStateRoot(block)
+	if err != nil { t.Fatal(err) }
 	block.Hash = block.CalculateHash()
 	for i, runtime := range runtimes {
 		if err = runtime.Candidates.Add(chainID, block, runtime.Ledger.ValidateBlock); err != nil {

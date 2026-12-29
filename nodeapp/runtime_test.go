@@ -214,7 +214,10 @@ func TestFourIndependentValidatorRuntimesCommitOnlyCertifiedCandidate(t *testing
 		committed,err:=runtime.Ledger.BlockByHeight(1);if err!=nil{t.Fatal(err)}
 		if committed.Hash!=block.Hash{t.Fatalf("validator %d committed unexpected block %s",i,committed.Hash)}
 		if runtime.Driver.Snapshot().CommittedHash!=block.Hash{t.Fatalf("validator %d durable driver did not record finality",i)}
-		certificate,err:=loadCommitCertificate(runtime.finalityDir,1);if err!=nil{t.Fatalf("validator %d finality archive: %v",i,err)}
+		rawCertificate,storedHash,loadErr:=runtime.Ledger.LoadCommitCertificate(1);if loadErr!=nil{t.Fatalf("validator %d atomic finality record: %v",i,loadErr)}
+		if storedHash!=committed.Hash{t.Fatalf("validator %d certificate record is bound to %s, want %s",i,storedHash,committed.Hash)}
+		var certificate consensus.CommitCertificate
+		if err=json.Unmarshal(rawCertificate,&certificate);err!=nil{t.Fatalf("validator %d decode atomic certificate: %v",i,err)}
 		if err=certificate.Verify(set);err!=nil{t.Fatalf("validator %d invalid archived certificate: %v",i,err)}
 		if runtime.Ledger.StateRoot()!=runtimes[0].Ledger.StateRoot(){t.Fatalf("validator %d state root diverged",i)}
 		if runtime.Candidates.Len()!=0{t.Fatalf("validator %d retained committed candidate",i)}
