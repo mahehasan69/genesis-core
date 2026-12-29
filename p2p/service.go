@@ -82,6 +82,8 @@ type ServiceConfig struct {
 	ApplySyncedBlock func(core.Block) error
 	RequireCertifiedSync bool
 	ApplyCertifiedBatch func([]CertifiedBlock) error
+	// OnSyncBatchApplied runs after a validated batch has been durably applied.
+	OnSyncBatchApplied func()
 	// SyncAnchor returns the next expected height and its parent hash before a batch is applied.
 	SyncAnchor func() (uint64, string, error)
 	Ledger core.LedgerStore
@@ -487,6 +489,7 @@ func (s *Service) handle(m Message) {
 				expectedHeight++; parentHash=block.Hash
 			}
 			if s.cfg.ApplyCertifiedBatch(certified.Blocks)!=nil { return }
+			if s.cfg.OnSyncBatchApplied!=nil { s.cfg.OnSyncBatchApplied() }
 			if len(certified.Blocks)==maxSyncBatch { _ = s.cfg.Node.SendToPeer(m.From,MessageBlockRequest,struct { FromHeight uint64 }{expectedHeight}) } else { _ = s.cfg.Node.SendToPeer(m.From,MessageSyncStatusRequest,struct{}{}) }
 			return
 		}
@@ -498,6 +501,7 @@ func (s *Service) handle(m Message) {
 		if json.Unmarshal(m.Payload,&blocks)!=nil || len(blocks)==0 || len(blocks)>maxSyncBatch || (apply==nil && s.cfg.Ledger==nil) { return }
 		for _,block:=range blocks { if block.Height!=expectedHeight || block.PreviousHash!=parentHash || !block.VerifyHash() { return }; expectedHeight++; parentHash=block.Hash }
 		if applyBatch(blocks)!=nil { return }
+		if s.cfg.OnSyncBatchApplied!=nil { s.cfg.OnSyncBatchApplied() }
 		if len(blocks)==maxSyncBatch { _ = s.cfg.Node.SendToPeer(m.From,MessageBlockRequest,struct { FromHeight uint64 }{expectedHeight}) } else { _ = s.cfg.Node.SendToPeer(m.From,MessageSyncStatusRequest,struct{}{}) }
 	}
 }
