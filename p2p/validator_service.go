@@ -29,6 +29,11 @@ type ValidatorServiceConfig struct {
 	LoadValidatorTransitions func(fromHeaderHeight uint64, limit int) ([]ValidatorSetTransitionRecord,error)
 	LoadValidatorSetState func() (*consensus.ValidatorSet,uint64,error)
 	PersistValidatorTransitionAck func(peerID string, headerHeight uint64, fingerprint string) error
+	LoadCommitCertificate func(height uint64, blockHash string) (consensus.CommitCertificate,error)
+	Ledger core.LedgerStore
+	RequireCertifiedSync bool
+	ApplyCertifiedBatch func([]CertifiedBlock) error
+	SyncAnchor func() (uint64,string,error)
 }
 
 // NewValidatorService installs the standard proposal, vote, timeout, evidence,
@@ -58,6 +63,7 @@ func NewValidatorService(cfg ValidatorServiceConfig) (*Service,error) {
 		LoadProposalEvidence:cfg.Driver.ProposalEvidence,
 		LoadTimeoutEvidence:cfg.Driver.TimeoutEvidence,
 		LoadCommitCertificate:func(height uint64,blockHash string)(consensus.CommitCertificate,error){
+			if cfg.LoadCommitCertificate!=nil{return cfg.LoadCommitCertificate(height,blockHash)}
 			certificate,err:=cfg.Driver.CommitCertificate()
 			if err!=nil{return consensus.CommitCertificate{},err}
 			if certificate.Height!=height || certificate.BlockHash!=blockHash { return consensus.CommitCertificate{},consensus.ErrInvalidCommitCertificate }
@@ -75,5 +81,9 @@ func NewValidatorService(cfg ValidatorServiceConfig) (*Service,error) {
 		LoadValidatorTransitions:cfg.LoadValidatorTransitions,
 		LoadValidatorSetState:cfg.LoadValidatorSetState,
 		PersistValidatorTransitionAck:cfg.PersistValidatorTransitionAck,
+		Ledger:cfg.Ledger,
+		RequireCertifiedSync:cfg.RequireCertifiedSync,
+		ApplyCertifiedBatch:cfg.ApplyCertifiedBatch,
+		SyncAnchor:cfg.SyncAnchor,
 	})
 }
