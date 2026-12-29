@@ -34,6 +34,9 @@ type Runtime struct {
 	Candidates *p2p.CandidateStore
 	API *APIServer
 	finalityDir string
+	safetyHaltPath string
+	safetyHaltMu sync.Mutex
+	safetyHalt *SafetyHaltRecord
 	commitMu sync.Mutex
 	proposeMu sync.Mutex
 	closeOnce sync.Once
@@ -43,7 +46,11 @@ type Runtime struct {
 	consensusRoundTimeout time.Duration
 }
 
-var ErrInsecureNodeKey = errors.New("node.key must be a regular file accessible only by its owner")
+var (
+	ErrInsecureNodeKey = errors.New("node.key must be a regular file accessible only by its owner")
+	ErrSafetyHalted = errors.New("runtime halted after conflicting certified finality")
+	ErrInvalidSafetyHaltRecord = errors.New("invalid persisted safety halt record")
+)
 
 func readNodeKey(path string) (ed25519.PrivateKey,error) {
 	info,err:=os.Lstat(path)
@@ -80,7 +87,8 @@ func Open(cfg Config) (*Runtime,error) {
 	if err!=nil{_ = node.Close();return failLedger(err)}
 	roundTimeout:=5*time.Second
 	if cfg.RoundTimeoutMS>0{roundTimeout=time.Duration(cfg.RoundTimeoutMS)*time.Millisecond}
-	runtime:=&Runtime{Config:cfg,Node:node,Ledger:ledger,Pool:pool,Economics:economicStore,ValidatorSet:validatorSet,Candidates:candidates,ProducerPublicKey:append([]byte(nil),key.Public().(ed25519.PublicKey)...),finalityDir:filepath.Join(cfg.DataDir,"finality"),consensusRoundTimeout:roundTimeout}
+	runtime:=&Runtime{Config:cfg,Node:node,Ledger:ledger,Pool:pool,Economics:economicStore,ValidatorSet:validatorSet,Candidates:candidates,ProducerPublicKey:append([]byte(nil),key.Public().(ed25519.PublicKey)...),finalityDir:filepath.Join(cfg.DataDir,"finality"),safetyHaltPath:filepath.Join(cfg.DataDir,"safety-halt.json"),consensusRoundTimeout:roundTimeout}
+	if err=runtime.loadSafetyHalt();err!=nil{_ = node.Close();return failLedger(err)}
 	if validatorSet != nil {
 		history, historyErr := consensus.OpenValidatorSetHistory(filepath.Join(cfg.DataDir, "consensus", "validator-sets.json"), cfg.ChainID, validatorSet)
 		if historyErr != nil { _ = node.Close(); return failLedger(historyErr) }
@@ -222,6 +230,62 @@ func (r *Runtime) refreshNextValidatorSet() error {
 	return nil
 }
 
+// SafetyHaltRecord is durable evidence that two valid certified checkpoints
+// conflict at a height already present in the local canonical ledger.
+type SafetyHaltRecord struct {
+	Height uint64 `json:"height"`
+	LocalBlockHash string `json:"local_block_hash"`
+	ConflictingBlockHash string `json:"conflicting_block_hash"`
+	Reason string `json:"reason"`
+	DetectedAt int64 `json:"detected_at"`
+}
+
+func (r *Runtime) loadSafetyHalt() error {
+	raw,err:=os.ReadFile(r.safetyHaltPath)
+	if errors.Is(err,os.ErrNotExist){return nil}
+	if err!=nil{return err}
+	var record SafetyHaltRecord
+	if json.Unmarshal(raw,&record)!=nil || record.Height==0 || record.LocalBlockHash=="" || record.ConflictingBlockHash=="" || record.Reason=="" || record.DetectedAt<=0{return ErrInvalidSafetyHaltRecord}
+	r.safetyHaltMu.Lock()
+	r.safetyHalt=&record
+	r.safetyHaltMu.Unlock()
+	return nil
+}
+
+func (r *Runtime) persistSafetyHalt(record SafetyHaltRecord) error {
+	data,err:=json.Marshal(record);if err!=nil{return err}
+	dir:=filepath.Dir(r.safetyHaltPath)
+	if err=os.MkdirAll(dir,0700);err!=nil{return err}
+	tmp,err:=os.CreateTemp(dir,".safety-halt-*");if err!=nil{return err}
+	name:=tmp.Name();defer os.Remove(name)
+	if err=tmp.Chmod(0600);err!=nil{_ = tmp.Close();return err}
+	if _,err=tmp.Write(data);err!=nil{_ = tmp.Close();return err}
+	if err=tmp.Sync();err!=nil{_ = tmp.Close();return err}
+	if err=tmp.Close();err!=nil{return err}
+	if err=os.Rename(name,r.safetyHaltPath);err!=nil{return err}
+	d,err:=os.Open(dir);if err!=nil{return err};defer d.Close()
+	return d.Sync()
+}
+
+func (r *Runtime) recordSafetyHalt(height uint64,localHash,conflictingHash string) error {
+	r.safetyHaltMu.Lock()
+	if r.safetyHalt!=nil { r.safetyHaltMu.Unlock();return ErrSafetyHalted }
+	record:=SafetyHaltRecord{Height:height,LocalBlockHash:localHash,ConflictingBlockHash:conflictingHash,Reason:"conflicting valid commit certificates",DetectedAt:time.Now().Unix()}
+	r.safetyHalt=&record
+	err:=r.persistSafetyHalt(record)
+	r.safetyHaltMu.Unlock()
+	if r.cancel!=nil{r.cancel()}
+	if r.Node!=nil{go func(){_ = r.Node.Close()}()}
+	if err!=nil{return errors.Join(ErrSafetyHalted,err)}
+	return ErrSafetyHalted
+}
+
+func (r *Runtime) SafetyHalted() bool {
+	r.safetyHaltMu.Lock()
+	defer r.safetyHaltMu.Unlock()
+	return r.safetyHalt!=nil
+}
+
 // syncAnchor exposes the next canonical height and parent hash to P2P.
 func (r *Runtime) syncAnchor() (uint64,string,error) {
 	height:=r.Ledger.Height()
@@ -247,6 +311,7 @@ func (r *Runtime) loadCommitCertificate(height uint64, blockHash string) (consen
 // applyCertifiedBatch verifies every certificate against the historical set,
 // then delegates deterministic execution and the all-or-nothing write to Bolt.
 func (r *Runtime) applyCertifiedBatch(batch []p2p.CertifiedBlock) error {
+	if r.SafetyHalted(){return ErrSafetyHalted}
 	if len(batch)==0 || len(batch)>100{return p2p.ErrInvalidPayload}
 	r.commitMu.Lock()
 	defer r.commitMu.Unlock()
@@ -280,18 +345,19 @@ func (r *Runtime) commitCertifiedBlock(certificate consensus.CommitCertificate) 
 	r.commitMu.Lock()
 	defer r.commitMu.Unlock()
 	set, setErr := r.validatorSetForHeight(certificate.Height)
+	if r.SafetyHalted(){return ErrSafetyHalted}
 	if setErr != nil || set == nil || certificate.ChainID!=r.Config.ChainID||certificate.Verify(set)!=nil{return consensus.ErrInvalidCommitCertificate}
 	height:=r.Ledger.Height()
 	rawCertificate,marshalErr:=json.Marshal(certificate)
 	if marshalErr!=nil{return marshalErr}
-	if certificate.Height==height {
-		if r.Driver!=nil { if err:=r.Driver.AcceptCommitCertificate(certificate);err!=nil{return err} }
-		committed,err:=r.Ledger.BlockByHeight(height);if err!=nil{return err}
-		if committed.Hash!=certificate.BlockHash{return consensus.ErrCommitMismatch}
-		if err=r.Ledger.StoreCommitCertificate(height,committed.Hash,rawCertificate);err!=nil{return err}
+	if certificate.Height<=height {
+		committed,err:=r.Ledger.BlockByHeight(certificate.Height);if err!=nil{return err}
+		if committed.Hash!=certificate.BlockHash{return r.recordSafetyHalt(certificate.Height,committed.Hash,certificate.BlockHash)}
+		if r.Driver!=nil && certificate.Height==height { if err=r.Driver.AcceptCommitCertificate(certificate);err!=nil{return err} }
+		if err=r.Ledger.StoreCommitCertificate(certificate.Height,committed.Hash,rawCertificate);err!=nil{return err}
 		if err=persistCommitCertificate(r.finalityDir,certificate);err!=nil{return err}
 		if err=r.Pool.RemoveIncluded(committed);err!=nil{return err}
-		if staged,stagedErr:=r.Candidates.Get(r.Config.ChainID,height,certificate.BlockHash);stagedErr==nil {
+		if staged,stagedErr:=r.Candidates.Get(r.Config.ChainID,certificate.Height,certificate.BlockHash);stagedErr==nil {
 			if !_removeCandidate(r.Candidates,p2p.Candidate{ChainID:r.Config.ChainID,Block:staged}){return errors.New("could not durably remove committed candidate")}
 		}
 		return nil
@@ -316,6 +382,7 @@ func (r *Runtime) commitCertifiedBlock(certificate consensus.CommitCertificate) 
 func (r *Runtime) ProposePendingBlock() (core.Block,error) {
 	r.proposeMu.Lock()
 	defer r.proposeMu.Unlock()
+	if r.SafetyHalted(){return core.Block{},ErrSafetyHalted}
 	if !r.Config.ValidatorEnabled||r.Driver==nil||r.Service==nil{return core.Block{},errors.New("validator runtime is not enabled")}
 	snapshot:=r.Driver.Snapshot()
 	if snapshot.CommittedHash!=""{return core.Block{},consensus.ErrAlreadyCommitted}
@@ -346,6 +413,7 @@ func (r *Runtime) ProposePendingBlock() (core.Block,error) {
 }
 
 func (r *Runtime) Start(ctx context.Context) error {
+	if r.SafetyHalted(){return ErrSafetyHalted}
 	if err:=r.Node.Start(r.Config.ListenAddress);err!=nil{return err}
 	if len(r.Config.Seeds)>0{_ = r.Service.Bootstrap(r.Config.Seeds)}
 	api:=NewAPIServer(r)

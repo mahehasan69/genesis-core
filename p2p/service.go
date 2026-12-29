@@ -82,6 +82,8 @@ type ServiceConfig struct {
 	ApplySyncedBlock func(core.Block) error
 	RequireCertifiedSync bool
 	ApplyCertifiedBatch func([]CertifiedBlock) error
+	// OnSyncBatchApplied runs after a validated batch has been durably applied.
+	OnSyncBatchApplied func()
 	// SyncAnchor returns the next expected height and its parent hash before a batch is applied.
 	SyncAnchor func() (uint64, string, error)
 	Ledger core.LedgerStore
@@ -160,6 +162,7 @@ type Service struct {
 	lastTransitionHeight uint64
 	transitionAcks map[uint64]map[string]struct{}
 	lastTransitionRequest time.Time
+	lastSyncRequest time.Time
 	seen map[string]struct{}
 	order []string
 }
@@ -335,6 +338,9 @@ func (s *Service) handle(m Message) {
 		ack := validatorTransitionAck{HeaderHeight: height, ValidatorSetFingerprint: current.Fingerprint()}
 		s.transitionMu.Unlock()
 		_ = s.cfg.Node.SendToPeer(m.From, MessageValidatorTransitionAck, ack)
+		// A certified block batch may have been rejected while its historical
+		// validator set was missing. Retry sync only after applying the proofs.
+		go func(){ _ = s.SyncWithPeers() }()
 	case MessageValidatorSetTransition:
 		var message validatorSetTransitionMessage
 		if json.Unmarshal(m.Payload,&message)!=nil || s.cfg.ProcessValidatorSetTransition==nil { return }
@@ -483,6 +489,7 @@ func (s *Service) handle(m Message) {
 				expectedHeight++; parentHash=block.Hash
 			}
 			if s.cfg.ApplyCertifiedBatch(certified.Blocks)!=nil { return }
+			if s.cfg.OnSyncBatchApplied!=nil { s.cfg.OnSyncBatchApplied() }
 			if len(certified.Blocks)==maxSyncBatch { _ = s.cfg.Node.SendToPeer(m.From,MessageBlockRequest,struct { FromHeight uint64 }{expectedHeight}) } else { _ = s.cfg.Node.SendToPeer(m.From,MessageSyncStatusRequest,struct{}{}) }
 			return
 		}
@@ -494,6 +501,7 @@ func (s *Service) handle(m Message) {
 		if json.Unmarshal(m.Payload,&blocks)!=nil || len(blocks)==0 || len(blocks)>maxSyncBatch || (apply==nil && s.cfg.Ledger==nil) { return }
 		for _,block:=range blocks { if block.Height!=expectedHeight || block.PreviousHash!=parentHash || !block.VerifyHash() { return }; expectedHeight++; parentHash=block.Hash }
 		if applyBatch(blocks)!=nil { return }
+		if s.cfg.OnSyncBatchApplied!=nil { s.cfg.OnSyncBatchApplied() }
 		if len(blocks)==maxSyncBatch { _ = s.cfg.Node.SendToPeer(m.From,MessageBlockRequest,struct { FromHeight uint64 }{expectedHeight}) } else { _ = s.cfg.Node.SendToPeer(m.From,MessageSyncStatusRequest,struct{}{}) }
 	}
 }
@@ -594,6 +602,7 @@ func (s *Service) RunPeerMaintenance(ctx context.Context, seeds []string, interv
 		}
 		// Periodically ask connected peers for any missing committed transitions.
 		_ = s.RetryValidatorTransitionCatchUp()
+		_ = s.RetrySyncCatchUp()
 		select {
 		case <-ctx.Done():
 			return nil
@@ -613,6 +622,25 @@ func (s *Service) localSyncStatus() (SyncStatus,error) {
 		return SyncStatus{Height:height,TipHash:tip.Hash,StateRoot:s.cfg.Ledger.StateRoot()},nil
 	}
 	return SyncStatus{},ErrInvalidPayload
+}
+
+// RetrySyncCatchUp periodically asks connected peers for their committed tip.
+// The local Bolt height is the durable resume cursor: a restarted node requests
+// from height+1 after each atomically committed batch, so no volatile cursor can
+// skip blocks or duplicate canonical application.
+func (s *Service) RetrySyncCatchUp() error {
+	if s.cfg.Ledger==nil || s.cfg.Node.PeerCount()==0 { return nil }
+	s.mu.Lock()
+	if !s.lastSyncRequest.IsZero() && time.Since(s.lastSyncRequest)<10*time.Second {
+		s.mu.Unlock()
+		return nil
+	}
+	s.mu.Unlock()
+	if err:=s.SyncWithPeers();err!=nil{return err}
+	s.mu.Lock()
+	s.lastSyncRequest=time.Now()
+	s.mu.Unlock()
+	return nil
 }
 
 // SyncWithPeers requests authenticated chain summaries from connected peers.

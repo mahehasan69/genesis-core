@@ -318,3 +318,15 @@ func TestRoundTimeoutConfigurationBounds(t *testing.T) {
 		if err:=Init(filepath.Join(cfg.DataDir,"genesis.json"),cfg);!errors.Is(err,ErrInvalidConfig){t.Fatalf("timeout %d accepted: %v",value,err)}
 	}
 }
+
+
+func TestConflictingCertifiedFinalityPersistsFailClosedSafetyHalt(t *testing.T) {
+	path:=filepath.Join(t.TempDir(),"safety-halt.json")
+	first:=&Runtime{safetyHaltPath:path}
+	if err:=first.recordSafetyHalt(12,"canonical-hash","conflicting-certified-hash");!errors.Is(err,ErrSafetyHalted){t.Fatalf("expected safety halt, got %v",err)}
+	if !first.SafetyHalted(){t.Fatal("runtime did not enter safety-halted state")}
+	second:=&Runtime{safetyHaltPath:path}
+	if err:=second.loadSafetyHalt();err!=nil{t.Fatal(err)}
+	if !second.SafetyHalted(){t.Fatal("safety halt was not restored after restart")}
+	if err:=second.Start(context.Background());!errors.Is(err,ErrSafetyHalted){t.Fatalf("restarted runtime did not fail closed: %v",err)}
+}
