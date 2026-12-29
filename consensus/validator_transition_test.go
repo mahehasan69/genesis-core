@@ -49,11 +49,15 @@ func TestDriverOpensNextHeightOnlyAfterAuthorizedTransition(t *testing.T){
 	if err:=old.Reconcile(1,block.Hash);err!=nil{t.Fatal(err)}
 	transition:=ValidatorSetTransition{ActivationHeight:2,PreviousValidatorSetFingerprint:oldSet.Fingerprint(),NextValidatorSetFingerprint:nextSet.Fingerprint(),Validators:make([]Validator,4)}
 	for i,key:=range nextKeys{transition.Validators[i]=Validator{PublicKey:key.Public().(ed25519.PublicKey),Power:1}}
-	newDriver,err:=old.OpenNextHeight(DriverConfig{ChainID:chainID,Height:2,ValidatorSet:nextSet,PrivateKey:nextKeys[0],EnginePath:filepath.Join(dir,"new-engine.json"),SignerJournalPath:filepath.Join(dir,"new-signer.jsonl"),ValidateBlock:func(string)error{return nil}},block.Header(),transition,certificate,1,block.Hash)
+	newDriver,err:=old.OpenNextHeight(DriverConfig{ChainID:chainID,Height:2,PrivateKey:nextKeys[0],EnginePath:filepath.Join(dir,"new-engine.json"),SignerJournalPath:filepath.Join(dir,"new-signer.jsonl"),ValidateBlock:func(string)error{return nil}},block.Header(),transition,certificate,1,block.Hash)
 	if err!=nil{t.Fatalf("valid transition handoff rejected: %v",err)}
 	defer newDriver.Close()
 	if newDriver.Snapshot().Height!=2{t.Fatalf("new driver opened at wrong height: %+v",newDriver.Snapshot())}
-	if newDriver.set.Fingerprint()!=nextSet.Fingerprint(){t.Fatal("new driver did not use activated validator set")}
+	if newDriver.set.Fingerprint()!=nextSet.Fingerprint(){t.Fatal("new driver did not use transition-authenticated validator set")}
+	if _,ok:=newDriver.set.Validator(oldKeys[proposerIndex].Public().(ed25519.PublicKey));ok{t.Fatal("removed old validator remains in next driver set")}
 	badCfg:=DriverConfig{ChainID:chainID,Height:3,ValidatorSet:nextSet,PrivateKey:nextKeys[0],EnginePath:filepath.Join(dir,"bad-engine.json"),SignerJournalPath:filepath.Join(dir,"bad-signer.jsonl"),ValidateBlock:func(string)error{return nil}}
 	if _,err:=old.OpenNextHeight(badCfg,block.Header(),transition,certificate,1,block.Hash);err==nil{t.Fatal("wrong activation height accepted")}
+	mismatched:=badCfg;mismatched.Height=2;mismatched.EnginePath=filepath.Join(dir,"mismatch-engine.json");mismatched.SignerJournalPath=filepath.Join(dir,"mismatch-signer.json")
+	mismatched.ValidatorSet=oldSet
+	if _,err:=old.OpenNextHeight(mismatched,block.Header(),transition,certificate,1,block.Hash);err==nil{t.Fatal("caller-supplied validator set overrode authenticated transition")}
 }
