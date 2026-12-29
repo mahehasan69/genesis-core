@@ -134,3 +134,13 @@ func TestBlockProducerCommitsAndLedgerEnforcesAccountStateRoot(t *testing.T) {
 }
 
 func emptyAccountRootHexForTest() string { return "0000000000000000000000000000000000000000000000000000000000000000" }
+
+
+func TestAccountStateRootIsPartOfBlockHash(t *testing.T) {
+	ledger:=NewLedger(map[string]uint64{"alice":42})
+	genesis:=ledger.Blocks()[0]
+	if genesis.AccountStateRoot=="" || !genesis.VerifyHash() { t.Fatal("genesis account root is not committed") }
+	changed:=genesis
+	changed.AccountStateRoot="0000000000000000000000000000000000000000000000000000000000000000"
+	if changed.VerifyHash() { t.Fatal("changing account-state root did not invalidate block hash") }
+}
