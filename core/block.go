@@ -90,6 +90,12 @@ func (h BlockHeader) CalculateHash() string {
 	data = append(data,0)
 	data = append(data,[]byte(h.EconomicStateRoot)...)
 	data = append(data,0)
+	if h.AccountStateRoot!="" {
+		data = append(data,[]byte("GENESIS-ACCOUNT-STATE-ROOT-v1")...)
+		data = append(data,0)
+		data = append(data,[]byte(h.AccountStateRoot)...)
+		data = append(data,0)
+	}
 	return hashBytes(data)
 }
 
