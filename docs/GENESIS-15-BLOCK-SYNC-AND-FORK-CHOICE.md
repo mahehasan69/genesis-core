@@ -56,3 +56,10 @@ Implemented:
 A peer-reported height or tip hash alone is not treated as a certified conflict and cannot trigger a safety halt.
 
 Still outstanding: snapshot authentication, deep offline recovery, broader multi-node sync convergence, and certified fork-choice/reorganization integration.
+
+
+## Account-state commitments and snapshots
+
+Every chain-bound block produced by the canonical `BlockProducer` commits the deterministic account-state Merkle root in its hashed header. The producer computes the candidate root by replaying the exact transition against a private ledger copy; it does not derive a root from only the touched accounts. Chain-bound ledger application independently recomputes the resulting account map and rejects a block whose commitment is absent or mismatched. Genesis commits the initial account root as well.
+
+Portable state snapshots bind their account map to the committed block-header root. A snapshot digest detects accidental or malicious mutation of the serialized envelope, while the block hash and commit certificate provide consensus authentication. Verification must use the validator set active at the snapshot height. Snapshot sealing alone is not a finality proof, and snapshot import is not yet enabled by this batch.
