@@ -111,3 +111,26 @@ func TestBlockProducerPreservesExistingProducerBalanceWhenCollectingTips(t *test
 	if err=ledger.ApplyBlock(block);err!=nil{t.Fatal(err)}
 	if got:=ledger.Account(AccountID(producerPub)).Balance;got!=280{t.Fatalf("producer balance=%d, want 280",got)}
 }
+
+
+func TestBlockProducerCommitsAndLedgerEnforcesAccountStateRoot(t *testing.T) {
+ senderPub,senderPriv,err:=ed25519.GenerateKey(nil); if err!=nil { t.Fatal(err) }
+ recipientPub,_,err:=ed25519.GenerateKey(nil); if err!=nil { t.Fatal(err) }
+ chainID:="genesis-account-root-commitment"
+ ledger,err:=NewLedgerForChain(chainID,map[string]uint64{AccountID(senderPub):100}); if err!=nil { t.Fatal(err) }
+ tx:=Transaction{Recipient:recipientPub,Amount:17,Nonce:1}
+ if err:=tx.SignForChain(senderPriv,chainID,1000,0); err!=nil { t.Fatal(err) }
+ producer:=BlockProducer{Ledger:ledger,ChainID:chainID,FeePolicy:DefaultFeePolicy()}
+ block,err:=producer.Produce([]Transaction{tx},1); if err!=nil { t.Fatal(err) }
+ if block.AccountStateRoot=="" || block.AccountStateRoot!=block.Header().AccountStateRoot { t.Fatal("candidate does not expose its account-state commitment") }
+ if err:=ledger.ApplyBlock(block); err!=nil { t.Fatalf("valid committed state root rejected: %v",err) }
+ if got:=ledger.StateRoot(); got!=block.AccountStateRoot { t.Fatalf("committed root %s differs from executed state %s",block.AccountStateRoot,got) }
+
+ second,err:=(BlockProducer{Ledger:ledger,ChainID:chainID,FeePolicy:DefaultFeePolicy()}).Produce(nil,2)
+ if err!=nil { t.Fatal(err) }
+ second.AccountStateRoot=emptyAccountRootHexForTest()
+ second.Hash=second.CalculateHash()
+ if err:=ledger.ApplyBlock(second); err!=ErrInvalidBlock { t.Fatalf("tampered account-state commitment accepted: %v",err) }
+}
+
+func emptyAccountRootHexForTest() string { return "0000000000000000000000000000000000000000000000000000000000000000" }
