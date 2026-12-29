@@ -224,6 +224,7 @@ func (p *BoltLedger) recover() (*Ledger,error) {
 		if expected==0 || expected-1!=storedHeight || recovered.StateRoot()!=storedRoot{return ErrPersistentLedger}
 		if err:=verifyBoltIndexes(tx,recovered);err!=nil{return err}
 		if err:=verifyBoltReceipts(tx,recovered);err!=nil{return err}
+		if err:=verifyBoltCertificates(tx,recovered);err!=nil{return err}
 		return nil
 	})
 	return recovered,err
@@ -254,6 +255,19 @@ func verifyBoltIndexes(tx *bolt.Tx,ledger *Ledger) error {
 	})
 	if err!=nil || seen!=len(expectedTx){return ErrPersistentLedger}
 	return nil
+}
+
+func verifyBoltCertificates(tx *bolt.Tx, ledger *Ledger) error {
+	bucket:=tx.Bucket(boltCertificatesBucket)
+	if bucket==nil{return ErrPersistentLedger}
+	return bucket.ForEach(func(key, value []byte)error{
+		if len(key)!=8{return ErrPersistentLedger}
+		height:=binary.BigEndian.Uint64(key)
+		if height>=uint64(len(ledger.blocks)){return ErrPersistentLedger}
+		var record storedCommitCertificate
+		if json.Unmarshal(value,&record)!=nil || len(record.Certificate)==0 || record.BlockHash!=ledger.blocks[height].Hash{return ErrPersistentLedger}
+		return nil
+	})
 }
 
 func (p *BoltLedger) available() error {
