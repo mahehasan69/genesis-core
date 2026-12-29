@@ -61,10 +61,7 @@ func Open(cfg Config) (*Runtime,error) {
 	validatorSet,validatorErr:=cfg.InitialValidatorSet()
 	if validatorErr!=nil{return nil,ErrInvalidConfig}
 	key,err:=readNodeKey(filepath.Join(cfg.DataDir,"node.key"));if err!=nil{return nil,err}
-	if cfg.ValidatorEnabled {
-		if validatorSet==nil{return nil,consensus.ErrNotValidator}
-		if _,ok:=validatorSet.Validator(key.Public().(ed25519.PublicKey));!ok{return nil,consensus.ErrNotValidator}
-	}
+	if cfg.ValidatorEnabled && validatorSet==nil{return nil,consensus.ErrNotValidator}
 	economicPolicy:=cfg.EconomicPolicy
 	if economicPolicy.MaxValidators==0{economicPolicy=economics.NoIssuancePolicy()}
 	initialValidators:=make([]core.GenesisValidator,0)
@@ -93,11 +90,16 @@ func Open(cfg Config) (*Runtime,error) {
 	// Use the history-authenticated set for the next uncommitted height after recovery.
 	if runtime.NextValidatorSet != nil { runtime.ValidatorSet = runtime.NextValidatorSet; validatorSet = runtime.NextValidatorSet }
 	if cfg.ValidatorEnabled {
+		if validatorSet == nil { _ = node.Close(); return failLedger(consensus.ErrNotValidator) }
+		if _, ok := validatorSet.Validator(key.Public().(ed25519.PublicKey)); !ok {
+			_ = node.Close()
+			return failLedger(consensus.ErrNotValidator)
+		}
 		consensusDir:=filepath.Join(cfg.DataDir,"consensus")
 		if err=os.MkdirAll(consensusDir,0700);err!=nil{_ = node.Close();return failLedger(err)}
 		height:=ledger.Height()+1
 		enginePath:=filepath.Join(consensusDir,fmt.Sprintf("engine-%020d.json",height))
-		signerPath:=filepath.Join(consensusDir,"signer.jsonl")
+		signerPath:=filepath.Join(consensusDir,"signer-"+hex.EncodeToString(key.Public().(ed25519.PublicKey))+".jsonl")
 		driver,driverErr:=consensus.OpenDriverForHeight(consensus.DriverConfig{
 			ChainID:cfg.ChainID,Height:height,ValidatorSet:validatorSet,PrivateKey:key,
 			EnginePath:enginePath,SignerJournalPath:signerPath,
