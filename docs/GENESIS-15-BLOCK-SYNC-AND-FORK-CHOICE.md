@@ -44,3 +44,15 @@ Not yet implemented:
 ## Safety boundary
 
 The current fork-choice selector is a decision primitive; it does not mutate a ledger. The current P2P block batch transport is not yet sufficient evidence of finality by itself. Do not expose it as trustless synchronization or use it to reorganize canonical state until the remaining acceptance items above are implemented and tested.
+
+
+## Batch 4 — resume and safety halt
+
+Implemented:
+1. Peer maintenance retries sync discovery when peers are connected. The canonical Bolt height is the durable resume cursor; after a restart, the node requests from the next uncommitted height.
+2. Receiving validator-set transition history triggers a fresh sync attempt, so batches rejected for missing historical validator sets can be retried after proofs arrive.
+3. A valid certificate that conflicts with an already canonical block writes a durable safety-halt record, cancels runtime work, closes P2P, and prevents restart from starting the network or proposing new blocks.
+
+A peer-reported height or tip hash alone is not treated as a certified conflict and cannot trigger a safety halt.
+
+Still outstanding: snapshot authentication, deep offline recovery, broader multi-node sync convergence, and certified fork-choice/reorganization integration.
