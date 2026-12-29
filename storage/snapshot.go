@@ -45,10 +45,11 @@ func snapshotDigest(snapshot StateSnapshot) (string, error) {
 // It does not authenticate finality; callers must still verify the certificate.
 func SealStateSnapshot(snapshot StateSnapshot) (StateSnapshot, error) {
 	if snapshot.Version != 1 || snapshot.ChainID == "" || snapshot.Height == 0 ||
-		snapshot.Block.Height != snapshot.Height || !snapshot.Block.VerifyHash() {
+		snapshot.Block.Height != snapshot.Height || !snapshot.Block.VerifyHash() || snapshot.Block.AccountStateRoot=="" {
 		return StateSnapshot{}, ErrInvalidSnapshot
 	}
 	snapshot.StateRoot = core.AccountStateRoot(snapshot.Accounts)
+	if snapshot.Block.AccountStateRoot!=snapshot.StateRoot { return StateSnapshot{},ErrInvalidSnapshot }
 	id, err := snapshotDigest(snapshot)
 	if err != nil { return StateSnapshot{}, err }
 	snapshot.SnapshotID = id
@@ -60,10 +61,10 @@ func SealStateSnapshot(snapshot StateSnapshot) (StateSnapshot, error) {
 func VerifyStateSnapshot(snapshot StateSnapshot, chainID string, validators *consensus.ValidatorSet) error {
 	if snapshot.Version != 1 || chainID == "" || snapshot.ChainID != chainID ||
 		snapshot.Height == 0 || snapshot.Block.Height != snapshot.Height ||
-		!snapshot.Block.VerifyHash() || validators == nil {
+		!snapshot.Block.VerifyHash() || snapshot.Block.AccountStateRoot=="" || validators == nil {
 		return ErrInvalidSnapshot
 	}
-	if snapshot.StateRoot != core.AccountStateRoot(snapshot.Accounts) ||
+	if snapshot.StateRoot != core.AccountStateRoot(snapshot.Accounts) || snapshot.Block.AccountStateRoot!=snapshot.StateRoot ||
 		snapshot.Certificate.ChainID != chainID ||
 		snapshot.Certificate.Height != snapshot.Height ||
 		snapshot.Certificate.BlockHash != snapshot.Block.Hash ||
