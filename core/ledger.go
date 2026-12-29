@@ -36,7 +36,7 @@ func NewLedger(genesisAllocations map[string]uint64) *Ledger {
 	for id, balance := range genesisAllocations {
 		l.accounts[id] = Account{Balance: balance}
 	}
-	genesis := Block{Height: 0, PreviousHash: "", Timestamp: 0, GenesisStateRoot: l.StateRoot(), EconomicStateRoot:func()string{root,_:=l.economicState.Root();return root}()}
+	genesis := Block{Height: 0, PreviousHash: "", Timestamp: 0, GenesisStateRoot: l.StateRoot(), AccountStateRoot:l.StateRoot(), EconomicStateRoot:func()string{root,_:=l.economicState.Root();return root}()}
 	genesis.Hash = genesis.CalculateHash()
 	l.blocks = append(l.blocks, genesis)
 	return l
@@ -121,6 +121,16 @@ func (l *Ledger) Blocks() []Block {
 	return out
 }
 
+// PreviewStateRoot deterministically computes the post-block account root without mutating the ledger.
+func (l *Ledger) PreviewStateRoot(block Block) (string,error) {
+	if l==nil { return "",ErrInvalidBlock }
+	preview:=cloneLedger(l)
+	block.AccountStateRoot=""
+	block.Hash=block.CalculateHash()
+	if err:=preview.applyBlock(block,false);err!=nil{return "",err}
+	return preview.StateRoot(),nil
+}
+
 // ValidateBlock runs the exact canonical state-transition checks on a private
 // ledger copy without mutating the live ledger.
 func (l *Ledger) ValidateBlock(block Block) error {
@@ -130,7 +140,10 @@ func (l *Ledger) ValidateBlock(block Block) error {
 
 // ApplyBlock validates a complete state transition before publishing any
 // account, receipt, or block changes. All storage backends replay this path.
-func (l *Ledger) ApplyBlock(block Block) error {
+func (l *Ledger) ApplyBlock(block Block) error { return l.applyBlock(block,true) }
+
+// applyBlock can preview a transition before its state root is inserted into the block hash.
+func (l *Ledger) applyBlock(block Block, enforceAccountRoot bool) error {
 	if len(l.blocks) == 0 || uint64(len(block.Transactions)) > uint64(^uint32(0)) || !block.VerifyHash() {
 		return ErrInvalidBlock
 	}
@@ -238,6 +251,7 @@ func (l *Ledger) ApplyBlock(block Block) error {
 		orderedReceipts[index]=receipt
 		newReceipts[id]=receipt
 	}
+	if enforceAccountRoot && (l.chainID!="" || block.AccountStateRoot!="") && block.AccountStateRoot!=accountMerkleRoot(next) { return ErrInvalidBlock }
 	if len(block.Receipts)>0 || l.chainID!="" {
 		if len(block.Receipts)!=len(orderedReceipts) { return ErrInvalidBlock }
 		for i,receipt:=range orderedReceipts { if block.Receipts[i]!=receipt { return ErrInvalidBlock } }
