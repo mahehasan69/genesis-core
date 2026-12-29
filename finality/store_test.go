@@ -114,7 +114,7 @@ func TestApplyFinalizedBlockRejectsUncertifiedOrConflictingCanonicalBlocks(t *te
 	cfg,keys,header:=finalityFixture(t)
 	ledger,err:=core.NewLedgerForChain("finality-test",nil);if err!=nil{t.Fatal(err)}
 	genesis,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
-	block:=core.NewBlock(1,genesis.Hash,nil);block.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit;block.Hash=block.CalculateHash()
+	block:=core.NewBlock(1,genesis.Hash,nil);block.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit;block.AccountStateRoot,err=ledger.PreviewStateRoot(block);if err!=nil{t.Fatal(err)};block.Hash=block.CalculateHash()
 	entry:=makeFinalizedEntry(t,header,cfg.InitialValidatorSet,keys)
 	store,err:=Open(cfg);if err!=nil{t.Fatal(err)}
 	entry.Certificate.Votes[0].Signature[0]^=0xff
