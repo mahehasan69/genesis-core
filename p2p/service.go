@@ -80,6 +80,8 @@ type ServiceConfig struct {
 	LoadValidatorTransitionAcks func() ([]ValidatorTransitionAckRecord, error)
 	BlocksFrom func(uint64, int) ([]core.Block, error)
 	ApplySyncedBlock func(core.Block) error
+	RequireCertifiedSync bool
+	ApplyCertifiedBatch func([]CertifiedBlock) error
 	// SyncAnchor returns the next expected height and its parent hash before a batch is applied.
 	SyncAnchor func() (uint64, string, error)
 	Ledger core.LedgerStore
@@ -91,6 +93,15 @@ type SyncStatus struct {
 	Height uint64 `json:"height"`
 	TipHash string `json:"tip_hash"`
 	StateRoot string `json:"state_root"`
+}
+
+type CertifiedBlock struct {
+	Block core.Block `json:"block"`
+	Certificate consensus.CommitCertificate `json:"certificate"`
+}
+
+type certifiedBlockBatch struct {
+	Blocks []CertifiedBlock `json:"blocks"`
 }
 
 // ValidatorSetTransitionRecord is the complete proof-carrying record needed to verify one activation.
