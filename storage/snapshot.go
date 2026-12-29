@@ -38,7 +38,7 @@ func snapshotDigest(snapshot StateSnapshot) (string, error) {
 	encoded, err := json.Marshal(snapshot)
 	if err != nil { return "", err }
 	if len(encoded) > maxSnapshotBytes { return "", ErrSnapshotTooLarge }
-	domain := append([]byte("GENESIS-AUTHENTICATED-SNAPSHOT-v1\\x00"), encoded...)
+	domain := append([]byte("GENESIS-AUTHENTICATED-SNAPSHOT-v1\x00"), encoded...)
 	sum := sha256.Sum256(domain)
 	return hex.EncodeToString(sum[:]), nil
 }
