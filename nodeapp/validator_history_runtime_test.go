@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/mahehasan69/genesis-core/consensus"
 )
 
 func TestValidatorRuntimeOpensAndRecoversValidatorSetHistory(t *testing.T) {
@@ -57,5 +56,4 @@ func TestValidatorRuntimeOpensAndRecoversValidatorSetHistory(t *testing.T) {
 	if recovered.Driver == nil || recovered.Service == nil {
 		t.Fatal("validator runtime did not restore consensus components with history")
 	}
-	_ = consensus.ErrValidatorSetHistory
 }
