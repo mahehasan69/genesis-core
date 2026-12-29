@@ -16,8 +16,21 @@ Implemented:
 3. Add adversarial tests proving an invalid uncertified suffix cannot veto a valid finalized prefix, while an invalid certified state transition is rejected.
 
 Not yet implemented:
-- Carry commit certificates and validator-set transition proofs alongside synchronized block batches.
-- Verify each synchronized block's certificate against the historical validator set before canonical application.
+## Batch 2 — certificate-carrying synchronization
+
+Implemented:
+1. Bounded block batches carry one commit certificate per block.
+2. Receivers verify contiguity, block hashes, chain IDs, and each certificate against the historical validator set before invoking the application callback.
+3. Strict mode rejects legacy block-only synchronization payloads.
+
+## Batch 3 — atomic certified persistence
+
+Implemented:
+1. Bolt persists a certified block batch, certificate records, transaction indexes, receipts, account state, and tip metadata in one write transaction.
+2. Runtime validator commits and non-validator synchronization use the same certificate-backed persistence boundary.
+3. Startup recovery verifies stored certificate-to-block bindings; tests cover batch persistence and restart recovery.
+
+Not yet implemented:
 - Persist sync cursors and resume interrupted transfers without skipping or duplicating heights.
 - Connect certificate-gated fork choice to a transactional canonical ledger reorganization that cannot cross finality.
 - Verify snapshots against authenticated state roots and exercise deep offline recovery.
