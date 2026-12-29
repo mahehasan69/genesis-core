@@ -125,7 +125,8 @@ func Open(cfg Config) (*Runtime,error) {
 			},
 			ProcessValidatorSetTransition:func(next *consensus.ValidatorSet, header core.BlockHeader, certificate consensus.CommitCertificate, transition consensus.ValidatorSetTransition) error {
 				if runtime.ValidatorHistory == nil || next == nil { return consensus.ErrInvalidValidatorSetTransition }
-				return runtime.ValidatorHistory.Append(consensus.ValidatorSetHistoryRecord{Header:header, Certificate:certificate, Transition:transition})
+				if err := runtime.ValidatorHistory.Append(consensus.ValidatorSetHistoryRecord{Header:header, Certificate:certificate, Transition:transition}); err != nil { return err }
+				return runtime.refreshNextValidatorSet()
 			},
 			LoadValidatorTransitions:func(fromHeaderHeight uint64, limit int) ([]p2p.ValidatorSetTransitionRecord,error) {
 				if runtime.ValidatorHistory == nil { return nil, consensus.ErrValidatorSetHistory }
@@ -137,8 +138,8 @@ func Open(cfg Config) (*Runtime,error) {
 			},
 			LoadValidatorSetState:func() (*consensus.ValidatorSet,uint64,error) {
 				if runtime.ValidatorHistory == nil { return nil,0,consensus.ErrValidatorSetHistory }
-				active := runtime.ValidatorHistory.ActiveSet()
-				if active == nil { return nil,0,consensus.ErrValidatorSetHistoryClosed }
+				active, historyErr := runtime.ValidatorHistory.SetForHeight(ledger.Height()+1)
+				if historyErr != nil { return nil,0,historyErr }
 				return active,runtime.ValidatorHistory.LastTransitionHeight(),nil
 			},
 		})
