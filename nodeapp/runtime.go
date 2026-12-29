@@ -357,7 +357,7 @@ func (r *Runtime) commitCertifiedBlock(certificate consensus.CommitCertificate) 
 		if err=r.Ledger.StoreCommitCertificate(certificate.Height,committed.Hash,rawCertificate);err!=nil{return err}
 		if err=persistCommitCertificate(r.finalityDir,certificate);err!=nil{return err}
 		if err=r.Pool.RemoveIncluded(committed);err!=nil{return err}
-		if staged,stagedErr:=r.Candidates.Get(r.Config.ChainID,height,certificate.BlockHash);stagedErr==nil {
+		if staged,stagedErr:=r.Candidates.Get(r.Config.ChainID,certificate.Height,certificate.BlockHash);stagedErr==nil {
 			if !_removeCandidate(r.Candidates,p2p.Candidate{ChainID:r.Config.ChainID,Block:staged}){return errors.New("could not durably remove committed candidate")}
 		}
 		return nil
