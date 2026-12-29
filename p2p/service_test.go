@@ -1078,19 +1078,18 @@ func TestRetrySyncCatchUpResumesFromDurableLedgerHeight(t *testing.T) {
 	sourceNode,err:=NewNode("sync-resume",sourceKey,nil);if err!=nil{t.Fatal(err)}
 	replicaNode,err:=NewNode("sync-resume",replicaKey,nil);if err!=nil{t.Fatal(err)}
 	if _,err=NewService(ServiceConfig{Node:sourceNode,Ledger:source});err!=nil{t.Fatal(err)}
-	replicaService,err:=NewService(ServiceConfig{Node:replicaNode,Ledger:replica});if err!=nil{t.Fatal(err)}
+	applied:=make(chan struct{},1)
+	replicaService,err:=NewService(ServiceConfig{Node:replicaNode,Ledger:replica,OnSyncBatchApplied:func(){select{case applied<-struct{}{}:default:}}});if err!=nil{t.Fatal(err)}
 	if err=sourceNode.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
 	if err=replicaNode.Start("127.0.0.1:0");err!=nil{_ = sourceNode.Close();t.Fatal(err)}
 	defer sourceNode.Close()
 	defer replicaNode.Close()
 	if err=replicaNode.Connect(sourceNode.Addr());err!=nil{t.Fatal(err)}
 	if err=replicaService.RetrySyncCatchUp();err!=nil{t.Fatal(err)}
-	deadline:=time.After(5*time.Second)
-	for replica.Height()!=1 {
-		select {
-		case <-deadline:t.Fatalf("automatic sync retry did not resume at next durable height; replica=%d",replica.Height())
-		case <-time.After(10*time.Millisecond):
-		}
+	select {
+	case <-applied:
+	case <-time.After(5*time.Second):t.Fatal("automatic sync retry did not apply the requested durable-height batch")
 	}
+	if replica.Height()!=1{t.Fatalf("unexpected resumed replica height: %d",replica.Height())}
 	if replica.StateRoot()!=source.StateRoot(){t.Fatal("resumed replica state root differs from source")}
 }
