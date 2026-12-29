@@ -90,13 +90,15 @@ func Open(cfg Config) (*Runtime,error) {
 	}
 	if err=runtime.recoverFinality();err!=nil{if runtime.ValidatorHistory != nil { _ = runtime.ValidatorHistory.Close() }; _ = node.Close();return failLedger(err)}
 	if err=runtime.refreshNextValidatorSet();err!=nil{if runtime.ValidatorHistory != nil { _ = runtime.ValidatorHistory.Close() }; _ = node.Close();return failLedger(err)}
+	// Use the history-authenticated set for the next uncommitted height after recovery.
+	if runtime.NextValidatorSet != nil { runtime.ValidatorSet = runtime.NextValidatorSet; validatorSet = runtime.NextValidatorSet }
 	if cfg.ValidatorEnabled {
 		consensusDir:=filepath.Join(cfg.DataDir,"consensus")
 		if err=os.MkdirAll(consensusDir,0700);err!=nil{_ = node.Close();return failLedger(err)}
 		height:=ledger.Height()+1
 		enginePath:=filepath.Join(consensusDir,fmt.Sprintf("engine-%020d.json",height))
 		signerPath:=filepath.Join(consensusDir,"signer.jsonl")
-		driver,driverErr:=consensus.OpenDriver(consensus.DriverConfig{
+		driver,driverErr:=consensus.OpenDriverForHeight(consensus.DriverConfig{
 			ChainID:cfg.ChainID,Height:height,ValidatorSet:validatorSet,PrivateKey:key,
 			EnginePath:enginePath,SignerJournalPath:signerPath,
 			ValidateBlock:func(hash string)error{
@@ -104,7 +106,7 @@ func Open(cfg Config) (*Runtime,error) {
 				if block.Height!=height||block.Hash!=hash{return consensus.ErrInvalidProposal}
 				return ledger.ValidateBlock(block)
 			},
-		})
+		}, runtime.ValidatorHistory)
 		if driverErr!=nil{_ = node.Close();return failLedger(driverErr)}
 		runtime.Driver=driver
 		service,serviceErr:=p2p.NewValidatorService(p2p.ValidatorServiceConfig{

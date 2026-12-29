@@ -50,6 +50,25 @@ func OpenDriver(cfg DriverConfig) (*Driver, error) {
 		chainID:cfg.ChainID, height:cfg.Height, validateBlock:cfg.ValidateBlock}, nil
 }
 
+// OpenDriverForHeight derives the signing and verification set from the
+// authenticated durable history. This is the restart-safe entry point for a
+// validator at a height that may follow one or more set transitions. A
+// conflicting caller-supplied set is rejected rather than trusted.
+func OpenDriverForHeight(cfg DriverConfig, history *ValidatorSetHistory) (*Driver, error) {
+	if history == nil || cfg.Height == 0 {
+		return nil, ErrValidatorSetHistory
+	}
+	authenticated, err := history.SetForHeight(cfg.Height)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.ValidatorSet != nil && cfg.ValidatorSet.Fingerprint() != authenticated.Fingerprint() {
+		return nil, ErrInvalidValidatorSetTransition
+	}
+	cfg.ValidatorSet = authenticated
+	return OpenDriver(cfg)
+}
+
 // Propose creates and persists the current-round proposal if this key is the
 // deterministic proposer. It then processes the proposal locally and returns
 // the proposal plus this validator's first prevote.
