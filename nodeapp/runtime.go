@@ -25,6 +25,7 @@ type Runtime struct {
 	Driver *consensus.Driver
 	Ledger *core.BoltLedger
 	ValidatorSet *consensus.ValidatorSet
+	ValidatorHistory *consensus.ValidatorSetHistory
 	Pool *mempool.Pool
 	Economics *economics.Store
 	ProducerPublicKey []byte
@@ -81,7 +82,12 @@ func Open(cfg Config) (*Runtime,error) {
 	roundTimeout:=5*time.Second
 	if cfg.RoundTimeoutMS>0{roundTimeout=time.Duration(cfg.RoundTimeoutMS)*time.Millisecond}
 	runtime:=&Runtime{Config:cfg,Node:node,Ledger:ledger,Pool:pool,Economics:economicStore,ValidatorSet:validatorSet,Candidates:candidates,ProducerPublicKey:append([]byte(nil),key.Public().(ed25519.PublicKey)...),finalityDir:filepath.Join(cfg.DataDir,"finality"),consensusRoundTimeout:roundTimeout}
-	if err=runtime.recoverFinality();err!=nil{_ = node.Close();return failLedger(err)}
+	if validatorSet != nil {
+		history, historyErr := consensus.OpenValidatorSetHistory(filepath.Join(cfg.DataDir, "consensus", "validator-sets.json"), cfg.ChainID, validatorSet)
+		if historyErr != nil { _ = node.Close(); return failLedger(historyErr) }
+		runtime.ValidatorHistory = history
+	}
+	if err=runtime.recoverFinality();err!=nil{if runtime.ValidatorHistory != nil { _ = runtime.ValidatorHistory.Close() }; _ = node.Close();return failLedger(err)}
 	if cfg.ValidatorEnabled {
 		consensusDir:=filepath.Join(cfg.DataDir,"consensus")
 		if err=os.MkdirAll(consensusDir,0700);err!=nil{_ = node.Close();return failLedger(err)}
@@ -113,7 +119,25 @@ func Open(cfg Config) (*Runtime,error) {
 			ProcessCommitCertificate:func(certificate consensus.CommitCertificate)error{return runtime.commitCertifiedBlock(certificate)},
 			ValidatorSetForHeight:func(height uint64)(*consensus.ValidatorSet,error){
 				if height==0||height>ledger.Height()+1{return nil,consensus.ErrUnknownValidator}
-				return validatorSet,nil
+				return runtime.ValidatorHistory.SetForHeight(height)
+			},
+			ProcessValidatorSetTransition:func(next *consensus.ValidatorSet, header core.BlockHeader, certificate consensus.CommitCertificate, transition consensus.ValidatorSetTransition) error {
+				if runtime.ValidatorHistory == nil || next == nil { return consensus.ErrInvalidValidatorSetTransition }
+				return runtime.ValidatorHistory.Append(consensus.ValidatorSetHistoryRecord{Header:header, Certificate:certificate, Transition:transition})
+			},
+			LoadValidatorTransitions:func(fromHeaderHeight uint64, limit int) ([]p2p.ValidatorSetTransitionRecord,error) {
+				if runtime.ValidatorHistory == nil { return nil, consensus.ErrValidatorSetHistory }
+				records, historyErr := runtime.ValidatorHistory.RecordsFrom(fromHeaderHeight, limit)
+				if historyErr != nil { return nil, historyErr }
+				out := make([]p2p.ValidatorSetTransitionRecord, len(records))
+				for i, record := range records { out[i] = p2p.ValidatorSetTransitionRecord{Header:record.Header, Certificate:record.Certificate, Transition:record.Transition} }
+				return out, nil
+			},
+			LoadValidatorSetState:func() (*consensus.ValidatorSet,uint64,error) {
+				if runtime.ValidatorHistory == nil { return nil,0,consensus.ErrValidatorSetHistory }
+				active := runtime.ValidatorHistory.ActiveSet()
+				if active == nil { return nil,0,consensus.ErrValidatorSetHistoryClosed }
+				return active,runtime.ValidatorHistory.LastTransitionHeight(),nil
 			},
 		})
 		if serviceErr!=nil{_ = driver.Close();_ = node.Close();return failLedger(serviceErr)}
@@ -303,6 +327,7 @@ func (r *Runtime) Close() error {
 		if r.Node!=nil{r.closeErr=errors.Join(r.closeErr,r.Node.Close())}
 		r.maintenance.Wait()
 		if r.Driver!=nil{r.closeErr=errors.Join(r.closeErr,r.Driver.Close())}
+		if r.ValidatorHistory!=nil{r.closeErr=errors.Join(r.closeErr,r.ValidatorHistory.Close())}
 		if r.Ledger!=nil{r.closeErr=errors.Join(r.closeErr,r.Ledger.Close())}
 	})
 	return r.closeErr
