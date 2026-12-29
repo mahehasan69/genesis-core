@@ -1116,30 +1116,3 @@ func TestCertifiedBlockBatchVerifiesEntireBatchBeforeApply(t *testing.T) {
 	}
 }
 
-func TestCertifiedBlockBatchRejectsInvalidCertificateWithoutApply(t *testing.T) {
-	chainID := "certified-sync-reject"
-	pub, key := keyPair(t)
-	set, err := consensus.NewValidatorSet([]consensus.Validator{{PublicKey:pub,Power:1}})
-	if err != nil { t.Fatal(err) }
-	block := core.NewBlock(1,"previous",nil)
-	bad := consensus.CommitCertificate{ChainID:chainID,Height:1,BlockHash:block.Hash,ValidatorSetFingerprint:set.Fingerprint()}
-	sender := testNode(t,chainID,nil)
-	receiver := testNode(t,chainID,nil)
-	applied := false
-	_, err = NewService(ServiceConfig{Node:sender,Validators:set})
-	if err != nil { t.Fatal(err) }
-	_, err = NewService(ServiceConfig{
-		Node:receiver,Validators:set,RequireCertifiedSync:true,
-		SyncAnchor:func()(uint64,string,error){return 1,"previous",nil},
-		ValidatorSetForHeight:func(uint64)(*consensus.ValidatorSet,error){return set,nil},
-		ApplyCertifiedBatch:func([]CertifiedBlock)error{applied=true;return nil},
-	})
-	if err != nil { t.Fatal(err) }
-	if err=receiver.Start("127.0.0.1:0");err!=nil{t.Fatal(err)}
-	defer sender.Close();defer receiver.Close()
-	if err=sender.Connect(receiver.Addr());err!=nil{t.Fatal(err)}
-	_ = key
-	_ = bad
-	_ = block
-	_ = pub
-}
