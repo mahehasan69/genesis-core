@@ -115,3 +115,37 @@ func TestSelectFinalizedForkRejectsMissingValidatorSet(t *testing.T) {
 		t.Fatalf("missing validator set was not rejected: %v", err)
 	}
 }
+
+
+func TestValidateFinalizedHistoryDoesNotExecuteUncertifiedSuffix(t *testing.T) {
+	genesis := core.NewBlock(0, "", nil)
+	finalized := forkBlock(1, genesis.Hash, genesis.Timestamp+1)
+	unfinalized := forkBlock(2, finalized.Hash, finalized.Timestamp+1)
+	set, keys := forkValidatorFixture(t)
+	history := certifiedForkFixture(t, []core.Block{genesis, finalized, unfinalized}, "fork-prefix-validation", set, keys)
+	delete(history.Certificates, 2)
+	delete(history.ValidatorSets, 2)
+	executed := make([]uint64, 0)
+	history.ValidateBlock = func(parent, block core.Block) error {
+		executed = append(executed, block.Height)
+		if block.Height == 2 { return errors.New("unfinalized suffix must not execute") }
+		return nil
+	}
+	height, hash, err := ValidateFinalizedHistory("fork-prefix-validation", history)
+	if err != nil { t.Fatalf("uncertified suffix blocked finalized prefix: %v", err) }
+	if height != 1 || hash != finalized.Hash { t.Fatalf("unexpected finalized checkpoint: %d %s", height, hash) }
+	if len(executed) != 1 || executed[0] != 1 { t.Fatalf("executed heights outside finalized prefix: %v", executed) }
+}
+
+func TestValidateFinalizedHistoryRejectsInvalidCertifiedStateTransition(t *testing.T) {
+	genesis := core.NewBlock(0, "", nil)
+	finalized := forkBlock(1, genesis.Hash, genesis.Timestamp+1)
+	set, keys := forkValidatorFixture(t)
+	history := certifiedForkFixture(t, []core.Block{genesis, finalized}, "fork-invalid-state", set, keys)
+	history.ValidateBlock = func(parent, block core.Block) error {
+		return errors.New("state transition rejected")
+	}
+	if _, _, err := ValidateFinalizedHistory("fork-invalid-state", history); !errors.Is(err, ErrInvalidFinalityHistory) {
+		t.Fatalf("invalid finalized state transition was accepted: %v", err)
+	}
+}

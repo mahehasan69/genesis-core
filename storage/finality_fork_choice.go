@@ -20,8 +20,8 @@ type FinalizedHistory struct {
 	Certificates map[uint64]consensus.CommitCertificate
 	ValidatorSets map[uint64]*consensus.ValidatorSet
 	// ValidateBlock must execute the block against a disposable/candidate
-	// parent state and reject any invalid state transition. Structural hash
-	// checks alone are not sufficient for canonical fork selection.
+	// parent state and reject any invalid state transition. It is called only
+	// for blocks covered by a contiguous, verified commit-certificate prefix.
 	ValidateBlock func(parent, block core.Block) error
 }
 
@@ -34,17 +34,21 @@ type ForkChoiceDecision struct {
 	CommonAncestorHeight uint64
 }
 
+// ValidateFinalizedHistory returns the highest contiguous, certificate-backed
+// prefix after checking its state transitions. Structurally valid but
+// uncertified suffix blocks do not participate in finality validation.
+func ValidateFinalizedHistory(chainID string, history FinalizedHistory) (uint64, string, error) {
+	return finalizedPrefix(chainID, history)
+}
+
 func finalizedPrefix(chainID string, history FinalizedHistory) (uint64, string, error) {
 	if chainID == "" || len(history.Blocks) == 0 || history.ValidateBlock == nil || len(history.Certificates) != len(history.ValidatorSets) {
 		return 0, "", ErrInvalidFinalityHistory
 	}
+	// Validate the complete candidate's encoding and hash-linked structure,
+	// but do not execute an uncertified suffix as if it were canonical.
 	if err := validateHistory(history.Blocks); err != nil {
 		return 0, "", err
-	}
-	for index := 1; index < len(history.Blocks); index++ {
-		if err := history.ValidateBlock(history.Blocks[index-1], history.Blocks[index]); err != nil {
-			return 0, "", ErrInvalidFinalityHistory
-		}
 	}
 	var height uint64
 	for index := 1; index < len(history.Blocks); index++ {
@@ -68,6 +72,12 @@ func finalizedPrefix(chainID string, history FinalizedHistory) (uint64, string, 
 		}
 	}
 	if height >= uint64(len(history.Blocks)) { return 0, "", ErrInvalidFinalityHistory }
+	// State execution is required only through the certified checkpoint.
+	for index := 1; index <= int(height); index++ {
+		if err := history.ValidateBlock(history.Blocks[index-1], history.Blocks[index]); err != nil {
+			return 0, "", ErrInvalidFinalityHistory
+		}
+	}
 	return height, history.Blocks[height].Hash, nil
 }
 
