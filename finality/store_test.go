@@ -21,7 +21,7 @@ func finalityFixture(t *testing.T)(Config,[]ed25519.PrivateKey,core.BlockHeader)
 	set,err:=consensus.NewValidatorSet(validators);if err!=nil{t.Fatal(err)}
 	ledger,err:=core.NewLedgerForChain("finality-test",nil);if err!=nil{t.Fatal(err)}
 	genesis,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
-	block:=core.NewBlock(1,genesis.Hash,nil);block.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit;block.Hash=block.CalculateHash()
+	block:=core.NewBlock(1,genesis.Hash,nil);block.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit;block.AccountStateRoot,err=ledger.PreviewStateRoot(block);if err!=nil{t.Fatal(err)};block.Hash=block.CalculateHash()
 	return Config{Path:filepath.Join(t.TempDir(),"finality.json"),ChainID:"finality-test",TrustedHeight:0,TrustedHash:genesis.Hash,InitialValidatorSet:set},keys,block.Header()
 }
 
@@ -96,7 +96,7 @@ func TestApplyFinalizedBlockArchivesFirstAndRecoversAfterLedgerFailure(t *testin
 	ledger,err:=core.NewLedgerForChain("finality-test",nil)
 	if err!=nil{t.Fatal(err)}
 	genesis,err:=ledger.BlockByHeight(0);if err!=nil{t.Fatal(err)}
-	block:=core.NewBlock(1,genesis.Hash,nil);block.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit;block.Hash=block.CalculateHash()
+	block:=core.NewBlock(1,genesis.Hash,nil);block.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit;block.AccountStateRoot,err=ledger.PreviewStateRoot(block);if err!=nil{t.Fatal(err)};block.Hash=block.CalculateHash()
 	if block.Hash!=header.Hash{t.Fatal("fixture block hash mismatch")}
 	if err:=ledger.ValidateBlock(block);err!=nil{t.Fatalf("preflight valid finalized block: %v (height=%d prev=%s timestamp=%d basefee=%d verify=%v)",err,block.Height,block.PreviousHash,block.Timestamp,block.BaseFeePerUnit,block.VerifyHash())}
 	entry:=makeFinalizedEntry(t,header,cfg.InitialValidatorSet,keys)
@@ -121,7 +121,7 @@ func TestApplyFinalizedBlockRejectsUncertifiedOrConflictingCanonicalBlocks(t *te
 	if err:=store.ApplyFinalizedBlock(ledger,block,entry.Certificate,nil);err==nil{t.Fatal("invalid commit certificate accepted")}
 	if ledger.Height()!=0{t.Fatal("uncertified block changed canonical ledger")}
 	if height,_:=store.Latest();height!=0{t.Fatal("invalid certificate changed finality archive")}
-	conflict:=core.NewBlock(1,genesis.Hash,nil);conflict.Timestamp++;conflict.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit;conflict.Hash=conflict.CalculateHash()
+	conflict:=core.NewBlock(1,genesis.Hash,nil);conflict.Timestamp++;conflict.BaseFeePerUnit=core.DefaultFeePolicy().BaseFeePerUnit;conflict.AccountStateRoot,err=ledger.PreviewStateRoot(conflict);if err!=nil{t.Fatal(err)};conflict.Hash=conflict.CalculateHash()
 	if err:=ledger.ValidateBlock(conflict);err!=nil{t.Fatalf("conflict fixture invalid before apply: %v (height=%d prev=%s timestamp=%d basefee=%d verify=%v)",err,conflict.Height,conflict.PreviousHash,conflict.Timestamp,conflict.BaseFeePerUnit,conflict.VerifyHash())}
 	if err:=ledger.ApplyBlock(conflict);err!=nil{t.Fatal(err)}
 	validEntry:=makeFinalizedEntry(t,header,cfg.InitialValidatorSet,keys)
