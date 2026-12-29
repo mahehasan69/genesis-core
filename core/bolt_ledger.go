@@ -20,6 +20,7 @@ var (
 	ErrBoltLedgerClosed = errors.New("bolt ledger is closed")
 	ErrDuplicateStoredTransaction = errors.New("duplicate transaction identifier in canonical history")
 	ErrLedgerGenesisHashMismatch = errors.New("configured genesis fingerprint does not match persisted ledger")
+	ErrCommitCertificateBlockMismatch = errors.New("commit certificate does not match canonical block")
 )
 
 var (
@@ -28,6 +29,7 @@ var (
 	boltAccountsBucket = []byte("accounts")
 	boltTransactionsBucket = []byte("transactions")
 	boltReceiptsBucket = []byte("receipts")
+	boltCertificatesBucket = []byte("commit_certificates")
 	boltSchemaKey = []byte("schema_version")
 	boltGenesisKey = []byte("genesis_allocations")
 	boltChainIDKey = []byte("chain_id")
@@ -150,7 +152,7 @@ func OpenBoltLedgerForGenesisWithEconomicPolicyAndValidators(path,chainID,genesi
 	if err!=nil{return nil,err}
 	store:=&BoltLedger{db:db,genesis:cloneAllocations(genesisAllocations),chainID:chainID,genesisHash:genesisHash,genesisValidators:cloneGenesisValidators(validators),economicPolicy:policy}
 	err=db.Update(func(tx *bolt.Tx)error{
-		for _,name:=range [][]byte{boltMetaBucket,boltBlocksBucket,boltAccountsBucket,boltTransactionsBucket,boltReceiptsBucket} {
+		for _,name:=range [][]byte{boltMetaBucket,boltBlocksBucket,boltAccountsBucket,boltTransactionsBucket,boltReceiptsBucket,boltCertificatesBucket} {
 			if _,e:=tx.CreateBucketIfNotExists(name);e!=nil{return e}
 		}
 		meta:=tx.Bucket(boltMetaBucket)
@@ -222,6 +224,7 @@ func (p *BoltLedger) recover() (*Ledger,error) {
 		if expected==0 || expected-1!=storedHeight || recovered.StateRoot()!=storedRoot{return ErrPersistentLedger}
 		if err:=verifyBoltIndexes(tx,recovered);err!=nil{return err}
 		if err:=verifyBoltReceipts(tx,recovered);err!=nil{return err}
+		if err:=verifyBoltCertificates(tx,recovered);err!=nil{return err}
 		return nil
 	})
 	return recovered,err
@@ -254,6 +257,19 @@ func verifyBoltIndexes(tx *bolt.Tx,ledger *Ledger) error {
 	return nil
 }
 
+func verifyBoltCertificates(tx *bolt.Tx, ledger *Ledger) error {
+	bucket:=tx.Bucket(boltCertificatesBucket)
+	if bucket==nil{return ErrPersistentLedger}
+	return bucket.ForEach(func(key, value []byte)error{
+		if len(key)!=8{return ErrPersistentLedger}
+		height:=binary.BigEndian.Uint64(key)
+		if height>=uint64(len(ledger.blocks)){return ErrPersistentLedger}
+		var record storedCommitCertificate
+		if json.Unmarshal(value,&record)!=nil || len(record.Certificate)==0 || record.BlockHash!=ledger.blocks[height].Hash{return ErrPersistentLedger}
+		return nil
+	})
+}
+
 func (p *BoltLedger) available() error {
 	if p.closed{return ErrBoltLedgerClosed}
 	if p.poisoned{return ErrBoltLedgerUnavailable}
@@ -269,10 +285,27 @@ func (p *BoltLedger) ValidateBlock(block Block) error {
 
 func (p *BoltLedger) ApplyBlock(block Block) error {return p.ApplyBlocks([]Block{block})}
 
-// ApplyBlocks commits blocks, account state, transaction indexes, and tip
-// metadata in one bbolt write transaction. Memory is published only after the
-// database transaction commits successfully.
+// ApplyBlocks atomically commits canonical blocks and all derived ledger indexes.
 func (p *BoltLedger) ApplyBlocks(blocks []Block) error {
+	return p.applyBlocks(blocks, nil)
+}
+
+// ApplyCertifiedBlocks atomically commits a contiguous block batch together
+// with the exact JSON-encoded commit certificate for each block. Certificate
+// cryptographic verification is performed by the node runtime before calling
+// this storage boundary; bbolt guarantees neither side can commit alone.
+func (p *BoltLedger) ApplyCertifiedBlocks(blocks []Block, certificates [][]byte) error {
+	if len(blocks)==0 || len(blocks)!=len(certificates) { return ErrInvalidBlock }
+	for _, certificate := range certificates { if len(certificate)==0 { return ErrInvalidBlock } }
+	return p.applyBlocks(blocks, certificates)
+}
+
+type storedCommitCertificate struct {
+	BlockHash string `json:"block_hash"`
+	Certificate []byte `json:"certificate"`
+}
+
+func (p *BoltLedger) applyBlocks(blocks []Block, certificates [][]byte) error {
 	if len(blocks)==0{return ErrInvalidBlock}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -283,12 +316,17 @@ func (p *BoltLedger) ApplyBlocks(blocks []Block) error {
 		blockBucket:=tx.Bucket(boltBlocksBucket)
 		txBucket:=tx.Bucket(boltTransactionsBucket)
 		receiptBucket:=tx.Bucket(boltReceiptsBucket)
-		for _,block:=range blocks {
+		certificateBucket:=tx.Bucket(boltCertificatesBucket)
+		for index,block:=range blocks {
 			if err:=putJSON(blockBucket,boltHeightKeyBytes(block.Height),block);err!=nil{return err}
-			for index,transaction:=range block.Transactions {
+			if certificates!=nil {
+				if certificateBucket.Get(boltHeightKeyBytes(block.Height))!=nil { return ErrPersistentLedger }
+				if err:=putJSON(certificateBucket,boltHeightKeyBytes(block.Height),storedCommitCertificate{BlockHash:block.Hash,Certificate:append([]byte(nil),certificates[index]...)});err!=nil{return err}
+			}
+			for txIndex,transaction:=range block.Transactions {
 				id:=[]byte(transaction.ID())
 				if txBucket.Get(id)!=nil{return ErrDuplicateStoredTransaction}
-				if err:=txBucket.Put(id,encodeTransactionLocation(TransactionLocation{Height:block.Height,Index:index}));err!=nil{return err}
+				if err:=txBucket.Put(id,encodeTransactionLocation(TransactionLocation{Height:block.Height,Index:txIndex}));err!=nil{return err}
 				receipt,e:=next.ReceiptByTxID(transaction.ID());if e!=nil{return e}
 				if err:=putJSON(receiptBucket,id,receipt);err!=nil{return err}
 			}
@@ -301,6 +339,44 @@ func (p *BoltLedger) ApplyBlocks(blocks []Block) error {
 	if err!=nil {p.poisoned=true;return err}
 	p.ledger=next
 	return nil
+}
+
+// StoreCommitCertificate durably attaches a certificate to an already
+// canonical block. Identical retries are idempotent; conflicting certificates
+// or block hashes are rejected.
+func (p *BoltLedger) StoreCommitCertificate(height uint64, blockHash string, certificate []byte) error {
+	if len(certificate)==0 || blockHash=="" { return ErrInvalidBlock }
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err:=p.available();err!=nil{return err}
+	if height>=uint64(len(p.ledger.blocks)) || p.ledger.blocks[height].Hash!=blockHash { return ErrCommitCertificateBlockMismatch }
+	err:=p.db.Update(func(tx *bolt.Tx)error{
+		bucket:=tx.Bucket(boltCertificatesBucket)
+		key:=boltHeightKeyBytes(height)
+		var existing storedCommitCertificate
+		if raw:=bucket.Get(key);raw!=nil {
+			if json.Unmarshal(raw,&existing)!=nil || existing.BlockHash!=blockHash { return ErrPersistentLedger }
+			return nil
+		}
+		return putJSON(bucket,key,storedCommitCertificate{BlockHash:blockHash,Certificate:append([]byte(nil),certificate...)})
+	})
+	if err!=nil{p.poisoned=true}
+	return err
+}
+
+// LoadCommitCertificate returns the stored opaque certificate and its bound block hash.
+func (p *BoltLedger) LoadCommitCertificate(height uint64) ([]byte,string,error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err:=p.available();err!=nil{return nil,"",err}
+	var record storedCommitCertificate
+	err:=p.db.View(func(tx *bolt.Tx)error{
+		raw:=tx.Bucket(boltCertificatesBucket).Get(boltHeightKeyBytes(height))
+		if raw==nil{return ErrBlockNotFound}
+		return json.Unmarshal(raw,&record)
+	})
+	if err!=nil{return nil,"",err}
+	return append([]byte(nil),record.Certificate...),record.BlockHash,nil
 }
 
 func (p *BoltLedger) Account(id string) Account {
