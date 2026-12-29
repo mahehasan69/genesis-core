@@ -355,7 +355,7 @@ func (p *BoltLedger) StoreCommitCertificate(height uint64, blockHash string, cer
 		key:=boltHeightKeyBytes(height)
 		var existing storedCommitCertificate
 		if raw:=bucket.Get(key);raw!=nil {
-			if json.Unmarshal(raw,&existing)!=nil || existing.BlockHash!=blockHash || string(existing.Certificate)!=string(certificate) { return ErrPersistentLedger }
+			if json.Unmarshal(raw,&existing)!=nil || existing.BlockHash!=blockHash { return ErrPersistentLedger }
 			return nil
 		}
 		return putJSON(bucket,key,storedCommitCertificate{BlockHash:blockHash,Certificate:append([]byte(nil),certificate...)})
