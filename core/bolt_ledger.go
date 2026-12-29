@@ -350,7 +350,7 @@ func (p *BoltLedger) StoreCommitCertificate(height uint64, blockHash string, cer
 	defer p.mu.Unlock()
 	if err:=p.available();err!=nil{return err}
 	if height>=uint64(len(p.ledger.blocks)) || p.ledger.blocks[height].Hash!=blockHash { return ErrCommitCertificateBlockMismatch }
-	return p.db.Update(func(tx *bolt.Tx)error{
+	err:=p.db.Update(func(tx *bolt.Tx)error{
 		bucket:=tx.Bucket(boltCertificatesBucket)
 		key:=boltHeightKeyBytes(height)
 		var existing storedCommitCertificate
@@ -360,6 +360,8 @@ func (p *BoltLedger) StoreCommitCertificate(height uint64, blockHash string, cer
 		}
 		return putJSON(bucket,key,storedCommitCertificate{BlockHash:blockHash,Certificate:append([]byte(nil),certificate...)})
 	})
+	if err!=nil{p.poisoned=true}
+	return err
 }
 
 // LoadCommitCertificate returns the stored opaque certificate and its bound block hash.
